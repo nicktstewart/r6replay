@@ -1,0 +1,41 @@
+[package]
+name = "r6replay-desktop"
+version = "0.3.1"
+description = "r6replay desktop: watches your Siege replays, coaches from them, and opens rounds in 2D and 3D"
+license = "AGPL-3.0-or-later"
+edition = "2021"
+publish = false
+
+[lib]
+name = "r6replay_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-process = "=2.4.0"
+tauri-plugin-updater = "=2.14.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "process", "io-util", "sync", "time"] }
+# Builds 3D levels from the user's own Siege install: github.com/nicktstewart/r6-maps
+r6-maps = { git = "https://github.com/nicktstewart/r6-maps", rev = "05d2179a646bb1095d9470a95437cc4dc102860a" }
+# Line of sight and walkable space on those levels (this repository, apps/desktop/sight)
+r6-sight = { path = "../sight" }
+
+
+[profile.release]
+codegen-units = 4
+lto = "thin"
+strip = true
+
+# r6-maps decompresses gigabytes: keep it fast in `tauri dev` too
+[profile.dev.package.r6-maps]
+opt-level = 3
+[profile.dev.package.r6-sight]
+opt-level = 3
+[profile.dev.package.oozextract]
+opt-level = 3

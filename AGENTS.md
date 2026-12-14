@@ -1,0 +1,12 @@
+# Working in this repository
+
+- This repository is public. Never commit replays (`.rec`), round exports of other people's matches, built 3D levels,
+  anything extracted from the game's files, tokens, or personal data. Floor-plan images stay out too: the viewer
+  loads them from siegemaps.
+- 3D levels and anything computed from them stay on the user's computer; only numbers may be stored or shipped.
+- Replays are read locally and never uploaded. Do not add telemetry or network calls without an explicit decision.
+- Every screen ships with its Japanese text in `apps/desktop/src/i18n-ja.json` (keys are the English text).
+- Parsing is r6-dissect's job: format work goes there, not here.
+- Check before committing: `corepack pnpm --dir apps/desktop typecheck`, `vite build`, and `cargo check` in
+  `apps/desktop/src-tauri`.
+- Keep `docs/` in step with the code: [PLAYSTYLE.md](docs/PLAYSTYLE.md) and [COACHING.md](docs/COACHING.md).

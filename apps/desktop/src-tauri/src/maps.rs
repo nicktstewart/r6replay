@@ -1,0 +1,147 @@
+//! 3D map levels built with r6-maps from the user's own Rainbow Six Siege install (Ubisoft Connect or Steam).
+//! The levels are Ubisoft's geometry: they stay in the app's data folder and are never uploaded or shared.
+
+use crate::{AppState, CmdResult};
+use r6_maps::{export, index, install};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter, State};
+
+static BUILDING: AtomicBool = AtomicBool::new(false);
+
+fn levels_dir(state: &AppState) -> PathBuf {
+    state.data_dir.join("levels")
+}
+
+/// Map names compared loosely: "BorderY10" (replay), "Border" (r6-maps) and "Calypso Casino" all agree.
+fn norm(name: &str) -> String {
+    let s: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
+    // a trailing season tag such as "y10"
+    match s.rfind('y') {
+        Some(i) if i > 0 && i + 1 < s.len() && s[i + 1..].chars().all(|c| c.is_ascii_digit()) => s[..i].to_string(),
+        _ => s,
+    }
+}
+
+/// Each built level: its `<Map>.json` summary and the `.glb` beside it.
+fn levels(dir: &Path) -> Vec<(Value, PathBuf)> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    let mut out: Vec<(Value, PathBuf)> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json") && p.file_stem().is_some_and(|s| s != "levels"))
+        .filter_map(|p| {
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(&p).ok()?).ok()?;
+            let glb = p.with_extension("glb");
+            glb.is_file().then_some((v, glb))
+        })
+        .collect();
+    out.sort_by(|a, b| a.0["map"].as_str().cmp(&b.0["map"].as_str()));
+    out
+}
+
+#[tauri::command]
+pub fn maps_status(state: State<AppState>) -> Value {
+    let dir = levels_dir(&state);
+    let built: Vec<Value> = levels(&dir)
+        .iter()
+        .map(|(v, glb)| {
+            let format = v["converter"]["format"].as_u64().unwrap_or(1);
+            json!({ "map": v["map"], "bytes": std::fs::metadata(glb).map(|m| m.len()).unwrap_or(0), "breakables": v["breakables"].as_array().map(|a| a.len()),
+                    "stale": format < export::FORMAT as u64 })
+        })
+        .collect();
+    let about: Value = std::fs::read_to_string(dir.join("levels.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    json!({
+        "installs": install::find(),
+        "dir": dir,
+        "levels": built,
+        "last": about,
+        "building": BUILDING.load(Ordering::SeqCst),
+    })
+}
+
+/// Builds every map of the install (or of `game`), reporting progress as `maps-progress` events.
+#[tauri::command]
+pub async fn maps_build(app: AppHandle, state: State<'_, AppState>, game: Option<String>) -> CmdResult<Value> {
+    if BUILDING.swap(true, Ordering::SeqCst) {
+        return Err("3D maps are already being built".into());
+    }
+    let dir = levels_dir(&state);
+    let res = tauri::async_runtime::spawn_blocking(move || build_all(&app, &dir, game)).await;
+    BUILDING.store(false, Ordering::SeqCst);
+    match res {
+        Ok(r) => r,
+        Err(e) => Err(format!("the build stopped: {e}")),
+    }
+}
+
+fn build_all(app: &AppHandle, dir: &Path, game: Option<String>) -> CmdResult<Value> {
+    let say = |msg: String, done: usize, total: usize| {
+        let _ = app.emit("maps-progress", json!({ "msg": msg, "done": done, "total": total }));
+    };
+    let (source, game) = match game {
+        Some(g) => ("chosen", PathBuf::from(g)),
+        None => match install::find().into_iter().next() {
+            Some(i) => (i.source, i.path),
+            None => return Err("Rainbow Six Siege was not found (Ubisoft Connect or Steam)".into()),
+        },
+    };
+    if !install::is_game(&game) {
+        return Err(format!("{} holds no game archives", game.display()));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let t0 = std::time::Instant::now();
+    let paths = index::select(&game).map_err(|e| format!("{e:#}"))?;
+    say(format!("Reading {} game archives…", paths.len()), 0, 0);
+    let lib = index::Library::build(&paths, &|m| say(m.to_string(), 0, 0)).map_err(|e| format!("{e:#}"))?;
+    let mut keys: Vec<String> = lib.maps.keys().cloned().collect();
+    keys.sort();
+    let (mut built, mut failed, mut empty) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, k) in keys.iter().enumerate() {
+        say(format!("Building {}", export::map_name(k)), i, keys.len());
+        match export::build(&lib, k, dir, true) {
+            // a level with no placements means this game build's resource types are unknown (r6-maps README)
+            Ok(info) if info["placements"].as_u64().unwrap_or(0) == 0 => empty.push(export::map_name(k)),
+            Ok(info) => built.push(info["map"].clone()),
+            Err(e) => failed.push(json!({ "map": export::map_name(k), "error": format!("{e:#}") })),
+        }
+    }
+    let about = json!({
+        "game": game, "source": source, "built": built, "failed": failed, "empty": empty,
+        "seconds": t0.elapsed().as_secs(),
+        "time": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+    });
+    let _ = std::fs::write(dir.join("levels.json"), serde_json::to_string_pretty(&about).unwrap_or_default());
+    say(format!("Built {} maps", built.len()), keys.len(), keys.len());
+    Ok(about)
+}
+
+/// The built level's .glb for a replay's map name.
+pub(crate) fn level_file(state: &AppState, map: &str) -> Option<PathBuf> {
+    let want = norm(map);
+    levels(&levels_dir(state)).into_iter().find(|(v, _)| v["map"].as_str().map(norm).as_deref() == Some(want.as_str())).map(|x| x.1)
+}
+
+/// The built level for a replay's map name, as raw bytes (empty when there is none).
+#[tauri::command]
+pub fn maps_level(state: State<AppState>, map: String) -> CmdResult<tauri::ipc::Response> {
+    match level_file(&state, &map) {
+        Some(glb) => std::fs::read(&glb).map(tauri::ipc::Response::new).map_err(|e| e.to_string()),
+        None => Ok(tauri::ipc::Response::new(Vec::new())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::norm;
+    #[test]
+    fn names_match() {
+        assert_eq!(norm("BorderY10"), norm("Border"));
+        assert_eq!(norm("ClubHouseY10"), norm("Clubhouse"));
+        assert_eq!(norm("CalypsoCasino"), norm("Calypso Casino"));
+        assert_eq!(norm("KafeDostoyevskyY10"), norm("Kafe Dostoyevsky"));
+        assert_eq!(norm("Emerald Plains"), "emeraldplains");
+    }
+}

@@ -1,0 +1,82 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { useEffect, useRef, useState } from 'react';
+import { useAsync } from '../api';
+import type { Ctx } from '../App';
+import { t } from '../i18n';
+import { deliver, dismissLoading, onOpenRequest, useLoading } from '../store/viewer';
+
+type MapsStatus = {
+  installs: { source: string; path: string }[];
+  dir: string;
+  levels: { map: string; bytes: number; breakables?: number; stale?: boolean }[];
+  last: null | { source: string; game: string; built: string[]; failed: { map: string; error: string }[]; empty: string[]; seconds: number; time: number };
+  building: boolean;
+};
+
+const SOURCE: Record<string, string> = { ubisoft: 'Ubisoft Connect', steam: 'Steam', chosen: 'a chosen folder' };
+
+/**
+ * Replays: the r6-dissect round viewer (public/viewer, copied by scripts/copy-viewer.mjs), 2D and 3D. With 3D maps
+ * built from the user's own game install (r6-maps, src-tauri/src/maps.rs), the 3D view draws the real level.
+ */
+export function ReplaysScreen(_: { ctx: Ctx }) {
+  const status = useAsync(() => invoke<MapsStatus>('maps_status'), []);
+  const [progress, setProgress] = useState<{ msg: string; done: number; total: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    const off = listen<{ msg: string; done: number; total: number }>('maps-progress', e => setProgress(e.payload));
+    return () => { off.then(f => f()); };
+  }, []);
+  // a match opened from My matches (or Playstyle) arrives here; the viewer takes it once it has loaded
+  const [opened, setOpened] = useState<string | null>(null);
+  useEffect(() => onOpenRequest(() => { const title = deliver(frame.current); if (title) setOpened(title); }), []);
+  const loaded = () => { const title = deliver(frame.current); if (title) setOpened(title); };
+  const loading = useLoading();
+
+  const s = status.value;
+  const building = !!progress || !!s?.building;
+  const install = s?.installs[0];
+  const build = async () => {
+    setError(null);
+    setProgress({ msg: t('Starting…'), done: 0, total: 0 });
+    try {
+      await invoke('maps_build');
+      (frame.current?.contentWindow as unknown as { R6V3D?: { refreshLevel?: () => void } })?.R6V3D?.refreshLevel?.();
+    } catch (e) { setError(String(e)); }
+    setProgress(null);
+    status.reload();
+  };
+  const mb = s ? Math.round(s.levels.reduce((a, l) => a + l.bytes, 0) / 1e6) : 0;
+
+  return <div className="report-wrap">
+    <div className="report-bar">
+      <b>{t('3D maps')}</b>
+      {!s ? <span className="muted">…</span>
+        : building ? <span className="muted">{progress?.total ? `${progress.done + 1}/${progress.total} · ` : ''}{progress?.msg ?? t('Building…')}</span>
+        : s.levels.length ? <span className="muted" title={s.dir}>{t('{n} maps built ({mb} MB), from {source}', { n: s.levels.length, mb, source: t(SOURCE[s.last?.source ?? ''] ?? 'your game') })}</span>
+        : install ? <span className="muted">{t('Not built yet. Found Rainbow Six Siege ({source}).', { source: t(SOURCE[install.source] ?? install.source) })}</span>
+        : <span className="muted">{t('Rainbow Six Siege was not found: the 3D view uses the floor plans.')}</span>}
+      {s?.last?.empty.length ? <b className="tag warn" title={s.last.empty.join(', ')}>{t('{n} maps came out empty: this game build may be newer than r6-maps', { n: s.last.empty.length })}</b> : null}
+      {!building && s?.levels.some(l => l.stale) && <b className="tag warn">{t('Built by an older version: rebuild for a much faster 3D view')}</b>}
+      {error && <b className="tag warn">{error}</b>}
+      <span className="grow" />
+      {install && <button className={s?.levels.length ? 'ghost' : 'primary'} disabled={building} onClick={build}
+        title={t('Reads your own game files on disk (read-only; never the running game) and builds every map, about 2 minutes. Best done with the game closed. The levels stay on this computer.')}>
+        {s?.levels.length ? t('Rebuild 3D maps') : t('Build 3D maps')}
+      </button>}
+    </div>
+    <p className="maps-note muted">{opened ? <><b>{opened}</b> · {t('from the library: opens at once, without reading the replay files again.')} </> : null}{t("3D maps are built from your own copy of the game and stay on this computer. They are Ubisoft's: do not share them.")}</p>
+    <div className="frame-wrap">
+      <iframe ref={frame} className="report-frame" src="viewer/index.html" title={t('Round viewer')} onLoad={loaded} />
+      {loading && <div className="frame-loading">
+        {loading.error
+          ? <div className="box"><b>{loading.title}</b><span className="warn">{loading.error}</span><button className="ghost" onClick={dismissLoading}>{t('Close')}</button></div>
+          : <div className="box"><span className="spinner" /><b>{loading.title}</b>
+            <span className="muted">{loading.total ? t('Reading round {d} of {n}…', { d: Math.min(loading.done + 1, loading.total), n: loading.total }) : t('Opening…')}</span></div>}
+      </div>}
+    </div>
+  </div>;
+}

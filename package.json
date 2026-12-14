@@ -1,0 +1,10 @@
+{
+  "name": "r6replay",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "packageManager": "pnpm@10.20.0",
+  "scripts": {
+    "desktop": "pnpm --filter @r6replay/desktop tauri dev",
+    "typecheck": "pnpm -r typecheck"
+  }
+}

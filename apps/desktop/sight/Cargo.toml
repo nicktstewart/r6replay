@@ -1,0 +1,17 @@
+[package]
+name = "r6-sight"
+version = "0.1.0"
+description = "Line of sight and walkable space for replay rounds, from a 3D level built by r6-maps from the user's own install"
+edition = "2021"
+publish = false
+
+[lib]
+name = "r6_sight"
+path = "src/lib.rs"
+
+[[bin]]
+name = "r6-sight"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"

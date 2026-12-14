@@ -1,0 +1,7 @@
+dist/
+src-tauri/target/
+src-tauri/gen/
+# copied from packages/report-ui/analyst by the dev and build scripts
+/public/analyst/
+# copied from r6-dissect/viewer by scripts/copy-viewer.mjs
+/public/viewer/
