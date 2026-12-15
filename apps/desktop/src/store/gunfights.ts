@@ -6,7 +6,7 @@
 //
 // Self-contained apart from type imports, like coach.ts.
 import type { DuelFact } from './facts';
-import type { Row } from './coach';
+import { idOf, memo, type Row } from './coach';
 
 /** A pro gun gets its own comparison from this many pro duels with it. */
 export const PRO_GUN_MIN = 300;
@@ -71,6 +71,9 @@ export const GUN_METRIC = new Map(GUN_METRICS.map((m) => [m.id, m]));
 
 /** Every duel of the rows. */
 export function duels(rows: Row[]): Duel[] {
+  return memo(rows, 'duels', () => duelsNow(rows));
+}
+function duelsNow(rows: Row[]): Duel[] {
   const out: Duel[] = [];
   for (const row of rows) for (const d of row.pf.du ?? []) out.push({ ...d, row });
   return out;
@@ -116,11 +119,14 @@ export type GunStat = {
 
 /** The player's value of a metric against the lobby (by class) and pros (by gun or class), in the player's mix. */
 export function gunStat(subject: Duel[], lobby: Duel[], pros: Duel[], m: GunMetric): GunStat {
+  return memo(subject, `stat:${m.id}:${idOf(lobby)}:${idOf(pros)}`, () => gunStatNow(subject, lobby, pros, m));
+}
+function gunStatNow(subject: Duel[], lobby: Duel[], pros: Duel[], m: GunMetric): GunStat {
   const mine = accumulate(subject, m, classKey), total = merge(mine.values());
   const value = mean(total);
   const shown = m.median ? median(total.vals) : value;
   // the lobby, reweighted to the player's classes
-  const lob = accumulate(lobby, m, classKey);
+  const lob = memo(lobby, `acc:${m.id}`, () => accumulate(lobby, m, classKey));
   let lv = 0, lw = 0, lsq = 0;
   for (const [k, a] of mine) {
     const b = lob.get(k);
@@ -132,9 +138,8 @@ export function gunStat(subject: Duel[], lobby: Duel[], pros: Duel[], m: GunMetr
   const lobbyValue = lw ? lv / lw : NaN;
   const lobbyMedian = m.median ? median([...mine.keys()].flatMap((k) => lob.get(k)?.vals ?? [])) : lobbyValue;
   // pros: per gun with enough duels, else per class
-  const proGun = accumulate(pros, m, gunKey), proClass = accumulate(pros, m, classKey);
-  const proN = new Map<string, number>();
-  for (const d of pros) proN.set(gunKey(d), (proN.get(gunKey(d)) ?? 0) + 1);
+  const proGun = memo(pros, `gun:${m.id}`, () => accumulate(pros, m, gunKey)), proClass = memo(pros, `acc:${m.id}`, () => accumulate(pros, m, classKey));
+  const proN = memo(pros, 'perGun', () => { const n = new Map<string, number>(); for (const d of pros) n.set(gunKey(d), (n.get(gunKey(d)) ?? 0) + 1); return n; });
   const mineGun = accumulate(subject, m, (d) => `${classKey(d)}|${gunKey(d)}`);
   let pv = 0, pw = 0; const pvals: number[] = [];
   for (const [k, a] of mineGun) {
@@ -198,6 +203,9 @@ export function ahead(m: GunMetric, v: number, base: number): number {
 }
 
 export function gunFindings(subject: Duel[], lobby: Duel[], pros: Duel[]): { strengths: GunFinding[]; work: GunFinding[] } {
+  return memo(subject, `find:${idOf(lobby)}:${idOf(pros)}`, () => gunFindingsNow(subject, lobby, pros));
+}
+function gunFindingsNow(subject: Duel[], lobby: Duel[], pros: Duel[]): { strengths: GunFinding[]; work: GunFinding[] } {
   const strengths: GunFinding[] = [], lobbyWork: GunFinding[] = [], proWork: GunFinding[] = [];
   for (const m of GUN_METRICS) {
     if (m.better === 'none') continue;

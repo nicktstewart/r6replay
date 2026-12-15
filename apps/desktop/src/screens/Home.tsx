@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import type { Ctx } from '../App';
 import { t } from '../i18n';
-import { DEFAULT_FILTER, proRows, select, typeGroup } from '../store/coach';
+import { DEFAULT_FILTER, proRows, select } from '../store/coach';
 import { AREA, evaluate, fmtMeasure, progress } from '../store/focus';
 import { recent } from '../store/home';
 import { matchResult } from '../store/match';
@@ -28,11 +28,12 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
   const me: Person | undefined = people.find((p) => p.me) ?? people[0];
 
   const sel = useMemo(() => (me && mine ? select({ mine, tier1 }, new Set(me.accounts), { ...DEFAULT_FILTER, spaces: ['mine'] }) : null), [mine, tier1, me, rev]);
+  // the focus and the recommendations read ranked matches (the select() cache keeps the arrays across screens)
   const ranked = useMemo(() => {
-    if (!sel) return null;
-    const keep = new Set(sel.matches.filter((m) => ['ranked', 'soloduo'].includes(typeGroup(m, 'mine'))).map((m) => m.key));
-    return keep.size ? { subject: sel.subject.filter((r) => keep.has(r.m.key)), lobby: sel.lobby.filter((r) => keep.has(r.m.key)) } : sel;
-  }, [sel]);
+    if (!me || !mine || !sel) return null;
+    const r = select({ mine, tier1 }, new Set(me.accounts), { ...DEFAULT_FILTER, spaces: ['mine'], types: ['ranked', 'soloduo'] });
+    return r.matches.length ? r : sel;
+  }, [mine, tier1, me, rev, sel]);
   const list = useMemo(() => (sel ? recent(sel.subject, sel.matches, 12) : []), [sel]);
   const pros = useMemo(() => proRows(tier1), [tier1, rev]);
   const focus = me?.focus;

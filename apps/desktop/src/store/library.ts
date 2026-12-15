@@ -78,6 +78,8 @@ export function useIndex(space: Space): Index | null {
   if (!state.indexes[space]) void loadIndex(space);
   return state.indexes[space];
 }
+/** Bumped whenever any index changes: caches of computed results key on it. */
+export const libraryRev = () => state.rev;
 export function useLibraryRev(): number {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state.rev);
 }

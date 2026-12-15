@@ -15,7 +15,7 @@ import { mapName, when } from './Matches';
 
 type Subject = { name: string; accounts: string[]; person?: Person };
 const FILTER_KEY = 'r6replay.playstyle.filter';
-const loadFilter = (): Filter => { try { return { ...DEFAULT_FILTER, ...JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}') }; } catch { return DEFAULT_FILTER; } };
+export const loadFilter = (): Filter => { try { return { ...DEFAULT_FILTER, ...JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}') }; } catch { return DEFAULT_FILTER; } };
 const PARTY_LABEL = { all: 'Any party', solo: 'Solo queue', duo: 'Duo', stack: 'Stack (3–5)', pro: 'Pro' } as const;
 const mmss = (s: number | null) => {
   if (s === null) return '';

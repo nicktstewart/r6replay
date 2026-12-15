@@ -3,13 +3,14 @@ import { HomeScreen } from './screens/Home';
 import { ReplaysScreen } from './screens/Replays';
 import { MatchesScreen, mapName } from './screens/Matches';
 import { MatchScreen } from './screens/Match';
-import { CoachScreen } from './screens/Coach';
+import { CoachScreen, loadFilter } from './screens/Coach';
 import { ImproveScreen } from './screens/Improve';
 import { SettingsScreen } from './screens/Settings';
-import { DEFAULT_FILTER, select } from './store/coach';
+import { DEFAULT_FILTER, proRows, select } from './store/coach';
+import { evaluate, fmtMeasure } from './store/focus';
+import { duels, gunFindings, gunStat, GUN_METRICS } from './store/gunfights';
 import { installCloseToTray, notifyMatch } from './store/background';
 import { lastMatch } from './store/home';
-import { fmtMeasure } from './store/focus';
 import { loadIndex, useIndex, useLibraryRev } from './store/library';
 import { adoptRecorders, loadProfiles, useProfiles } from './store/profiles';
 import { onMatchesOver, startWatching, useWatch } from './store/watcher';
@@ -58,10 +59,31 @@ export function App() {
   const mine = useIndex('mine');
   const libRev = useLibraryRev();
   useEffect(() => { if (mine) void adoptRecorders(mine); }, [mine, libRev]);
-  useEffect(() => { void loadIndex('tier1'); }, []);
   const watch = useWatch();
   const people = useProfiles();
   const me = people.find((p) => p.me) ?? people[0];
+
+  // the numbers every screen asks for, worked out while the app is idle, so switching screens finds them ready
+  const tier1 = useIndex('tier1');
+  useEffect(() => {
+    if (!mine || !tier1 || !me) return;
+    // one step per idle moment, so the window stays responsive while the pro baseline is worked out
+    const accounts = new Set(me.accounts);
+    const all = () => select({ mine, tier1 }, accounts, { ...DEFAULT_FILTER, spaces: ['mine'] });
+    const ranked = () => { const r = select({ mine, tier1 }, accounts, { ...DEFAULT_FILTER, spaces: ['mine'], types: ['ranked', 'soloduo'] }); return r.matches.length ? r : all(); };
+    const steps = [
+      () => duels(proRows(tier1)),
+      () => evaluate(ranked().subject, ranked().lobby, proRows(tier1)),
+      () => gunFindings(duels(all().subject), duels(all().lobby), duels(proRows(tier1))),
+      () => evaluate(all().subject, all().lobby, proRows(tier1)),
+      () => { const s = select({ mine, tier1 }, accounts, loadFilter()); const d = [duels(s.subject), duels(s.lobby), duels(proRows(tier1))] as const; gunFindings(...d); for (const m of GUN_METRICS) gunStat(...d, m); },
+    ];
+    let stop = false;
+    const ric = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 50));
+    const next = () => { const f = steps.shift(); if (!f || stop) return; ric(() => { if (!stop) { f(); next(); } }); };
+    next();
+    return () => { stop = true; };
+  }, [mine, tier1, me, libRev]);
 
   const placeRef = useRef(place);
   placeRef.current = place;

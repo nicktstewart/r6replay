@@ -123,6 +123,10 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
     return out;
   }, [matches]);
   const [menu, setMenu] = useState<string | null>(null);
+  // the first rows at once, the rest a moment later, so the screen shows without waiting for every row
+  const [limit, setLimit] = useState(40);
+  useEffect(() => { if (limit < matches.length) { const id = setTimeout(() => setLimit(Infinity), 30); return () => clearTimeout(id); } }, [limit, matches.length]);
+  let shownRows = 0;
   useEffect(() => { if (!menu) return; const close = () => setMenu(null); addEventListener('click', close); return () => removeEventListener('click', close); }, [menu]);
 
   return <div className="page matches-page">
@@ -181,9 +185,9 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
     {!ix ? <p className="muted">{t('Loading…')}</p> : !matches.length ? <Empty icon="list" title={ix.matches.length ? t('No match fits these filters') : t('No matches yet')}>
       {space === 'mine' && !ix.matches.length && <p className="muted">{t('Play one, or import a folder of replays: new matches in your replay folders are added by themselves.')}</p>}
     </Empty>
-      : days.map((g) => <section key={g.day} className="day">
+      : days.map((g) => shownRows >= limit ? null : <section key={g.day} className="day">
         <h2 className="day-head"><span>{g.label}</span><small className="muted">{t('{n} matches', { n: g.list.length })}{g.won + g.lost ? <> · <span className="ok">{g.won}</span>–<span className="bad">{g.lost}</span></> : null}</small></h2>
-        <ul className="mlist big">{g.list.map((m) => {
+        <ul className="mlist big">{g.list.filter(() => shownRows++ < limit).map((m) => {
           const s = score(m);
           const inProgress = space === 'mine' && !m.over;
           const res = s.result;

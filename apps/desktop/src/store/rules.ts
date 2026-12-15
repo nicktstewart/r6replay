@@ -2,7 +2,7 @@
 // when the player is past its threshold (or clearly worse than the lobby: the other players of the same rounds)
 // on enough rounds; its advice and the rounds where it happened are shown. Sources: Fett's coaching videos (F1–F9)
 // and written coaching guides and stat models (S1–S7), listed in docs/PLAYSTYLE.md.
-import type { Row } from './coach';
+import { idOf, memo, type Row } from './coach';
 
 export type Context = 'solo' | 'stack';
 export type Finding = {
@@ -209,6 +209,9 @@ export const RULES: Rule[] = [
 
 /** Runs every rule; the ones that fire, worst first, weighted to the context the player plays in. */
 export function coach(me: Row[], lobby: Row[], context: 'solo' | 'stack' | 'pro'): { findings: Finding[]; checked: number } {
+  return memo(me, `coach:${context}:${idOf(lobby)}`, () => coachNow(me, lobby, context));
+}
+function coachNow(me: Row[], lobby: Row[], context: 'solo' | 'stack' | 'pro'): { findings: Finding[]; checked: number } {
   const out: Finding[] = [];
   let checked = 0;
   for (const rule of RULES) {

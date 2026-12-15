@@ -4,7 +4,7 @@
 // where they started.
 //
 // Self-contained apart from the stores it reads, like coach.ts.
-import { METRIC, stat, zScore, type Row } from './coach';
+import { idOf, memo, METRIC, stat, zScore, type Row } from './coach';
 import { duels, engaged, GUN_METRIC, gunStat, type Duel } from './gunfights';
 
 export type AreaId = 'angles' | 'trading' | 'fights' | 'gunfights' | 'info' | 'utility' | 'roaming' | 'attack' | 'clutch';
@@ -56,7 +56,7 @@ function metric(id: string, label: string, plain: string, minN = 20, bad?: (r: R
 /** A per-round rate: of the rounds `of` keeps, the share where `hit` holds. */
 function rate(id: string, label: string, plain: string, better: 'high' | 'low', of: (r: Row) => boolean, hit: (r: Row) => boolean,
   minN = 15, what = ''): Measure {
-  const val = (rows: Row[]) => { let n = 0, k = 0; for (const r of rows) if (of(r)) { n++; if (hit(r)) k++; } return { v: pct(k, n), n }; };
+  const val = (rows: Row[]) => memo(rows, `rate:${id}`, () => { let n = 0, k = 0; for (const r of rows) if (of(r)) { n++; if (hit(r)) k++; } return { v: pct(k, n), n }; });
   return {
     id, label, plain, better, unit: '%', per: 'round', minN, of: val,
     compare: (me, lobby, pros) => {
@@ -99,7 +99,7 @@ function sightRate(id: string, label: string, plain: string, better: 'high' | 'l
     if (!d) { d = duels(rows).filter((x) => x.sg && (x.r === 'w' || x.r === 'l') && of(x)); cache.set(rows, d); }
     return d;
   };
-  const val = (rows: Row[]) => { const d = ds(rows); return { v: pct(d.filter(hit).length, d.length), n: d.length }; };
+  const val = (rows: Row[]) => memo(rows, `sight:${id}`, () => { const d = ds(rows); return { v: pct(d.filter(hit).length, d.length), n: d.length }; });
   return {
     id, label, plain, better, unit: '%', per: 'fight', minN, of: val,
     compare: (me, lobby, pros) => {
@@ -117,11 +117,11 @@ function sightRate(id: string, label: string, plain: string, better: 'high' | 'l
 function spaceMean(id: string, label: string, plain: string, better: 'high' | 'low', unit: Measure['unit'], of: (r: Row) => boolean,
   value: (r: Row) => number, minN = 12, bad?: (r: Row) => boolean, what = ''): Measure {
   const vals = (rows: Row[]) => rows.filter((r) => r.pf.spc && of(r)).map(value).filter(Number.isFinite);
-  const st = (rows: Row[]) => {
+  const st = (rows: Row[]) => memo(rows, `space:${id}`, () => {
     const v = vals(rows), n = v.length, mean = n ? v.reduce((a, b) => a + b, 0) / n : NaN;
     const sd = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : NaN;
     return { v: mean, n, sd };
-  };
+  });
   return {
     id, label, plain, better, unit, per: 'round', minN, of: (rows) => { const s = st(rows); return { v: s.v, n: s.n }; },
     compare: (me, lobby, pros) => {
@@ -274,7 +274,11 @@ export type AreaResult = {
   tag: 'recommended' | 'strength' | 'thin' | null;
 };
 
+/** Every area for the player, against the lobby and pros; the same answer for the same arrays. */
 export function evaluate(me: Row[], lobby: Row[], pros: Row[]): AreaResult[] {
+  return memo(me, `eval:${idOf(lobby)}:${idOf(pros)}`, () => evaluateNow(me, lobby, pros));
+}
+function evaluateNow(me: Row[], lobby: Row[], pros: Row[]): AreaResult[] {
   const out = AREAS.map((area) => {
     const results = area.measures.map((m) => {
       const c = m.compare(me, lobby, pros);

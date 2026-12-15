@@ -3,7 +3,26 @@
 // the other players of the same rounds (the lobby: people of about the same level) and, when the Tier 1 pack is
 // there, with pro players, and the coaching rules (rules.ts) turn clear differences into advice.
 import type { PlayerFacts, RoundFacts, Side } from './facts';
-import type { Index, MatchEntry, RoundEntry, Space } from './library';
+import { libraryRev, type Index, type MatchEntry, type RoundEntry, type Space } from './library';
+
+// ------------------------------------------------------------------ caches shared by every screen
+// Screens remount on every switch; the selections and the pro baseline (50k+ player-rounds) are computed once per
+// library change and handed out as the same arrays, so the per-array caches below (memo) hit across screens.
+
+const memos = new WeakMap<object, Map<string, unknown>>();
+const ids = new WeakMap<object, number>();
+let nextId = 1;
+/** A number for an object, for cache keys made of several arrays. */
+export const idOf = (o: object) => { let n = ids.get(o); if (!n) ids.set(o, (n = nextId++)); return n; };
+/** A value computed once per array (or other object) and key. The arrays are never changed once made. */
+export function memo<T>(of: object, key: string, f: () => T): T {
+  let m = memos.get(of);
+  if (!m) memos.set(of, (m = new Map()));
+  if (m.has(key)) return m.get(key) as T;
+  const v = f();
+  m.set(key, v);
+  return v;
+}
 
 export type Row = { pf: PlayerFacts; rf: RoundFacts; m: MatchEntry; r: RoundEntry; space: Space; party: Party };
 export type Party = 'solo' | 'duo' | 'stack' | 'pro';
@@ -77,7 +96,23 @@ export function parties(subject: Set<string>, entries: { m: MatchEntry; space: S
 
 export type Selection = { subject: Row[]; lobby: Row[]; matches: MatchEntry[]; mates: Map<string, { name: string; matches: number }> };
 
+let selCache: { rev: number; map: Map<string, Selection> } = { rev: -1, map: new Map() };
+const ixIds = new WeakMap<Index, number>();
+let ixNext = 1;
+const ixId = (ix: Index | null | undefined) => { if (!ix) return 0; let n = ixIds.get(ix); if (!n) ixIds.set(ix, (n = ixNext++)); return n; };
+
+/** The subject's and the lobby's rows of the matches the filter keeps; the same arrays for the same question until
+ * the library changes. */
 export function select(indexes: Partial<Record<Space, Index | null>>, subjectIn: Set<string>, f: Filter): Selection {
+  const rev = libraryRev();
+  if (selCache.rev !== rev) selCache = { rev, map: new Map() };
+  const key = JSON.stringify([f.spaces.map((s) => ixId(indexes[s])), [...subjectIn].sort(), f]);
+  let hit = selCache.map.get(key);
+  if (!hit) { hit = selectNow(indexes, subjectIn, f); selCache.map.set(key, hit); }
+  return hit;
+}
+
+function selectNow(indexes: Partial<Record<Space, Index | null>>, subjectIn: Set<string>, f: Filter): Selection {
   // an empty profile ID is no account (a player the replay gave no ID): never a subject
   const subject = new Set([...subjectIn].filter(Boolean));
   const entries: { m: MatchEntry; space: Space }[] = [];
@@ -110,8 +145,16 @@ export function select(indexes: Partial<Record<Space, Index | null>>, subjectIn:
 }
 
 /** Every player-round of the Tier 1 space, the pro baseline. */
+const proCache = new WeakMap<Index, { n: number; rows: Row[] }>();
 export function proRows(ix: Index | null | undefined): Row[] {
   if (!ix) return [];
+  const hit = proCache.get(ix);
+  if (hit && hit.n === ix.matches.length) return hit.rows;
+  const rows = proRowsNow(ix);
+  proCache.set(ix, { n: ix.matches.length, rows });
+  return rows;
+}
+function proRowsNow(ix: Index): Row[] {
   const out: Row[] = [];
   for (const m of ix.matches) for (const r of m.rounds) for (const pf of r.facts.players) out.push({ pf, rf: r.facts, m, r, space: 'tier1', party: 'pro' });
   return out;
@@ -165,6 +208,9 @@ export const METRIC = new Map(METRICS.map((m) => [m.id, m]));
 
 export type Stat = { n: number; value: number; sd: number };
 export function stat(rows: Row[], m: Metric): Stat {
+  return memo(rows, `stat:${m.id}`, () => statNow(rows, m));
+}
+function statNow(rows: Row[], m: Metric): Stat {
   let n = 0, sum = 0, sq = 0;
   for (const r of rows) {
     if (m.side && r.pf.side !== m.side) continue;
