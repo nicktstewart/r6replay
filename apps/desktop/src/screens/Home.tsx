@@ -6,9 +6,9 @@ import { t } from '../i18n';
 import { DEFAULT_FILTER, proRows, select } from '../store/coach';
 import { AREA, evaluate, fmtMeasure, progress } from '../store/focus';
 import { recent } from '../store/home';
-import { matchResult } from '../store/match';
+import { latestPlayed, matchResult, playerOf } from '../store/match';
 import { useIndex, useLibraryRev } from '../store/library';
-import { useProfiles, type Person } from '../store/profiles';
+import { mergePeople, useProfiles, type Person } from '../store/profiles';
 import { useWatch } from '../store/watcher';
 import { ago } from '../api';
 import { band, Empty, Icon, Sparkline } from '../ui';
@@ -25,7 +25,11 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
   const rev = useLibraryRev();
   const w = useWatch();
   const [setupDone] = useSetupDone();
-  const me: Person | undefined = people.find((p) => p.me) ?? people[0];
+  const user: Person | undefined = people.find((p) => p.me) ?? people[0];
+  // Home follows the account that last played on this computer: a match on a second account shows here too
+  const latest = useMemo(() => latestPlayed(mine?.matches), [mine, rev]);
+  const me: Person | undefined = playerOf(people, latest) ?? user;
+  const other = !!me && !!user && me.id !== user.id;
 
   const sel = useMemo(() => (me && mine ? select({ mine, tier1 }, new Set(me.accounts), { ...DEFAULT_FILTER, spaces: ['mine'] }) : null), [mine, tier1, me, rev]);
   // the focus and the recommendations read ranked matches (the select() cache keeps the arrays across screens)
@@ -41,7 +45,7 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
   const recommended = useMemo(() => (!focus && ranked ? evaluate(ranked.subject, ranked.lobby, pros).filter((a) => a.tag === 'recommended') : []), [focus, ranked, pros]);
 
   if (!setupDone || !mine) return <div className="page home"><Setup ctx={ctx} /></div>;
-  const last = sel?.matches[0];
+  const last = sel?.matches.find((m) => m.key === latest?.key) ?? sel?.matches[0];
   if (!last) return <div className="page home">
     <Empty icon="bolt" title={t('Waiting for your first match')}>
       <p className="muted">{t('Play a match: it shows up here a few minutes after it ends, with what went well and what to work on.')}</p>
@@ -72,6 +76,11 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
       </div>}
     </header>
 
+    {other && <div className="note merge-note">
+      <Icon name="users" size={18} />
+      <p className="grow">{t('Your last match was played on {name}, which is not one of your accounts ({you}), so Home shows its numbers.', { name: me!.name, you: user!.name })}</p>
+      <button className="primary small" onClick={() => void mergePeople(user!.id, me!.id)}>{t('{name} is my account too', { name: me!.name })}</button>
+    </div>}
     <div className="section-label"><span>{t('Your last match')}</span></div>
     <MatchView ctx={ctx} space="mine" matchKey={last.key} compact />
 

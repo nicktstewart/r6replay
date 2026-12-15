@@ -94,3 +94,23 @@ export function matchResult(m: MatchEntry, account?: string): { result: Result; 
   const result: Result = !m.over ? 'live' : !matchOver(last) ? 'unfinished' : us > them ? 'win' : us < them ? 'loss' : 'draw';
   return { result, us, them };
 }
+
+/** The newest match played on this computer (any account), else the newest of the library. */
+export function latestPlayed(matches: MatchEntry[] | undefined): MatchEntry | null {
+  let best: MatchEntry | null = null, here: MatchEntry | null = null;
+  for (const m of matches ?? []) {
+    if (!best || m.time > best.time) best = m;
+    if (m.fromThisPC && (!here || m.time > here.time)) here = m;
+  }
+  return here ?? best;
+}
+
+/** Whose match it is: the user when one of their accounts played it, else the person of the recording account, else
+ * the user. So a match on a second account shows as that account's, until the user says the account is theirs. */
+export function playerOf<P extends { accounts: string[]; me?: boolean }>(people: P[], m: MatchEntry | null | undefined): P | undefined {
+  const me = people.find((p) => p.me) ?? people[0];
+  if (!m) return me;
+  const inMatch = (p: P) => m.rounds.some((r) => r.facts.players.some((x) => p.accounts.includes(x.p)));
+  if (me && inMatch(me)) return me;
+  return people.find((p) => m.rec && p.accounts.includes(m.rec)) ?? me;
+}

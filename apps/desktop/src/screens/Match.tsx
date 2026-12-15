@@ -8,7 +8,7 @@ import { DEFAULT_FILTER, select, typeGroup, TYPE_LABEL, type Row } from '../stor
 import { AREA, fmtMeasure, progress, type Moment } from '../store/focus';
 import { matchReport, type Finding } from '../store/home';
 import { useIndex, useLibraryRev, type MatchEntry, type Space } from '../store/library';
-import { matchResult, roundCells, scoreboard, teamOf, type Line, type RoundCell } from '../store/match';
+import { matchResult, playerOf, roundCells, scoreboard, teamOf, type Line, type RoundCell } from '../store/match';
 import { mapPlan } from '../store/plans';
 import { useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
@@ -30,9 +30,9 @@ export function MatchView({ ctx, space, matchKey, compact }: { ctx: Ctx; space: 
   const mine = useIndex('mine'), tier1 = useIndex('tier1');
   const rev = useLibraryRev();
   const people = useProfiles();
-  const me: Person | undefined = people.find((p) => p.me) ?? people[0];
   const ix = space === 'mine' ? mine : tier1;
   const match = useMemo(() => ix?.matches.find((m) => m.key === matchKey) ?? null, [ix, matchKey, rev]);
+  const me: Person | undefined = space === 'mine' ? playerOf(people, match) : undefined;
 
   const sel = useMemo(() => (me && mine && space === 'mine' ? select({ mine, tier1 }, new Set(me.accounts), { ...DEFAULT_FILTER, spaces: ['mine'] }) : null), [mine, tier1, me, rev, space]);
   const report = useMemo(() => (sel && match ? matchReport(sel.subject, sel.matches, match.key) : null), [sel, match]);

@@ -736,3 +736,5 @@ button.play:hover:not(:disabled) { background: var(--def-hover); border-color: v
   .fhero, .fsplit, .fdo { grid-template-columns: 1fr; }
   .st-row { grid-template-columns: 200px 1fr 24px; } .standing .st-axis { grid-template-columns: 200px 1fr 1fr 1fr 24px; }
 }
+.merge-note { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--info-bg); border-color: var(--info-line); } .merge-note p { margin: 0; } .merge-note .icon { color: var(--def); }
+@media (max-width: 1180px) { .hero-plan { opacity: .12; } }

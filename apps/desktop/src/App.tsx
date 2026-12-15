@@ -11,6 +11,7 @@ import { evaluate, fmtMeasure } from './store/focus';
 import { duels, gunFindings, gunStat, GUN_METRICS } from './store/gunfights';
 import { installCloseToTray, notifyMatch } from './store/background';
 import { lastMatch } from './store/home';
+import { latestPlayed, playerOf } from './store/match';
 import { loadIndex, useIndex, useLibraryRev } from './store/library';
 import { adoptRecorders, loadProfiles, useProfiles } from './store/profiles';
 import { onMatchesOver, startWatching, useWatch } from './store/watcher';
@@ -34,7 +35,7 @@ export type Ctx = {
  * the window that opens its page. */
 async function tellAboutMatch(key: string, go: Ctx['go']) {
   const [ix, profiles] = await Promise.all([loadIndex('mine'), loadProfiles()]);
-  const me = profiles.people.find((p) => p.me) ?? profiles.people[0];
+  const me = playerOf(profiles.people, ix.matches.find((m) => m.key === key));
   if (!me) return;
   const sel = select({ mine: ix }, new Set(me.accounts), { ...DEFAULT_FILTER, spaces: ['mine'] });
   const last = lastMatch(sel.subject, sel.matches);
@@ -61,7 +62,7 @@ export function App() {
   useEffect(() => { if (mine) void adoptRecorders(mine); }, [mine, libRev]);
   const watch = useWatch();
   const people = useProfiles();
-  const me = people.find((p) => p.me) ?? people[0];
+  const me = useMemo(() => playerOf(people, latestPlayed(mine?.matches)), [people, mine, libRev]);
 
   // the numbers every screen asks for, worked out while the app is idle, so switching screens finds them ready
   const tier1 = useIndex('tier1');
