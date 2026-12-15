@@ -9,6 +9,7 @@ pub mod duels;
 pub mod geom;
 pub mod level;
 pub mod nav;
+pub mod plan;
 pub mod round;
 pub mod space;
 

@@ -30,6 +30,16 @@ writeFileSync(resolve(out, 'desktop.js'), `// r6replay desktop: the viewer runs 
   var ipc = (window.parent && window.parent.__TAURI_INTERNALS__) || window.__TAURI_INTERNALS__;
   if (!ipc) return;
   window.R6V_DESKTOP = true;
+  // floor plans drawn from that level (maps_plans): { floors: [{ name, z, matrix, offset, url }] } or null
+  window.R6V_PLANS = async function (map, floors) {
+    var r = await ipc.invoke("maps_plans", { map: map, floors: floors || null });
+    if (!r || !r.floors || !r.floors.length) return null;
+    for (var i = 0; i < r.floors.length; i++) {
+      var b = await ipc.invoke("maps_plan_image", { file: r.floors[i].file });
+      r.floors[i].url = URL.createObjectURL(new Blob([new Uint8Array(b)], { type: "image/png" }));
+    }
+    return r;
+  };
   window.R6V_LEVEL = async function (map) {
     var r = await ipc.invoke("maps_level", { map: map });
     if (!r || !(r.byteLength || r.length)) return null;

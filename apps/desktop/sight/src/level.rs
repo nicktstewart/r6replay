@@ -35,6 +35,8 @@ pub struct Level {
     pub inputs: HashMap<u64, Input>,
     /// the building's extent: the panels' bounds
     pub building: Aabb,
+    /// every breakable's bounds by shape (`wall`, `hatch`, `floor`, `window`, `railing`, ...), for floor plans
+    pub shapes: Vec<(String, Aabb)>,
 }
 
 /// Map names compared loosely: "BorderY10" (replay), "Border" and "Calypso-Casino" agree.
@@ -154,10 +156,12 @@ pub fn load(path: &Path) -> Result<Level, String> {
     let ex = &j["asset"]["extras"]["r6maps"];
     let mut panels = Vec::new();
     let mut building = Aabb::empty();
+    let mut shapes = Vec::new();
     for p in ex["panels"].as_array().cloned().unwrap_or_default() {
         let shape = p["shape"].as_str().unwrap_or("");
         let bb = Aabb { min: p3(&p["min"]), max: p3(&p["max"]) };
         building.join(&bb);
+        shapes.push((shape.to_string(), bb));
         if shape != "wall" && shape != "hatch" { continue; }
         let entity = p["entity"].as_str().and_then(|s| s.parse().ok()).or(p["entity"].as_u64()).unwrap_or(0);
         // a panel's box is its plaster's bounds: give the thin side a few centimetres so rays cannot slip by
@@ -182,7 +186,7 @@ pub fn load(path: &Path) -> Result<Level, String> {
         }
     }
     let map = ex["map"].as_str().unwrap_or("").to_string();
-    Ok(Level { map, solid: Bvh::new(solid, tags), names, floors, panels, inputs, building })
+    Ok(Level { map, solid: Bvh::new(solid, tags), names, floors, panels, inputs, building, shapes })
 }
 
 #[cfg(test)]

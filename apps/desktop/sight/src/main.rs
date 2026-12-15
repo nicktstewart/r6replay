@@ -4,6 +4,9 @@
 //!        r6-sight --serve <levels dir>    reads export paths from stdin, one per line, and writes one line of facts
 //!                                         per path (`null` when its map has no level, `{"error": …}` on failure);
 //!                                         keeps the last level loaded (for the Tier 1 pack builder)
+//!        r6-sight --plan <levels dir> <out dir> [--floors calibration.json] [Map...]
+//!                                         floor plans of each level (all when no map is named): one PNG per
+//!                                         floor and `plans.json` (r6-dissect's calibration format)
 //! Writes `<out>/<export name>.sight.json` per round. Rounds are grouped by map so each level loads once.
 
 use r6_sight::{facts, level, nav};
@@ -40,6 +43,10 @@ fn serve(levels: &Path) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 4 && args[1] == "--plan" {
+        plans(&args[2..]);
+        return;
+    }
     if args.len() == 3 && args[1] == "--serve" {
         serve(Path::new(&args[2]));
         return;
@@ -165,4 +172,57 @@ fn stats(lv: &level::Level, d: &Value) {
         }
     }
     println!("STATS {n} {strict} {tol} {tol_any}");
+}
+
+/// `--plan`: floor plans for the named levels (or all), with the floors of r6-dissect's calibration where it has the map.
+fn plans(args: &[String]) {
+    use r6_sight::plan;
+    let levels = PathBuf::from(&args[0]);
+    let out = PathBuf::from(&args[1]);
+    let mut cal: Value = Value::Null;
+    let mut maps: Vec<String> = Vec::new();
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "--floors" && i + 1 < args.len() {
+            cal = serde_json::from_str(&std::fs::read_to_string(&args[i + 1]).expect("calibration")).expect("calibration json");
+            i += 2;
+        } else { maps.push(args[i].clone()); i += 1; }
+    }
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&levels).expect("levels dir").flatten().map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "glb")).collect();
+    files.sort();
+    if !maps.is_empty() { files.retain(|p| maps.iter().any(|m| level::find(&levels, m).as_ref() == Some(p))); }
+    std::fs::create_dir_all(&out).ok();
+    let index_path = out.join("plans.json");
+    let mut index: Value = std::fs::read_to_string(&index_path).ok().and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({ "maps": {} }));
+    for f in files {
+        let t = Instant::now();
+        let l = match level::load(&f) { Ok(l) => l, Err(e) => { eprintln!("{}: {e}", f.display()); continue; } };
+        let stem = f.file_stem().unwrap().to_string_lossy().to_string();
+        let key = level::norm(&stem);
+        let storeys: Vec<plan::Storey> = cal["maps"].as_object()
+            .and_then(|m| m.iter().find(|(k, _)| level::norm(k) == key || level::norm(k).starts_with(&key) || key.starts_with(&level::norm(k))))
+            .map(|(_, v)| v["floors"].as_array().cloned().unwrap_or_default().iter().map(|fl| plan::Storey {
+                name: fl["name"].as_str().unwrap_or("").to_string(),
+                lo: fl["z"][0].as_f64().map(|x| x as f32),
+                hi: fl["z"][1].as_f64().map(|x| x as f32),
+            }).collect())
+            .unwrap_or_default();
+        let dir = out.join(stem.to_lowercase());
+        std::fs::create_dir_all(&dir).ok();
+        let mut floors = Vec::new();
+        for (n, p) in plan::draw_all(&l, Some(storeys)).iter().enumerate() {
+            let file = format!("{}/{}.png", stem.to_lowercase(), n);
+            std::fs::write(out.join(&file), p.png()).expect("png write");
+            floors.push(plan::entry(p, &file));
+        }
+        eprintln!("{stem}: {} floors in {:.1} s", floors.len(), t.elapsed().as_secs_f32());
+        index["maps"][stem.clone()] = serde_json::json!({ "level": l.map, "floors": floors });
+    }
+    index["_about"] = serde_json::json!({
+        "description": "Floor plans drawn by r6-sight from levels built with r6-maps: our drawings, no game files. Transform as in r6-dissect's maps/calibration.json.",
+        "formula": "px = matrix[0][0]*x + matrix[0][1]*y + offset[0]; py = matrix[1][0]*x + matrix[1][1]*y + offset[1]",
+    });
+    std::fs::write(&index_path, serde_json::to_string_pretty(&index).unwrap()).expect("plans.json");
 }

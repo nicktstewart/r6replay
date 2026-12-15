@@ -23,9 +23,26 @@ export async function invoke<T>(cmd: string, args?: unknown, opts?: { headers?: 
     case 'replay_roots': return [{ source: 'ubisoft', path: 'C:\\Users\\you\\Documents\\My Games\\Rainbow Six - Siege\\MatchReplay', exists: true }] as T;
     case 'replay_scan': return [] as T;
     case 'replay_add_folder': case 'replay_remove_folder': return [] as T;
-    case 'maps_status': return { levels: [{ map: 'Bank' }], game: null } as T;
+    case 'maps_status': return { installs: [], levels: [{ map: 'Bank', bytes: 0 }], last: null } as T;
     case 'sight_version': return 1 as T;
+    case 'maps_level': return new Uint8Array(0) as T;
+    case 'maps_plans': {
+      const r = await fetch('/__plans/plans.json');
+      if (!r.ok) return null as T;
+      const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/y\d+$/, '');
+      const want = norm(String(a.map));
+      const hit = Object.entries((await r.json()).maps as Record<string, { floors: unknown[] }>).find(([k]) => norm(k).startsWith(want) || want.startsWith(norm(k)));
+      return (hit ? { floors: hit[1].floors } : null) as T;
+    }
+    case 'maps_plan_image': {
+      const r = await fetch('/__plans/' + String(a.file));
+      if (!r.ok) throw new Error('no plan image');
+      return new Uint8Array(await r.arrayBuffer()) as T;
+    }
     case 'store_info': return { dir: '(preview)', spaces: [] } as T;
     default: throw new Error(`preview: ${cmd} is not available in the browser`);
   }
 }
+
+// the viewer frame finds the backend through window.__TAURI_INTERNALS__ (public/viewer/desktop.js)
+(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ ??= { invoke };

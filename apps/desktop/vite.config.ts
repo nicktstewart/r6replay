@@ -9,16 +9,19 @@ import { join, normalize } from 'node:path';
 export default defineConfig(({ mode }) => {
   const preview = mode === 'preview';
   const dir = process.env.R6REPLAY_PREVIEW_DIR ?? join(process.env.APPDATA ?? '', 'com.r6replay.desktop');
+  // floor plans drawn with `r6-sight --plan` (plans.json and PNGs), standing in for the app's maps_plans
+  const plans = process.env.R6REPLAY_PREVIEW_PLANS ?? '';
   const stubs = new URL('./src/preview/stubs.ts', import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
   return {
     plugins: [react(), preview && {
       name: 'r6replay-preview-data',
       configureServer(server: { middlewares: { use: (f: (req: { url?: string }, res: { statusCode: number; end: () => void; setHeader: (k: string, v: string) => void } & NodeJS.WritableStream, next: () => void) => void) => void } }) {
         server.middlewares.use((req, res, next) => {
-          if (!req.url?.startsWith('/__preview/')) return next();
-          const rel = normalize(decodeURIComponent(req.url.slice('/__preview/'.length).split('?')[0]));
-          const p = join(dir, rel);
-          if (!dir || rel.startsWith('..') || !existsSync(p) || !statSync(p).isFile()) { res.statusCode = 404; return res.end(); }
+          const root = req.url?.startsWith('/__preview/') ? dir : req.url?.startsWith('/__plans/') ? plans : null;
+          if (root === null || !req.url) return next();
+          const rel = normalize(decodeURIComponent(req.url.replace(/^\/__\w+\//, '').split('?')[0]));
+          const p = join(root, rel);
+          if (!root || rel.startsWith('..') || !existsSync(p) || !statSync(p).isFile()) { res.statusCode = 404; return res.end(); }
           res.setHeader('content-type', 'application/octet-stream');
           createReadStream(p).pipe(res);
         });

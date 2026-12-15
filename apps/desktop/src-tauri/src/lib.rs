@@ -126,6 +126,8 @@ pub fn run() {
             maps::maps_status,
             maps::maps_build,
             maps::maps_level,
+            maps::maps_plans,
+            maps::maps_plan_image,
             sight::sight_round,
             sight::sight_version,
             replays::replay_roots,

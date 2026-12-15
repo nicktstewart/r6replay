@@ -94,6 +94,9 @@ pub struct Bvh {
 }
 
 impl Bvh {
+    /// The triangles, in the order of `tags`.
+    pub fn tris(&self) -> &[Tri] { &self.tris }
+
     pub fn new(mut tris: Vec<Tri>, tags: Vec<u32>) -> Bvh {
         let mut nodes = Vec::with_capacity(tris.len() / 2 + 1);
         if tris.is_empty() {

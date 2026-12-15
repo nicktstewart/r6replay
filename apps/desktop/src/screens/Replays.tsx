@@ -38,7 +38,7 @@ export function ReplaysScreen(_: { ctx: Ctx }) {
 
   const s = status.value;
   const building = !!progress || !!s?.building;
-  const install = s?.installs[0];
+  const install = s?.installs?.[0];
   const build = async () => {
     setError(null);
     setProgress({ msg: t('Starting…'), done: 0, total: 0 });

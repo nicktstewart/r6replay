@@ -133,6 +133,51 @@ pub fn maps_level(state: State<AppState>, map: String) -> CmdResult<tauri::ipc::
     }
 }
 
+/// A floor the viewer asks for: its name and replay z range (from r6-dissect's calibration), so the plans split the
+/// floors as the viewer does.
+#[derive(serde::Deserialize, Clone)]
+pub struct Floor {
+    name: String,
+    z: [Option<f32>; 2],
+}
+
+/// Floor plans drawn from the built level (r6_sight::plan): our drawing, kept in `<data>/plans/<Map>/` and drawn
+/// again when the level, the floors asked for or the drawing change. Null when no level is built for the map.
+#[tauri::command]
+pub async fn maps_plans(state: State<'_, AppState>, map: String, floors: Option<Vec<Floor>>) -> CmdResult<Value> {
+    let Some(glb) = level_file(&state, &map) else { return Ok(Value::Null) };
+    let stem = glb.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let dir = state.data_dir.join("plans").join(&stem);
+    let key = json!({ "version": r6_sight::plan::VERSION, "level": std::fs::metadata(&glb).and_then(|m| m.modified()).ok().map(|t| format!("{t:?}")),
+        "floors": floors.as_ref().map(|f| f.iter().map(|x| json!([x.name, x.z])).collect::<Vec<_>>()) });
+    let index = dir.join("plans.json");
+    if let Some(v) = std::fs::read_to_string(&index).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        if v["key"] == key { return Ok(v); }
+    }
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<Value> {
+        let level = r6_sight::level::load(&glb)?;
+        let storeys = floors.map(|f| f.into_iter().map(|x| r6_sight::plan::Storey { name: x.name, lo: x.z[0], hi: x.z[1] }).collect());
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for (n, p) in r6_sight::plan::draw_all(&level, storeys).iter().enumerate() {
+            let file = format!("{stem}/{n}.png");
+            std::fs::write(dir.join(format!("{n}.png")), p.png()).map_err(|e| e.to_string())?;
+            out.push(r6_sight::plan::entry(p, &file));
+        }
+        let v = json!({ "key": key, "floors": out });
+        std::fs::write(&index, v.to_string()).map_err(|e| e.to_string())?;
+        Ok(v)
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// One plan image (`<map>/<n>.png` as `maps_plans` names it).
+#[tauri::command]
+pub fn maps_plan_image(state: State<AppState>, file: String) -> CmdResult<tauri::ipc::Response> {
+    let ok = file.split('/').count() == 2 && file.ends_with(".png") && !file.contains("..") && !file.contains('\\');
+    if !ok { return Err("bad plan file".into()); }
+    std::fs::read(state.data_dir.join("plans").join(&file)).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::norm;
