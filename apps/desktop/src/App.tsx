@@ -11,7 +11,9 @@ import { evaluate, fmtMeasure } from './store/focus';
 import { duels, gunFindings, gunStat, GUN_METRICS } from './store/gunfights';
 import { installCloseToTray, notifyMatch } from './store/background';
 import { lastMatch } from './store/home';
-import { latestPlayed, playerOf } from './store/match';
+import { playerOf } from './store/match';
+import { useActivePlayer } from './store/player';
+import { PlayerSwitch } from './PlayerSwitch';
 import { loadIndex, useIndex, useLibraryRev } from './store/library';
 import { adoptRecorders, loadProfiles, useProfiles } from './store/profiles';
 import { onMatchesOver, startWatching, useWatch } from './store/watcher';
@@ -62,7 +64,7 @@ export function App() {
   useEffect(() => { if (mine) void adoptRecorders(mine); }, [mine, libRev]);
   const watch = useWatch();
   const people = useProfiles();
-  const me = useMemo(() => playerOf(people, latestPlayed(mine?.matches)), [people, mine, libRev]);
+  const me = useActivePlayer(people, mine?.matches);
 
   // the numbers every screen asks for, worked out while the app is idle, so switching screens finds them ready
   const tier1 = useIndex('tier1');
@@ -134,7 +136,7 @@ export function App() {
       <div className="nav-list">{SCREENS.slice(0, 5).map(([id, label, icon], i) => nav(id, label, icon, i))}</div>
       <div className="side-foot">
         <div className={`side-status ${watch.live ? 'live' : ''}`}><i className={`dot ${watch.live || watch.status === 'adding' ? 'run' : 'ok'}`} /><span>{status}</span></div>
-        {me && <div className="me-chip" title={t('You')}><span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span><span className="grow">{me.name}</span></div>}
+        {me && <PlayerSwitch people={people} current={me} up className="me-chip"><span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span><span className="grow">{me.name}</span></PlayerSwitch>}
         {nav('settings', 'Settings', 'settings', 5)}
         <Updates busy={false} />
       </div>

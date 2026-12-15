@@ -2,7 +2,7 @@
 // drawn as scales so the three values can be compared at a glance, each with a plain explanation, then what to work
 // on with advice, a practice routine and duels to watch.
 import { useMemo } from 'react';
-import { t } from '../i18n';
+import { matchDay, t } from '../i18n';
 import type { Row } from '../store/coach';
 import {
   CLEAR_Z, duels, engaged, fightTypes, fmtGun, GUN_GROUPS, GUN_METRICS, GUNFIGHT_MIN, gunFindings, gunStat, LIKELY_Z,
@@ -10,7 +10,7 @@ import {
 } from '../store/gunfights';
 import { mapName } from './Matches';
 
-const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+const day = matchDay;
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** Where a value sits on the scale, 0 to 100 (%). */

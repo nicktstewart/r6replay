@@ -2,11 +2,13 @@
 // how it is going, and the recent matches. On first launch it walks through the setup instead.
 import { useEffect, useMemo } from 'react';
 import type { Ctx } from '../App';
-import { t } from '../i18n';
+import { playedAt, t } from '../i18n';
 import { DEFAULT_FILTER, proRows, select } from '../store/coach';
 import { AREA, evaluate, fmtMeasure, progress } from '../store/focus';
 import { recent } from '../store/home';
-import { latestPlayed, matchResult, playerOf, rememberPlayer } from '../store/match';
+import { latestPlayed, matchResult } from '../store/match';
+import { useActivePlayer } from '../store/player';
+import { PlayerSwitch } from '../PlayerSwitch';
 import { useIndex, useLibraryRev } from '../store/library';
 import { useProfiles, type Person } from '../store/profiles';
 import { useWatch } from '../store/watcher';
@@ -25,12 +27,9 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
   const rev = useLibraryRev();
   const w = useWatch();
   const [setupDone] = useSetupDone();
-  const user: Person | undefined = people.find((p) => p.me) ?? people[0];
-  // Home follows the account that last played on this computer, whoever it belongs to: the current match is the
-  // current match, whichever account it was played on
+  // the player the app is about (store/player.ts): who played the newest match here, unless another was chosen
+  const me: Person | undefined = useActivePlayer(people, mine?.matches);
   const latest = useMemo(() => latestPlayed(mine?.matches), [mine, rev]);
-  const me: Person | undefined = playerOf(people, latest) ?? user;
-  useEffect(() => rememberPlayer(me?.id), [me?.id]);
 
   const sel = useMemo(() => (me && mine ? select({ mine, tier1 }, new Set(me.accounts), { ...DEFAULT_FILTER, spaces: ['mine'] }) : null), [mine, tier1, me, rev]);
   // the focus and the recommendations read ranked matches (the select() cache keeps the arrays across screens)
@@ -65,7 +64,7 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
     <header className="home-head">
       <div>
         <p className="eyebrow">{t(greeting())}</p>
-        <h1>{me?.name ?? t('Your matches')}</h1>
+        {me ? <PlayerSwitch people={people} current={me} className="home-name"><h1>{me.name}</h1></PlayerSwitch> : <h1>{t('Your matches')}</h1>}
         <WatchLine w={w} />
       </div>
       {form.length >= 2 && <div className="form" title={t('Your rating in your last {n} matches, oldest on the left. The dashed line is your average.', { n: form.length })}>
@@ -109,7 +108,7 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
           const res = r.result;
           return <li key={x.m.key}><button className={`mrow res-${res}`} onClick={() => open(x.m.key)}>
             <i className="mrow-bar" />
-            <span className="mrow-map"><b>{mapName(x.m.map)}</b><small className="muted">{t(typeLabel(x.m))} · {ago(Date.parse(x.m.time) / 1000)}{res === 'unfinished' ? ` · ${t('unfinished')}` : res === 'live' ? ` · ${t('in progress')}` : ''}</small></span>
+            <span className="mrow-map"><b>{mapName(x.m.map)}</b><small className="muted">{t(typeLabel(x.m))} · {ago(playedAt(x.m.time) / 1000)}{res === 'unfinished' ? ` · ${t('unfinished')}` : res === 'live' ? ` · ${t('in progress')}` : ''}</small></span>
             <span className="mrow-score">{r.us}–{r.them}</span>
             <span className="mrow-kd muted">{x.k}–{x.d}</span>
             <b className={`mrow-rating ${band(x.rating)}`}>{Number.isFinite(x.rating) ? x.rating.toFixed(2) : '–'}</b>

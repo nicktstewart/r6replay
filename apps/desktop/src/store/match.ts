@@ -121,8 +121,3 @@ export function playerOf<P extends { accounts: string[]; me?: boolean }>(people:
   if (me && inMatch(me)) return me;
   return people.find((p) => m.rec && p.accounts.includes(m.rec)) ?? me;
 }
-
-const SEEN_KEY = 'r6replay.lastPlayer';
-/** The player whose match was opened last (Home, a match page): My focus starts on them. */
-export const rememberPlayer = (id: string | undefined) => { if (id) localStorage.setItem(SEEN_KEY, id); };
-export const recentPlayer = () => localStorage.getItem(SEEN_KEY);

@@ -3,7 +3,7 @@
 // they had when they chose it, with what to do next and the moments to review.
 import { useEffect, useMemo, useState } from 'react';
 import type { Ctx } from '../App';
-import { t } from '../i18n';
+import { matchDay, shortDay, t } from '../i18n';
 import { DEFAULT_FILTER, proRows, select, typeGroup, type Row } from '../store/coach';
 import {
   AREA, baselineOf, CLEAR, evaluate, fmtMeasure, LIKELY, progress,
@@ -15,12 +15,12 @@ import { setFocus, useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
 import { Empty, Icon, mmss, Seg } from '../ui';
 import { Scale } from './Gunfights';
-import { latestPlayed, playerOf, recentPlayer } from '../store/match';
+import { choosePlayer, useActivePlayer } from '../store/player';
 import { mapName, when } from './Matches';
 
 const KIND_KEY = 'r6replay.improve.kind';
 type Kind = 'ranked' | 'all';
-const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+const day = shortDay, mday = matchDay;
 type Open = (r: Row, t?: number | null) => void;
 
 function scaleMax(m: Measure, ...vs: number[]) {
@@ -71,7 +71,7 @@ function MomentList({ list, onOpen, max = 6 }: { list: Moment[]; onOpen: Open; m
   return <ul className="moments flist">{out.map((x) => <li key={`${x.row.m.key}${x.row.rf.n}`}>
     <button className="play" aria-label={t('Play')} onClick={() => onOpen(x.row, x.t)}><Icon name="play" size={14} /></button>
     <div><b>{mapName(x.row.rf.map)} · {t('Round {n}', { n: x.row.rf.n })}{x.t !== null && x.t >= 0 ? ` · ${mmss(x.t)}` : ''}</b>
-      <div className="muted small">{t(x.what)} · {day(x.row.m.time)} · {x.row.pf.op}</div></div>
+      <div className="muted small">{t(x.what)} · {mday(x.row.m.time)} · {x.row.pf.op}</div></div>
   </li>)}</ul>;
 }
 
@@ -191,9 +191,9 @@ function Trend({ p, m }: { p: Progress; m: Measure }) {
       {Number.isFinite(base) && <><line className="ftrend-base" x1={0} x2={W} y1={y(base)} y2={y(base)} /><text className="ftrend-lab" x={W - 4} y={y(base) - 6} textAnchor="end">{t('where you started')} {fmtMeasure(m, base)}</text></>}
       <polyline points={line} fill="none" stroke="var(--def)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
       {pts.map((q, i) => <circle key={q.key} cx={x(i)} cy={y(q.v)} r={i === pts.length - 1 ? 5.5 : 3.5} className={`ftrend-pt ${Number.isFinite(base) ? (good(q.v) ? 'ok' : 'bad') : ''}`}>
-        <title>{`${day(q.time)} · ${mapName(q.map)} · ${fmtMeasure(m, q.v)}`}</title></circle>)}
-      <text className="ftrend-lab" x={L} y={H - 6}>{day(pts[0].time)}</text>
-      <text className="ftrend-lab" x={W - R} y={H - 6} textAnchor="end">{day(pts[pts.length - 1].time)}</text>
+        <title>{`${mday(q.time)} · ${mapName(q.map)} · ${fmtMeasure(m, q.v)}`}</title></circle>)}
+      <text className="ftrend-lab" x={L} y={H - 6}>{mday(pts[0].time)}</text>
+      <text className="ftrend-lab" x={W - R} y={H - 6} textAnchor="end">{mday(pts[pts.length - 1].time)}</text>
     </svg>
     <figcaption className="muted small">{t('{m} so far, after each match since you chose this focus.', { m: t(m.label) })}</figcaption>
   </figure>;
@@ -244,15 +244,10 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
   const mine = useIndex('mine'), tier1 = useIndex('tier1');
   const people = useProfiles();
   const rev = useLibraryRev();
-  const [pid, setPid] = useState<string | null>(null);
+  const active = useActivePlayer(people, mine?.matches);
+  const pid = active?.id ?? null, setPid = choosePlayer;
   const [kind, setKindState] = useState<Kind>(() => (localStorage.getItem(KIND_KEY) as Kind) || 'ranked');
   const setKind = (k: Kind) => { setKindState(k); localStorage.setItem(KIND_KEY, k); };
-  // starts on the player whose match was opened last, else the one who last played on this computer, else the user
-  useEffect(() => {
-    if (pid || !people.length) return;
-    const seen = people.find((p) => p.id === recentPlayer());
-    setPid((seen ?? playerOf(people, latestPlayed(mine?.matches)) ?? people.find((p) => p.me) ?? people[0]).id);
-  }, [people, pid, mine]);
   const person = people.find((p) => p.id === pid);
 
   const indexes = useMemo(() => ({ mine, tier1 }), [mine, tier1, rev]);

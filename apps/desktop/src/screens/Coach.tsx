@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Ctx } from '../App';
-import { t } from '../i18n';
+import { matchDay, t } from '../i18n';
 import {
   breakdown, DEFAULT_FILTER, fmt, mainContext, METRICS, proRows, select, stat, TYPE_LABEL, typeGroup, zScore,
   type Filter, type Row, type TypeGroup,
@@ -23,7 +23,7 @@ const mmss = (s: number | null) => {
   const x = Math.floor(s);
   return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`;
 };
-const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+const day = matchDay;
 
 /** Playstyle: one player's numbers from their replays, compared with the players they met and with pros, and the
  * coaching advice they lead to. The player is a person (one or more accounts) or any account found by name. */

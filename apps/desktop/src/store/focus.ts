@@ -4,6 +4,7 @@
 // where they started.
 //
 // Self-contained apart from the stores it reads, like coach.ts.
+import { playedAt } from '../i18n';
 import { idOf, memo, METRIC, stat, zScore, type Row } from './coach';
 import { duels, engaged, GUN_METRIC, gunStat, type Duel } from './gunfights';
 
@@ -313,7 +314,7 @@ export function baselineOf(area: Area, rows: Row[]): Record<string, MeasureValue
   return Object.fromEntries(area.measures.map((m) => [m.id, m.of(rows)]));
 }
 
-const after = (since: string) => { const t = Date.parse(since); return (r: Row) => Date.parse(r.m.time) >= t; };
+const after = (since: string) => { const t = Date.parse(since); return (r: Row) => playedAt(r.m.time) >= t; };
 
 export type Change = {
   m: Measure; base: MeasureValue; now: MeasureValue;
@@ -340,7 +341,7 @@ export function progress(focus: Focus, rows: Row[]): Progress {
   // matches before the focus, for the spread of measures that are not rates
   const beforeT = Date.parse(focus.since);
   const earlier = new Map<string, Row[]>();
-  for (const r of rows) if (Date.parse(r.m.time) < beforeT) earlier.set(r.m.key, [...(earlier.get(r.m.key) ?? []), r]);
+  for (const r of rows) if (playedAt(r.m.time) < beforeT) earlier.set(r.m.key, [...(earlier.get(r.m.key) ?? []), r]);
   const changes = area.measures.map((m): Change => {
     const base = focus.baseline[m.id] ?? { v: NaN, n: 0 };
     const now = m.of(since);

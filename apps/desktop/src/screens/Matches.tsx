@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ask, open } from '@tauri-apps/plugin-dialog';
 import type { Ctx } from '../App';
 import { ago } from '../api';
-import { t, askLabels } from '../i18n';
+import { locale, playedAt, t, askLabels } from '../i18n';
 import { TYPE_LABEL, typeGroup, type TypeGroup } from '../store/coach';
 import { addReplayFolder, removeReplayFolder, storeInfo } from '../store/io';
 import { removeMatch, setTags, staleRounds, useIndex, useLibraryRev, type MatchEntry, type Space } from '../store/library';
@@ -19,8 +19,8 @@ import { band, Empty, Icon, Seg } from '../ui';
 const SOURCE: Record<string, string> = { ubisoft: 'Ubisoft Connect', steam: 'Steam', added: 'added by you' };
 
 export const when = (iso: string) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const d = new Date(playedAt(iso));
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
 export const mapName = (m: string) => m.replace(/Y\d+$/u, '').replace(/([a-z])([A-Z])/gu, '$1 $2');
 
@@ -104,7 +104,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
   const days = useMemo(() => {
     const out: { day: string; label: string; list: MatchEntry[]; won: number; lost: number }[] = [];
     for (const m of matches) {
-      const d = new Date(m.time);
+      const d = new Date(playedAt(m.time));
       const day = Number.isNaN(d.getTime()) ? m.time.slice(0, 10) : d.toDateString();
       let g = out[out.length - 1];
       if (!g || g.day !== day) out.push(g = { day, label: dayLabel(d), list: [], won: 0, lost: 0 });
@@ -192,12 +192,12 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
           const inProgress = space === 'mine' && !m.over;
           const res = s.result;
           const rr = recRating.get(m.key);
-          const d = new Date(m.time);
+          const d = new Date(playedAt(m.time));
           return <li key={m.key} className={`${w.newMatches.includes(m.key) ? 'fresh' : ''} ${menu === m.key ? 'menu-open' : ''}`}>
             <div className={`mrow res-${res}`} role="button" tabIndex={0} onClick={() => ctx.go('match', { match: { space, key: m.key } })}
               onKeyDown={(e) => { if (e.key === 'Enter') ctx.go('match', { match: { space, key: m.key } }); }}>
               <i className="mrow-bar" />
-              <span className="mrow-time muted">{Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
+              <span className="mrow-time muted">{Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span>
               <span className="mrow-map"><b>{space === 'tier1' && m.title ? m.title : mapName(m.map)}</b>
                 <small className="muted">{space === 'tier1' ? `${mapName(m.map)}${m.event ? ` · ${m.event}` : ''}` : t(TYPE_LABEL[typeGroup(m, space)])}{res === 'live' ? ` · ${t('in progress')}` : res === 'unfinished' ? ` · ${t('unfinished')}` : ''}</small></span>
               <span className="mrow-tags">{m.tags.map((g) => <span key={g} className="chip">{g}</span>)}</span>
@@ -234,5 +234,5 @@ function dayLabel(d: Date): string {
   const diff = Math.round((today.getTime() - that.getTime()) / 86400000);
   if (diff === 0) return t('Today');
   if (diff === 1) return t('Yesterday');
-  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(today.getFullYear() !== d.getFullYear() ? { year: 'numeric' } : {}) });
+  return d.toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric', ...(today.getFullYear() !== d.getFullYear() ? { year: 'numeric' } : {}) });
 }

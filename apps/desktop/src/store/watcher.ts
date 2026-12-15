@@ -7,6 +7,7 @@
 // Only folder listings and .rec files are read, never the running game.
 import { useSyncExternalStore } from 'react';
 import { matchOver } from './facts';
+import { playedAt } from '../i18n';
 import { replayRoots, scanReplays, type RecFile, type ReplayFolder, type Root } from './io';
 import { addRec, isSkipped, knownRecs, loadIndex, refreshSight, refreshStale, saveIndex } from './library';
 
@@ -110,7 +111,7 @@ async function scan() {
     if ((last && matchOver(last)) || quietFor > QUIET_S || !m.fromThisPC) {
       m.over = true;
       // a match of this computer that was played while the app ran (not an old one found on the first scan)
-      if (m.fromThisPC && Date.parse(m.time) > startedAt - 3 * 3600_000) finished.push(m.key);
+      if (m.fromThisPC && playedAt(m.time) > startedAt - 3 * 3600_000) finished.push(m.key);
     } else liveMatch = m.key;
   }
   await saveIndex('mine');
