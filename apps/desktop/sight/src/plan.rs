@@ -665,19 +665,30 @@ const M_WALLS: f32 = 1.0;
 /// The building's main axis in degrees [0, 90): the length-weighted mode of the wall directions.
 fn main_axis(segs: &[((f32, f32), (f32, f32))]) -> f32 {
     let mut h = [0f32; 90];
+    let mut all = Vec::new();
     for (a, b) in segs {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let l = dx.hypot(dy);
         if l < 0.05 { continue; }
         let d = dy.atan2(dx).to_degrees().rem_euclid(90.0);
         h[(d as usize).min(89)] += l;
+        all.push((d, l));
     }
     let sm = |i: i32| (-2..=2).map(|k| h[(i + k).rem_euclid(90) as usize]).sum::<f32>();
     let best = (0..90).max_by(|a, b| sm(*a).total_cmp(&sm(*b))).unwrap_or(0);
-    // refine: the weighted mean within 3 degrees of the best bin (circular)
+    // refine: the length-weighted mean of the walls' own angles within 3 degrees of the best bin (circular)
+    let c = best as f32 + 0.5;
     let (mut s, mut w) = (0f32, 0f32);
-    for k in -3..=3 { let i = (best + k).rem_euclid(90) as usize; s += (best + k) as f32 * h[i] + 0.5 * h[i]; w += h[i]; }
-    if w > 0.0 { (s / w).rem_euclid(90.0) } else { 0.0 }
+    for (d, l) in all {
+        let mut x = d - c;
+        if x > 45.0 { x -= 90.0; }
+        if x < -45.0 { x += 90.0; }
+        if x.abs() <= 3.0 { s += x * l; w += l; }
+    }
+    let t = if w > 0.0 { (c + s / w).rem_euclid(90.0) } else { 0.0 };
+    // the maps are built along the world's axes: a degree or two off is the walls' noise, and drawing a plan turned
+    // by it would step every long wall by a pixel every few metres
+    if t < 2.0 || t > 88.0 { 0.0 } else { t }
 }
 
 /// What is solid at one height: every face crossing it, with its outward normal ([ax, ay, cx, cy, nx, ny] in the
@@ -764,6 +775,118 @@ fn pieces(mask: &[bool], w: usize, h: usize) -> Vec<Vec<usize>> {
     out
 }
 
+/// The 8-connected pieces of a mask.
+fn pieces8(mask: &[bool], w: usize, h: usize) -> Vec<Vec<usize>> {
+    let mut seen = vec![false; w * h];
+    let mut out = Vec::new();
+    for s0 in 0..w * h {
+        if !mask[s0] || seen[s0] { continue; }
+        let (mut piece, mut stack) = (vec![], vec![s0]);
+        seen[s0] = true;
+        while let Some(k) = stack.pop() {
+            piece.push(k);
+            let (i, j) = ((k % w) as i64, (k / w) as i64);
+            for dj in -1..=1i64 { for di in -1..=1i64 {
+                let (x, y) = (i + di, j + dj);
+                if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 { continue; }
+                let q = y as usize * w + x as usize;
+                if mask[q] && !seen[q] { seen[q] = true; stack.push(q); }
+            } }
+        }
+        out.push(piece);
+    }
+    out
+}
+
+/// Straightens a mask's bands along the grid's axes: each run of a band (pixels whose run along one axis is longer
+/// than across it, and at least `min_run`) becomes a rectangle whose sides are the medians of its columns' sides,
+/// so the ragged edges that per-pixel tests leave become straight lines. A band whose sides step (a thicker part,
+/// an offset) is split there; bumps of a column or two are flattened. Diagonals and curves keep their pixels.
+fn straighten(m: &[bool], w: usize, h: usize, min_run: u16) -> Vec<bool> {
+    let n = w * h;
+    let mut hr = vec![0u16; n];
+    let mut vr = vec![0u16; n];
+    for j in 0..h { let mut i = 0; while i < w { if !m[j * w + i] { i += 1; continue; } let s0 = i; while i < w && m[j * w + i] { i += 1; } for x in s0..i { hr[j * w + x] = (i - s0).min(65535) as u16; } } }
+    for i in 0..w { let mut j = 0; while j < h { if !m[j * w + i] { j += 1; continue; } let s0 = j; while j < h && m[j * w + i] { j += 1; } for y in s0..j { vr[y * w + i] = (j - s0).min(65535) as u16; } } }
+    let mut out = m.to_vec();
+    let mut fill: Vec<(bool, usize, usize, usize, usize)> = Vec::new(); // (horizontal, a0, a1, c0, c1)
+    for horiz in [true, false] {
+        let sel: Vec<bool> = (0..n).map(|k| m[k] && if horiz { hr[k] >= vr[k] && hr[k] >= min_run } else { vr[k] > hr[k] && vr[k] >= min_run }).collect();
+        for p in pieces(&sel, w, h) {
+            let (i0, i1, j0, j1) = bbox(&p, w);
+            let (a0, a1) = if horiz { (i0, i1) } else { (j0, j1) };
+            let mut col: Vec<Option<(usize, usize)>> = vec![None; a1 - a0 + 1];
+            for &k in &p {
+                let (i, j) = (k % w, k / w);
+                let (a, c) = if horiz { (i, j) } else { (j, i) };
+                let e = &mut col[a - a0];
+                *e = Some(match *e { None => (c, c), Some((t, b)) => (t.min(c), b.max(c)) });
+            }
+            let med = |v: &[(usize, usize, usize)]| {
+                let v = &v[v.len().saturating_sub(16)..];
+                let mut t: Vec<usize> = v.iter().map(|x| x.1).collect();
+                let mut b: Vec<usize> = v.iter().map(|x| x.2).collect();
+                t.sort_unstable(); b.sort_unstable();
+                (t[t.len() / 2], b[b.len() / 2])
+            };
+            let mut segs: Vec<(usize, usize, usize, usize)> = Vec::new();
+            let mut cur: Vec<(usize, usize, usize)> = Vec::new();
+            let mut pend: Vec<(usize, usize, usize)> = Vec::new();
+            let flush = |cur: &mut Vec<(usize, usize, usize)>, segs: &mut Vec<(usize, usize, usize, usize)>| {
+                if cur.is_empty() { return; }
+                let (t, b) = med(cur);
+                // the medians of the whole run, not of its tail
+                let mut tt: Vec<usize> = cur.iter().map(|x| x.1).collect();
+                let mut bb: Vec<usize> = cur.iter().map(|x| x.2).collect();
+                tt.sort_unstable(); bb.sort_unstable();
+                let (t, b) = if cur.len() > 16 { (tt[tt.len() / 2], bb[bb.len() / 2]) } else { (t, b) };
+                segs.push((cur[0].0, cur[cur.len() - 1].0, t, b.max(t)));
+                cur.clear();
+            };
+            for a in a0..=a1 {
+                match col[a - a0] {
+                    None => { cur.append(&mut pend); flush(&mut cur, &mut segs); }
+                    Some((t, b)) => {
+                        if cur.is_empty() { cur.push((a, t, b)); continue; }
+                        let (mt, mb) = med(&cur);
+                        if t.abs_diff(mt) <= 2 && b.abs_diff(mb) <= 2 { cur.append(&mut pend); cur.push((a, t, b)); }
+                        else {
+                            pend.push((a, t, b));
+                            if pend.len() >= 3 { flush(&mut cur, &mut segs); cur.append(&mut pend); }
+                        }
+                    }
+                }
+            }
+            cur.append(&mut pend);
+            flush(&mut cur, &mut segs);
+            for (s0, s1, c0, c1) in segs {
+                // a run only a little longer than thick is a step of a diagonal or a curve: it keeps its pixels
+                if s1 - s0 + 1 < (2 * (c1 - c0 + 1)).max(10) { continue; }
+                for &k in &p {
+                    let (i, j) = (k % w, k / w);
+                    let a = if horiz { i } else { j };
+                    if a >= s0 && a <= s1 { out[k] = false; }
+                }
+                fill.push((horiz, s0, s1, c0, c1));
+            }
+        }
+    }
+    for (horiz, s0, s1, c0, c1) in fill {
+        for a in s0..=s1 { for c in c0..=c1 { let k = if horiz { c * w + a } else { a * w + c }; out[k] = true; } }
+    }
+    out
+}
+
+/// Draws a straight line of pixels from (x0, y0) to (x1, y1).
+fn put_line(m: &mut [bool], w: usize, h: usize, (x0, y0): (f32, f32), (x1, y1): (f32, f32)) {
+    let steps = (x1 - x0).abs().max((y1 - y0).abs()).ceil().max(1.0) as usize;
+    for s in 0..=steps {
+        let t = s as f32 / steps as f32;
+        let (x, y) = ((x0 + t * (x1 - x0)).round(), (y0 + t * (y1 - y0)).round());
+        if x >= 0.0 && y >= 0.0 && (x as usize) < w && (y as usize) < h { m[y as usize * w + x as usize] = true; }
+    }
+}
+
 fn bbox(piece: &[usize], w: usize) -> (usize, usize, usize, usize) {
     let (mut i0, mut i1, mut j0, mut j1) = (usize::MAX, 0, usize::MAX, 0);
     for &k in piece { let (i, j) = (k % w, k / w); i0 = i0.min(i); i1 = i1.max(i); j0 = j0.min(j); j1 = j1.max(j); }
@@ -786,6 +909,7 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
         if let Some((a, c)) = cut(t, b + H_MID) { if inside(a) && inside(c) { segs.push((a, c)); } }
     }
     let theta = main_axis(&segs).to_radians();
+    if std::env::var("R6_THETA").is_ok() { eprintln!("{} theta {:.2}", s.name, theta.to_degrees()); }
     let (cx, cy) = ((site.min.x + site.max.x) / 2.0, (site.min.y + site.max.y) / 2.0);
     let (cs, sn) = (theta.cos(), theta.sin());
     let to_f = |x: f32, y: f32| { let (dx, dy) = (x - cx, y - cy); (dx * cs + dy * sn, -dx * sn + dy * cs) };
@@ -932,7 +1056,8 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
     }
 
     // stairs: three steps or more in a row, a step's rise (10-38 cm) and run (19-45 cm) apart, all the same way
-    let mut edge = vec![false; n];
+    let mut edge_u = vec![false; n];
+    let mut edge_v = vec![false; n];
     let mut tread = vec![false; n];
     let scan = |line: &[usize], edge: &mut Vec<bool>, tread: &mut Vec<bool>| {
         let mut steps: Vec<(usize, i8)> = Vec::new(); // (position along the line, rise sign)
@@ -953,11 +1078,77 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
             q = r + 1;
         }
     };
-    for j in 0..fh { let line: Vec<usize> = (0..fw).map(|i| j * fw + i).collect(); scan(&line, &mut edge, &mut tread); }
-    for i in 0..fw { let line: Vec<usize> = (0..fh).map(|j| j * fw + i).collect(); scan(&line, &mut edge, &mut tread); }
+    for j in 0..fh { let line: Vec<usize> = (0..fw).map(|i| j * fw + i).collect(); scan(&line, &mut edge_u, &mut tread); }
+    for i in 0..fw { let line: Vec<usize> = (0..fh).map(|j| j * fw + i).collect(); scan(&line, &mut edge_v, &mut tread); }
     // a staircase's treads are the steps' span on both axes' scans; keep only the edges whose step runs across them
     let tread: Vec<bool> = (0..n).map(|k| tread[k] && zone[k] && !(top[k] < b + 0.5 && o_sill[k] && o_mid[k] && o_head[k])).collect();
-    let edge: Vec<bool> = (0..n).map(|k| edge[k] && zone[k]).collect();
+    // each step is one straight line across its staircase: a staircase's steps run one way (its edges across the
+    // other way are its sides and landings), and each step's edge pixels become the straight line that fits them,
+    // along the grid when within 15 degrees of it
+    let mut stair = vec![false; n];
+    for p in pieces(&tread, fw, fh) {
+        let eu = p.iter().filter(|&&k| edge_u[k]).count();
+        let ev = p.iter().filter(|&&k| edge_v[k]).count();
+        let across_u = eu >= ev; // steps found along rows: each step's edge runs down a column
+        // a winding or diagonal flight shows its steps to both scans: each step's edge is both sets together
+        let both = eu.min(ev) as f32 >= 0.4 * eu.max(ev) as f32;
+        let sel: Vec<usize> = p.iter().copied().filter(|&k| if both { edge_u[k] || edge_v[k] } else if across_u { edge_u[k] } else { edge_v[k] }).collect();
+        let mut m = vec![false; n];
+        for &k in &sel { m[k] = true; }
+        // only this staircase's pixels: work in its bounding box
+        let (i0, i1, j0, j1) = bbox(&p, fw);
+        let (bw, bh) = (i1 - i0 + 1, j1 - j0 + 1);
+        let sub: Vec<bool> = (0..bw * bh).map(|q| m[(j0 + q / bw) * fw + i0 + q % bw]).collect();
+        // a step's edge pixels, in pieces (a winding step's edge comes in several): fit each, join the ones on one
+        // line, fit again
+        let fit = |pts: &[(f32, f32)]| -> ((f32, f32), (f32, f32), f32, f32) {
+            let cnt = pts.len() as f32;
+            let (mx, my) = (pts.iter().map(|p| p.0).sum::<f32>() / cnt, pts.iter().map(|p| p.1).sum::<f32>() / cnt);
+            let (mut sxx, mut syy, mut sxy) = (0f32, 0f32, 0f32);
+            for p in pts { sxx += (p.0 - mx) * (p.0 - mx); syy += (p.1 - my) * (p.1 - my); sxy += (p.0 - mx) * (p.1 - my); }
+            let phi = 0.5 * (2.0 * sxy).atan2(sxx - syy);
+            let d = (phi.cos(), phi.sin());
+            let (lo, hi) = pts.iter().map(|p| (p.0 - mx) * d.0 + (p.1 - my) * d.1).fold((f32::MAX, f32::MIN), |(a, b), t| (a.min(t), b.max(t)));
+            ((mx, my), d, lo, hi)
+        };
+        let mut frags: Vec<Vec<(f32, f32)>> = pieces8(&sub, bw, bh).into_iter()
+            .map(|l| l.iter().map(|&q| ((q % bw) as f32, (q / bw) as f32)).collect()).collect();
+        loop {
+            let mut joined = false;
+            'outer: for x in 0..frags.len() {
+                for y in x + 1..frags.len() {
+                    if frags[x].len() < 2 || frags[y].len() < 2 { continue; }
+                    let ((ax, ay), da, alo, ahi) = fit(&frags[x]);
+                    let ((bx, by), db, blo, bhi) = fit(&frags[y]);
+                    let cosd = (da.0 * db.0 + da.1 * db.1).abs();
+                    let off = ((bx - ax) * -da.1 + (by - ay) * da.0).abs();
+                    let t = (bx - ax) * da.0 + (by - ay) * da.1;
+                    let r = (bhi - blo) / 2.0;
+                    let gap = (t - r - ahi).max(alo - (t + r)).max(0.0);
+                    if cosd > 0.98 && off < 1.6 && gap < 6.0 {
+                        let mut b2 = frags.swap_remove(y);
+                        frags[x].append(&mut b2);
+                        joined = true;
+                        break 'outer;
+                    }
+                }
+            }
+            if !joined { break; }
+        }
+        for pts in frags {
+            if pts.len() < 4 { continue; }
+            let ((mx, my), mut d, lo, hi) = fit(&pts);
+            if hi - lo < 3.0 { continue; }
+            // along the grid when within 15 degrees of it
+            let (mut cx, mut cy) = (mx, my);
+            if d.0.abs() >= 0.966 { d = (d.0.signum(), 0.0); cy = my.round(); }
+            else if d.1.abs() >= 0.966 { d = (0.0, d.1.signum()); cx = mx.round(); }
+            let pa = (cx + d.0 * lo + i0 as f32, cy + d.1 * lo + j0 as f32);
+            let pb = (cx + d.0 * hi + i0 as f32, cy + d.1 * hi + j0 as f32);
+            put_line(&mut stair, fw, fh, pa, pb);
+        }
+    }
+    let stair: Vec<bool> = (0..n).map(|k| stair[k] && zone[k]).collect();
 
     // through the wall at chest height (open, or only a window's frame and lattice, well thinner than the wall),
     // over a sill as thick as a wall: a window or a half wall. The solid across is measured from both sides.
@@ -994,7 +1185,10 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
         else if (o_low[k] || o_mid[k]) && !o_head[k] && !o_top[k] { low[k] = true; }
     }
     // a tunnel, a sewer, a ramp sits above or below this floor's cuts: its rock and its walls are what borders it
-    let off: Vec<bool> = (0..n).map(|k| keep[k] && top[k].is_finite() && (top[k] - b).abs() > 0.5).collect();
+    // (and a passage out past the building at the floor's own height: rock does not pair into solids either)
+    // (inside the building only below it: a surface above the floor there is a bed or a table, not a passage)
+    // (outside it only under a tunnel's low ceiling: a roofed walk in a garden is not a tunnel)
+    let off: Vec<bool> = (0..n).map(|k| keep[k] && top[k].is_finite() && (top[k] < b - 0.5 || (!in_box(k, &site2) && ((top[k] - b).abs() > 0.5 || ceil[k] - top[k] <= 3.2)))).collect();
     let rim = grow(&off, fw, fh, 8);
     for k in 0..n { if rim[k] && !keep[k] && !tread[k] { wall[k] = true; win[k] = false; low[k] = false; } }
     // walls: drop trim and pilasters (a piece shorter than 30 cm both ways), fill hairline gaps, drop specks
@@ -1030,7 +1224,18 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
         let inside = ring.1 * 2 >= ring.0.max(1);
         if inside && fill >= 0.45 && short >= 0.12 && (long >= 1.0 || p.len() as f32 >= 0.5 * SPPM * SPPM) { for k in p { if !wall[k] { lowk[k] = true; } } }
     }
-    // windows: an opening in a wall, open on both sides (not a counter under cabinets)
+    // windows: an opening in a wall, open on both sides (not a counter under cabinets), with wall at both ends (a
+    // soft wall or the next pane counts)
+    let mut soft = vec![false; n];
+    for (shape, bb) in &level.shapes {
+        if shape != "wall" || bb.min.z > b + H_MID || bb.max.z < b + H_MID { continue; }
+        let pts = [(bb.min.x, bb.min.y), (bb.max.x, bb.max.y), (bb.min.x, bb.max.y), (bb.max.x, bb.min.y)].map(|(x, y)| to_f(x, y));
+        let (pu0, pu1) = (pts.iter().map(|p| p.0).fold(f32::MAX, f32::min) - 0.15, pts.iter().map(|p| p.0).fold(f32::MIN, f32::max) + 0.15);
+        let (pv0, pv1) = (pts.iter().map(|p| p.1).fold(f32::MAX, f32::min) - 0.15, pts.iter().map(|p| p.1).fold(f32::MIN, f32::max) + 0.15);
+        for j in ((f.y0 - pv1) * SPPM).max(0.0) as usize..(((f.y0 - pv0) * SPPM) as usize).min(fh) {
+            for i in ((pu0 - f.x0) * SPPM).max(0.0) as usize..(((pu1 - f.x0) * SPPM) as usize).min(fw) { soft[j * fw + i] = true; }
+        }
+    }
     let mut wink = vec![false; n];
     for p in pieces(&win, fw, fh) {
         let (i0, i1, j0, j1) = bbox(&p, fw);
@@ -1040,7 +1245,55 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
         let (mi, mj) = (((i0 + i1) / 2) as i64, ((j0 + j1) / 2) as i64);
         let open = |i: i64, j: i64| f.idx(i, j).is_some_and(|k| !o_mid[k] && !o_mid2[k]);
         let ok = if wd < ht { open(i0 as i64 - off, mj) && open(i1 as i64 + off, mj) } else { open(mi, j0 as i64 - off) && open(mi, j1 as i64 + off) };
+        let stop = |i: i64, j: i64| f.idx(i, j).is_some_and(|k| wall[k] || soft[k] || (win[k] && !p.contains(&k)));
+        let end = |at: &dyn Fn(i64) -> bool| (1..=4).any(|d| at(d));
+        let ends = if wd < ht {
+            end(&|d| (i0..=i1).any(|i| stop(i as i64, j0 as i64 - d))) && end(&|d| (i0..=i1).any(|i| stop(i as i64, j1 as i64 + d)))
+        } else {
+            end(&|d| (j0..=j1).any(|j| stop(i0 as i64 - d, j as i64))) && end(&|d| (j0..=j1).any(|j| stop(i1 as i64 + d, j as i64)))
+        };
+        let ok = ok && ends;
         if ok { for k in p { wink[k] = true; } } else { for k in p { if o_head[k] || o_mid[k] || o_mid2[k] { wall[k] = true; } } }
+    }
+
+    // a solid block standing alone inside the rooms (a locomotive, a display case) is cover, not a wall: a wall
+    // runs into others or bounds the area
+    for p in pieces(&wall.clone(), fw, fh) {
+        let (i0, i1, j0, j1) = bbox(&p, fw);
+        let (a, c) = ((i1 - i0 + 1) as f32 / SPPM, (j1 - j0 + 1) as f32 / SPPM);
+        let (long, short) = (a.max(c), a.min(c));
+        let fill = p.len() as f32 / ((i1 - i0 + 1) * (j1 - j0 + 1)) as f32;
+        if short < 0.6 || long < 1.5 || long > 8.0 || fill < 0.6 || (p.len() as f32) < 1.2 * SPPM * SPPM { continue; }
+        let mut ring = (0usize, 0usize);
+        for &k in &p {
+            let (i, j) = ((k % fw) as i64, (k / fw) as i64);
+            for (di, dj) in [(4, 0), (-4, 0), (0, 4), (0, -4)] {
+                if let Some(q) = f.idx(i + di, j + dj) { if !wall[q] { ring.0 += 1; if keep[q] { ring.1 += 1; } } }
+            }
+        }
+        if ring.0 > 0 && ring.1 as f32 >= 0.85 * ring.0 as f32 { for k in p { wall[k] = false; lowk[k] = true; } }
+    }
+    if let Ok(dir) = std::env::var("R6_DEBUG") {
+        let d = Simple { name: String::new(), lo: None, hi: None, base: b, width: fw, height: fh, x0: 0.0, y0: 0.0,
+            cls: (0..n).map(|k| if wall[k] { C_WALL } else if keep[k] { C_IN } else if zone[k] { C_OUT } else { C_NONE }).collect() };
+        let _ = std::fs::write(format!("{dir}/{}-wall0.png", s.name), d.image_png());
+    }
+    // away from the building only a tunnel's outline is drawn: other pieces out there are garden walls, sheds and
+    // the next street's buildings
+    let site4 = site.expand(4.0);
+    let mut kept_near = vec![false; n];
+    for k in 0..n { if in_box(k, &site4) || rim[k] { kept_near[k] = true; } }
+    for m in [&mut wall, &mut lowk, &mut wink] {
+        for p in pieces(&m.clone(), fw, fh) { if !p.iter().any(|&k| kept_near[k]) { for k in p { m[k] = false; } } }
+    }
+    // straight edges: bands along the axes become rectangles
+    let wall = straighten(&wall, fw, fh, 8);
+    let lowk: Vec<bool> = straighten(&lowk, fw, fh, 6).iter().enumerate().map(|(k, &x)| x && !wall[k]).collect();
+    let wink: Vec<bool> = straighten(&wink, fw, fh, 4).iter().enumerate().map(|(k, &x)| x && !wall[k]).collect();
+    if let Ok(dir) = std::env::var("R6_DEBUG") {
+        let d = Simple { name: String::new(), lo: None, hi: None, base: b, width: fw, height: fh, x0: 0.0, y0: 0.0,
+            cls: (0..n).map(|k| if wall[k] { C_WALL } else if keep[k] { C_IN } else if zone[k] { C_OUT } else { C_NONE }).collect() };
+        let _ = std::fs::write(format!("{dir}/{}-wall.png", s.name), d.image_png());
     }
 
     // the world grid: what was drawn (the site's bounds span every floor), else the site itself
@@ -1057,7 +1310,7 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
             let (fi, fj) = (((u - f.x0) * SPPM).floor(), ((f.y0 - v) * SPPM).floor());
             if fi < 0.0 || fj < 0.0 || fi as usize >= fw || fj as usize >= fh { continue; }
             let k = fj as usize * fw + fi as usize;
-            cls[j * g.w + i] = if wall[k] { C_WALL } else if wink[k] { C_GLASS } else if lowk[k] { C_RAIL } else if edge[k] && zone[k] { C_STEP } else { C_NONE };
+            cls[j * g.w + i] = if wall[k] { C_WALL } else if wink[k] { C_GLASS } else if lowk[k] { C_RAIL } else if stair[k] { C_STEP } else { C_NONE };
         }
     }
     // soft walls and railings: a band along the panel's long side, in the building's axes
@@ -1093,7 +1346,35 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
     }
     let mut hatch = vec![false; gn];
     for (shape, bb) in &level.shapes {
-        if shape == "hatch" && (bb.max.z - b).abs() < 0.5 { g.outline(&mut hatch, bb, 1.5); }
+        if shape == "hatch" && (bb.max.z - b).abs() < 0.5 {
+            // a hatch opens into a room below (not onto the ground or a foundation), from inside the building
+            let (x, y) = ((bb.min.x + bb.max.x) / 2.0, (bb.min.y + bb.max.y) / 2.0);
+            let (u, v) = to_f(x, y);
+            let inside = f.idx(((u - f.x0) * SPPM).floor() as i64, ((f.y0 - v) * SPPM).floor() as i64).is_some_and(|k| zone[k]);
+            // (a lamp or a beam may hang under it: any of a few spots over the hatch will do; the plane under the
+            // whole world is not a room's floor)
+            // down through the slab to a floor (an upward face, not the plane under the world) with standing room
+            // over it; the answer is that floor's depth under this one, or -1
+            let drop = |dx: f32, dy: f32| -> f32 {
+                let (px, py) = (x + dx, y + dy);
+                let mut z = b - 0.6;
+                for _ in 0..12 {
+                    let Some((t, i)) = level.solid.first_hit_at(crate::geom::v3(px, py, z), crate::geom::v3(px, py, b - 7.0)) else { return -1.0 };
+                    let zh = z + t * (b - 7.0 - z);
+                    let tr = level.solid.tri(i);
+                    let ext = |g: fn(&crate::geom::V3) -> f32| tr.iter().map(g).fold(f32::MIN, f32::max) - tr.iter().map(g).fold(f32::MAX, f32::min);
+                    if ext(|v| v.x) > 40.0 && ext(|v| v.y) > 40.0 { return -1.0; }
+                    let up = tr[1].sub(tr[0]).cross(tr[2].sub(tr[0])).norm().z > 0.5;
+                    if up && zh <= b - 2.0 && level.solid.first_hit(crate::geom::v3(px, py, zh + 0.1), crate::geom::v3(px, py, zh + 1.9)).is_none() { return b - zh; }
+                    z = zh - 0.02;
+                }
+                -1.0
+            };
+            let d: Vec<f32> = [(0.0, 0.0), (0.3, 0.3), (-0.3, 0.3), (0.3, -0.3), (-0.3, -0.3)].iter().map(|&(dx, dy)| drop(dx, dy)).collect();
+            let room = d.iter().any(|&h| h >= 1.4);
+            if std::env::var("R6_HATCH").is_ok() { eprintln!("{} hatch ({x:.1},{y:.1}) inside {inside} room {room} {d:?}", s.name); }
+            if inside && room { g.outline(&mut hatch, bb, 1.5); }
+        }
         if shape == "wall" && bb.min.z <= b + H_MID && bb.max.z >= b + H_MID { band(&mut cls, bb, C_SOFT, 0.17); }
     }
     for k in 0..gn { if hatch[k] && matches!(cls[k], C_NONE | C_STEP) { cls[k] = C_HATCH; } }
