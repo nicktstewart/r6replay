@@ -139,7 +139,13 @@ pub fn base(level: &Level, lo: Option<f32>, hi: Option<f32>) -> f32 {
     if max <= 0.0 { return lo.unwrap_or(level.building.min.z); }
     // the lowest qualifying bin, then the best bin within 40 cm of it
     let first = zs.iter().find(|x| x.1 >= max * 0.45).unwrap().0;
-    zs.iter().filter(|x| x.0 >= first && x.0 <= first + 0.4).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0
+    let pick = |f: f32| zs.iter().filter(|x| x.0 >= f && x.0 <= f + 0.4).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0;
+    let z = pick(first);
+    // a landing or a lower wing under the floor: when a height up to 1.5 m over it holds far more floor in the band
+    // the plan draws (a metre under to 60 cm over), that is the floor
+    let band = |z: f32| -> f32 { (0..h.len()).filter(|&i| { let y = z0 + i as f32 * 0.1 + 0.05; y >= z - 1.0 && y <= z + 0.6 }).map(|i| h[i]).sum() };
+    let up = zs.iter().filter(|x| x.0 > z + 0.3 && x.0 <= z + 1.5 && x.1 >= max * 0.45).map(|x| (x.0, band(x.0))).max_by(|a, b| a.1.total_cmp(&b.1));
+    match up { Some((u, bu)) if bu >= 1.5 * band(z) => pick(u), _ => z }
 }
 
 /// Floors found from the level alone (for maps without a calibration): heights with at least 8 % of the floor
@@ -895,6 +901,10 @@ fn bbox(piece: &[usize], w: usize) -> (usize, usize, usize, usize) {
 
 pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
     let b = base(level, s.lo, s.hi);
+    if std::env::var("R6_BASEONLY").is_ok() {
+        eprintln!("BASE {} {:.2}", s.name, b);
+        return Simple { name: s.name.clone(), lo: s.lo, hi: s.hi, base: b, width: 1, height: 1, x0: 0.0, y0: 0.0, cls: vec![C_NONE] };
+    }
     let site = site(level);
     let tris = level.solid.tris();
 
@@ -1139,10 +1149,14 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
             if pts.len() < 4 { continue; }
             let ((mx, my), mut d, lo, hi) = fit(&pts);
             if hi - lo < 3.0 { continue; }
+            // a winding flight's edge pixels come in scraps: only a line across most of the flight is a step
+            if both && hi - lo < (0.5 * bw.min(bh) as f32).max(8.0) { continue; }
             // along the grid when within 15 degrees of it
             let (mut cx, mut cy) = (mx, my);
             if d.0.abs() >= 0.966 { d = (d.0.signum(), 0.0); cy = my.round(); }
             else if d.1.abs() >= 0.966 { d = (0.0, d.1.signum()); cx = mx.round(); }
+            // a slanted line on a pixel grid is a staircase of pixels: the winding part of a flight goes undrawn
+            else { continue; }
             let pa = (cx + d.0 * lo + i0 as f32, cy + d.1 * lo + j0 as f32);
             let pb = (cx + d.0 * hi + i0 as f32, cy + d.1 * hi + j0 as f32);
             put_line(&mut stair, fw, fh, pa, pb);
@@ -1181,8 +1195,9 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
             let room = ceil.get(ceil.len().saturating_sub(1) / 2).copied().unwrap_or(f32::INFINITY);
             if roof[k] + 0.25 < room { win[k] = true; } else { low[k] = true; }
         }
-        else if o_mid[k] && o_mid2[k] && o_head[k] { wall[k] = true; }
-        else if (o_low[k] || o_mid[k]) && !o_head[k] && !o_top[k] { low[k] = true; }
+        // one cutoff: what stands at head height (and under it) is a wall, what stops under it is low cover
+        else if o_head[k] && (o_mid[k] || o_mid2[k] || o_top[k]) { wall[k] = true; }
+        else if (o_low[k] || o_mid[k] || o_mid2[k]) && !o_head[k] { low[k] = true; }
     }
     // a tunnel, a sewer, a ramp sits above or below this floor's cuts: its rock and its walls are what borders it
     // (and a passage out past the building at the floor's own height: rock does not pair into solids either)
@@ -1286,6 +1301,29 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
     for m in [&mut wall, &mut lowk, &mut wink] {
         for p in pieces(&m.clone(), fw, fh) { if !p.iter().any(|&k| kept_near[k]) { for k in p { m[k] = false; } } }
     }
+    // low cover is a piece standing in a room: one against a wall (a counter, a shelf, the wall's own trim) reads as
+    // the wall, and in a tunnel there is none; what is kept is drawn solid
+    let wall_near = grow(&wall, fw, fh, 2);
+    for p in pieces(&lowk.clone(), fw, fh) {
+        if p.iter().any(|&k| wall_near[k] || rim[k] || !in_box(k, &site2)) { for k in p { lowk[k] = false; } continue; }
+        let (i0, i1, j0, j1) = bbox(&p, fw);
+        let fill = p.len() as f32 / ((i1 - i0 + 1) * (j1 - j0 + 1)) as f32;
+        if fill >= 0.55 { for j in j0..=j1 { for i in i0..=i1 { lowk[j * fw + i] = true; } } }
+    }
+    let lowk = close(&lowk, fw, fh, 2);
+    let mut lowk = lowk;
+    // a tunnel is its outline: pieces standing inside it (rocks, crates) are not walls
+    for p in pieces(&wall.clone(), fw, fh) {
+        if p.iter().any(|&k| in_box(k, &site2)) { continue; }
+        let mut ring = (0usize, 0usize);
+        for &k in &p {
+            let (i, j) = ((k % fw) as i64, (k / fw) as i64);
+            for (di, dj) in [(3, 0), (-3, 0), (0, 3), (0, -3)] {
+                if let Some(q) = f.idx(i + di, j + dj) { if !wall[q] { ring.0 += 1; if keep[q] { ring.1 += 1; } } }
+            }
+        }
+        if ring.0 > 0 && ring.1 as f32 >= 0.9 * ring.0 as f32 { for k in p { wall[k] = false; } }
+    }
     // straight edges: bands along the axes become rectangles
     let wall = straighten(&wall, fw, fh, 8);
     let lowk: Vec<bool> = straighten(&lowk, fw, fh, 6).iter().enumerate().map(|(k, &x)| x && !wall[k]).collect();
@@ -1372,8 +1410,10 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
             };
             let d: Vec<f32> = [(0.0, 0.0), (0.3, 0.3), (-0.3, 0.3), (0.3, -0.3), (-0.3, -0.3)].iter().map(|&(dx, dy)| drop(dx, dy)).collect();
             let room = d.iter().any(|&h| h >= 1.4);
-            if std::env::var("R6_HATCH").is_ok() { eprintln!("{} hatch ({x:.1},{y:.1}) inside {inside} room {room} {d:?}", s.name); }
-            if inside && room { g.outline(&mut hatch, bb, 1.5); }
+            if std::env::var("R6_HATCH").is_ok() { eprintln!("{} hatch ({x:.1},{y:.1}) inside {inside} room {room} size {:.2}x{:.2}x{:.2} top {:.2}", s.name, bb.max.x-bb.min.x, bb.max.y-bb.min.y, bb.max.z-bb.min.z, bb.max.z-b); }
+            // a reinforceable hatch is one size (2.18 m square); smaller breakable floor panels are not hatches
+            let size = (bb.max.x - bb.min.x - 2.18).abs() < 0.2 && (bb.max.y - bb.min.y - 2.18).abs() < 0.2;
+            if inside && room && size { g.outline(&mut hatch, bb, 1.5); }
         }
         if shape == "wall" && bb.min.z <= b + H_MID && bb.max.z >= b + H_MID { band(&mut cls, bb, C_SOFT, 0.17); }
     }
