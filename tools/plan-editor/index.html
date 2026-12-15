@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Floor plan editor</title>
+<meta name="claude:search" content="An editor for simplified 2D floor plans of tactical shooter maps. Pick a map and floor, click a piece of geometry or draw a lasso to remove it, and compare with the detailed plan underneath. Edits are saved per floor and can be copied as JSON. Looks like a dark drafting table with chalk-white walls.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#14181d;--panel:#1c2228;--panel2:#242b33;--rule:#2f3842;--ink:#eef1ec;--soft:#a5b0b8;--faint:#6f7b85;--accent:#f0843f;--sel:#7fb2ff}
+:root[data-theme=light]{color-scheme:light;--bg:#eef1f4;--panel:#ffffff;--panel2:#f3f5f7;--rule:#d9dfe5;--ink:#18202a;--soft:#4d5b68;--faint:#7c8894}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif;overflow:hidden}
+button,select{font:inherit;color:inherit}
+button{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--rule);background:var(--panel2);cursor:pointer}
+button:hover{border-color:var(--faint)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.go{background:var(--accent);border-color:var(--accent);color:#1a0d04;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.app{display:grid;grid-template-columns:230px minmax(0,1fr);height:100%}
+aside{background:var(--panel);border-right:1px solid var(--rule);display:flex;flex-direction:column;overflow:hidden}
+aside h1{font:700 26px/1.05 'Barlow Condensed',sans-serif;margin:16px 16px 4px}
+aside p{margin:0 16px 10px;color:var(--soft);font-size:13px}
+#maps{list-style:none;margin:0;padding:4px 8px 16px;overflow:auto;flex:1}
+#maps button{width:100%;display:flex;justify-content:space-between;align-items:center;border:0;background:transparent;text-align:left;min-height:34px}
+#maps button:hover{background:var(--panel2)}
+#maps button.on{background:var(--panel2);color:var(--ink);box-shadow:inset 3px 0 var(--accent);font-weight:600}
+#maps small{color:var(--accent);font-weight:600}
+main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--rule);background:var(--panel)}
+.bar h2{font:700 24px/1 'Barlow Condensed',sans-serif;margin:0 8px 0 0}
+.grp{display:flex;gap:4px;align-items:center}
+.sep{width:1px;align-self:stretch;background:var(--rule);margin:0 4px}
+.grow{flex:1}
+#stage{position:relative;overflow:hidden;background:var(--bg);cursor:crosshair;touch-action:none}
+#stage.pan{cursor:grab}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.info{position:absolute;left:14px;bottom:14px;max-width:min(460px,calc(100% - 28px));background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:none}
+.info.show{display:block}
+.info b{font-weight:600}
+.info .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;padding:8px 14px;border-top:1px solid var(--rule);background:var(--panel);font-size:13px;color:var(--soft)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1px solid var(--rule)}
+.status{color:var(--soft);font-size:13px}
+.hint{color:var(--faint);font-size:13px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:12px;width:min(640px,92vw)}
+dialog textarea{width:100%;height:280px;background:var(--panel2);color:var(--ink);border:1px solid var(--rule);border-radius:8px;font:12px/1.4 ui-monospace,monospace}
+@media(max-width:760px){.app{grid-template-columns:1fr;grid-template-rows:150px minmax(0,1fr)}aside{border-right:0;border-bottom:1px solid var(--rule)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1>Floor plans</h1>
+    <p>The simplified plans. Click a piece to remove it, or draw round an area. Edits save per floor.</p>
+    <ul id="maps"></ul>
+  </aside>
+  <main>
+    <div class="bar">
+      <h2 id="title">Loading…</h2>
+      <div class="grp" id="floors"></div>
+      <div class="sep"></div>
+      <div class="grp" role="group" aria-label="Tool">
+        <button id="tPick" class="on" title="Pick a piece (1)">Pick</button>
+        <button id="tLasso" title="Draw round an area (2)">Lasso</button>
+        <button id="tPan" title="Move the view (Space)">Move</button>
+      </div>
+      <select id="lassoMode" aria-label="What the lasso removes">
+        <option value="all">Lasso: everything</option>
+        <option value="walls">Lasso: walls only</option>
+        <option value="ground">Lasso: ground only</option>
+      </select>
+      <div class="sep"></div>
+      <button id="undo" title="Undo (Z)">Undo</button>
+      <button id="redo" title="Redo (Shift+Z)">Redo</button>
+      <button id="reset" title="Remove every edit on this floor">Reset floor</button>
+      <div class="grow"></div>
+      <label class="hint"><input type="checkbox" id="cmp"> Detailed plan under</label>
+      <select id="style" aria-label="Style">
+        <option value="chalk">Chalk</option>
+        <option value="paper">Paper</option>
+      </select>
+      <button id="fit" title="Fit (F)">Fit</button>
+      <button id="copy">Copy edits</button>
+      <span class="status" id="status"></span>
+    </div>
+    <div id="stage">
+      <canvas id="cv"></canvas>
+      <div class="info" id="info"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+  </main>
+</div>
+<dialog id="dlg"><p>All edits, as the plan tool reads them (<code>--edits</code>). Copy failed, so select and copy by hand:</p><textarea id="dlgText" readonly></textarea><p><button id="dlgClose">Close</button></p></dialog>
+<script>
+{
+const CLS = { 0: 'Nothing', 1: 'Indoor floor', 2: 'Outdoor floor', 3: 'Lower floor', 4: 'Wall', 5: 'Soft wall', 6: 'Window', 7: 'Hatch', 8: 'Railing', 9: 'Furniture', 10: 'Stairs', 11: 'Outdoor wall' };
+const STYLES = {
+  chalk: { 0: '#14181d', 1: '#3a4552', 2: '#242c34', 3: '#1b2128', 4: '#eef1ec', 5: '#f0843f', 6: '#7fb2ff', 7: '#f2c24e', 8: '#b8c2c6', 9: '#525e6b', 10: '#5d6a77', 11: '#9aa4a8' },
+  paper: { 0: '#dfe5ea', 1: '#ffffff', 2: '#cdd6de', 3: '#aeb9c3', 4: '#1d2733', 5: '#ef7d32', 6: '#3f86e0', 7: '#d99a00', 8: '#7b8894', 9: '#dde3e8', 10: '#c0c9d2', 11: '#5d6b78' },
+};
+const WALLS = [4, 11, 8, 9, 10], GROUND = [1, 2, 3, 9, 10], FLOORS = [1, 2, 3];
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
+let maps = [], map = null, fi = 0, floor = null, tool = 'pick', style = 'chalk';
+const edits = {};          // "<map>/<n>" -> ops
+const redo = {};
+const loaded = {};         // "<map>/<n>" -> { base: Uint8Array, cur: Image|null }
+let view = { s: 1, x: 0, y: 0 }, sel = null, lasso = null, db = null, saving = Promise.resolve();
+const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+let pal = {};
+const setPal = () => { pal = Object.fromEntries(Object.entries(STYLES[style]).map(([k, v]) => [k, rgb(v)])); };
+setPal();
+const fkey = (m = map, n = fi) => `${m.key}/${n}`;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function status(t) { $('status').textContent = t; }
+
+// ---------------------------------------------------------------- the floor: base classes, edits applied
+const off = document.createElement('canvas'), offCtx = off.getContext('2d');
+let cls = null;
+function img(src) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; }); }
+async function load(m, n) {
+  const k = fkey(m, n);
+  if (loaded[k]) return loaded[k];
+  const f = m.floors[n], i = await img(f.cls);
+  const c = document.createElement('canvas'); c.width = f.w; c.height = f.h;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0);
+  const d = x.getImageData(0, 0, f.w, f.h).data, base = new Uint8Array(f.w * f.h);
+  for (let p = 0; p < base.length; p++) base[p] = d[p * 4];
+  loaded[k] = { base, cur: null };
+  return loaded[k];
+}
+const toPx = (x, y) => [x * floor.ppm + floor.off[0], -y * floor.ppm + floor.off[1]];
+const toWorld = (i, j) => [(i - floor.off[0]) / floor.ppm, -(j - floor.off[1]) / floor.ppm];
+function fill(c, w, h, s, to) {
+  const from = c[s]; if (from === to) return 0;
+  const st = [s]; c[s] = to; let n = 1;
+  while (st.length) {
+    const k = st.pop(), i = k % w;
+    if (i > 0 && c[k - 1] === from) { c[k - 1] = to; st.push(k - 1); n++; }
+    if (i + 1 < w && c[k + 1] === from) { c[k + 1] = to; st.push(k + 1); n++; }
+    if (k >= w && c[k - w] === from) { c[k - w] = to; st.push(k - w); n++; }
+    if (k + w < c.length && c[k + w] === from) { c[k + w] = to; st.push(k + w); n++; }
+  }
+  return n;
+}
+function scan(pts, w, h, f) {
+  const ys = pts.map((p) => p[1]), y0 = Math.max(0, Math.floor(Math.min(...ys))), y1 = Math.min(h - 1, Math.floor(Math.max(...ys)));
+  for (let j = y0; j <= y1; j++) {
+    const yc = j + 0.5, xs = [];
+    for (let k = 0; k < pts.length; k++) { const a = pts[k], b = pts[(k + 1) % pts.length]; if ((a[1] <= yc) !== (b[1] <= yc)) xs.push(a[0] + (yc - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); }
+    xs.sort((a, b) => a - b);
+    for (let q = 0; q + 1 < xs.length; q += 2) for (let i = Math.max(0, Math.ceil(xs[q] - 0.5)); i <= Math.min(w - 1, Math.floor(xs[q + 1] - 0.5)); i++) f(j * w + i);
+  }
+}
+// the same operations as the plan tool (r6-sight plan.rs Simple::apply)
+function apply(c, f, op) {
+  if (op.t === 'fill') {
+    const [i, j] = toPxF(f, op.x, op.y).map(Math.floor);
+    if (i >= 0 && j >= 0 && i < f.w && j < f.h) fill(c, f.w, f.h, j * f.w + i, op.to);
+  } else if (op.t === 'erase') {
+    scan(op.pts.map((p) => toPxF(f, p[0], p[1])), f.w, f.h, (k) => { if (!op.only || op.only.includes(c[k])) c[k] = op.to; });
+  }
+}
+const toPxF = (f, x, y) => [x * f.ppm + f.off[0], -y * f.ppm + f.off[1]];
+function rebuild() {
+  const L = loaded[fkey()];
+  cls = L.base.slice();
+  for (const op of edits[fkey()] ?? []) apply(cls, floor, op);
+  paint();
+}
+function paint() {
+  off.width = floor.w; off.height = floor.h;
+  const id = offCtx.createImageData(floor.w, floor.h), d = id.data;
+  for (let p = 0; p < cls.length; p++) {
+    const c = pal[cls[p]] ?? pal[0];
+    d[p * 4] = c[0]; d[p * 4 + 1] = c[1]; d[p * 4 + 2] = c[2]; d[p * 4 + 3] = 255;
+  }
+  if (sel) for (const k of sel.px) { d[k * 4] = 0x7f; d[k * 4 + 1] = 0xb2; d[k * 4 + 2] = 0xff; }
+  offCtx.putImageData(id, 0, 0);
+  draw();
+}
+
+// ---------------------------------------------------------------- the view
+function size() { const r = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1; cv.width = r.width * dpr; cv.height = r.height * dpr; }
+function fit() {
+  if (!floor) return;
+  const r = stage.getBoundingClientRect(), s = Math.min(r.width / floor.w, r.height / floor.h) * 0.95;
+  view = { s, x: (r.width - floor.w * s) / 2, y: (r.height - floor.h * s) / 2 };
+  draw();
+}
+function draw() {
+  const dpr = devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = STYLES[style][0]; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (!floor) return;
+  ctx.setTransform(dpr * view.s, 0, 0, dpr * view.s, dpr * view.x, dpr * view.y);
+  ctx.imageSmoothingEnabled = view.s < 1;
+  ctx.drawImage(off, 0, 0);
+  const L = loaded[fkey()];
+  if ($('cmp').checked && L?.cur && floor.cur) {
+    // the detailed plan placed by its own transform: world → its pixels → ours
+    const c = floor.cur, k = floor.ppm / c.ppm;
+    ctx.globalAlpha = 0.45;
+    ctx.drawImage(L.cur, (-c.off[0] / c.ppm) * floor.ppm + floor.off[0], -(c.off[1] / c.ppm) * floor.ppm + floor.off[1], c.w * k, c.h * k);
+    ctx.globalAlpha = 1;
+  }
+  if (lasso && lasso.length > 1) {
+    ctx.lineWidth = 2 / view.s; ctx.strokeStyle = '#f0843f'; ctx.fillStyle = 'rgba(240,132,63,.15)';
+    ctx.beginPath(); lasso.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+}
+const pt = (e) => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left - view.x) / view.s, (e.clientY - r.top - view.y) / view.s]; };
+
+// ---------------------------------------------------------------- picking, editing
+function piece(k) {
+  const c = cls.slice(), from = c[k], px = [];
+  if (from === 0) return null;
+  const st = [k]; c[k] = 255;
+  const w = floor.w;
+  while (st.length) {
+    const q = st.pop(); px.push(q); const i = q % w;
+    for (const n of [i > 0 ? q - 1 : -1, i + 1 < w ? q + 1 : -1, q - w, q + w]) if (n >= 0 && n < c.length && c[n] === from) { c[n] = 255; st.push(n); }
+    if (px.length > 400000) break;
+  }
+  return { k, cls: from, px };
+}
+// the floor round a piece: what it becomes when "made floor"
+function around(px) {
+  const w = floor.w, count = {}, set = new Set(px);
+  for (const q of px) for (const n of [q - 1, q + 1, q - w, q + w]) if (!set.has(n) && FLOORS.includes(cls[n])) count[cls[n]] = (count[cls[n]] ?? 0) + 1;
+  const best = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+  return best ? +best[0] : 0;
+}
+function showSel() {
+  const info = $('info');
+  if (!sel) { info.classList.remove('show'); return; }
+  const area = sel.px.length / floor.ppm / floor.ppm, under = around(sel.px);
+  info.innerHTML = `<b>${esc(CLS[sel.cls])}</b> · ${area < 10 ? area.toFixed(1) : Math.round(area)} m²
+    <div class="acts"><button class="go" id="aRemove">Remove</button>${under && !FLOORS.includes(sel.cls) ? `<button id="aFloor">Make it ${esc(CLS[under].toLowerCase())}</button>` : ''}<button id="aCancel">Cancel</button></div>`;
+  info.classList.add('show');
+  $('aRemove').onclick = () => commitFill(0);
+  $('aFloor') && ($('aFloor').onclick = () => commitFill(under));
+  $('aCancel').onclick = () => { sel = null; showSel(); paint(); };
+}
+function commitFill(to) {
+  const i = sel.k % floor.w, j = Math.floor(sel.k / floor.w), [x, y] = toWorld(i + 0.5, j + 0.5);
+  push({ t: 'fill', x: +x.toFixed(3), y: +y.toFixed(3), to });
+  sel = null; showSel();
+}
+function push(op) {
+  const k = fkey();
+  (edits[k] ??= []).push(op); redo[k] = [];
+  rebuild(); save(k); list(); buttons();
+}
+function buttons() { const k = fkey(); $('undo').disabled = !(edits[k]?.length); $('redo').disabled = !(redo[k]?.length); $('reset').disabled = !(edits[k]?.length); }
+function lassoDone() {
+  const pts = lasso; lasso = null;
+  if (!pts || pts.length < 3) { draw(); return; }
+  const mode = $('lassoMode').value, only = mode === 'walls' ? WALLS.concat([5, 6, 7]) : mode === 'ground' ? GROUND : null;
+  // walls removed outdoors become the ground under them; everything else becomes nothing
+  let to = 0;
+  if (mode === 'walls') { const px = []; scan(pts, floor.w, floor.h, (k) => px.push(k)); to = around(px.filter((k) => !FLOORS.includes(cls[k]))) || 2; }
+  push({ t: 'erase', pts: pts.map(([i, j]) => toWorld(i, j).map((v) => +v.toFixed(3))), to, ...(only ? { only } : {}) });
+}
+
+// ---------------------------------------------------------------- saving: one document per floor
+const docId = (k) => k.replace('/', '--');
+function save(k) {
+  const ops = edits[k] ?? [];
+  try { localStorage.setItem('plan-edits', JSON.stringify(edits)); } catch {}
+  if (!db) return;
+  saving = saving.then(() => db.doc(`edits/${docId(k)}`).set({ ops, at: new Date().toISOString() }))
+    .then(() => status('Saved'), (e) => status('Not saved: ' + (e?.message ?? e)));
+}
+async function connect() {
+  try {
+    db = await window.claude?.use?.('db');
+    if (!db) { status('Saved in this browser only'); return; }
+    const snap = await db.collection('edits').get();
+    for (const d of snap.docs) { const k = d.id.replace('--', '/'); edits[k] = [...(d.data().ops ?? [])]; }
+    list(); if (floor) rebuild(); buttons();
+    status('Edits are saved');
+  } catch (e) { status('Saved in this browser only'); }
+}
+
+// ---------------------------------------------------------------- lists and controls
+function list() {
+  $('maps').innerHTML = maps.map((m, i) => {
+    const n = m.floors.reduce((a, _, f) => a + (edits[fkey(m, f)]?.length ?? 0), 0);
+    return `<li><button data-i="${i}" class="${m === map ? 'on' : ''}">${esc(m.name)}${n ? `<small>${n}</small>` : ''}</button></li>`;
+  }).join('');
+}
+async function open(m, n) {
+  map = m; fi = Math.min(n, m.floors.length - 1); floor = m.floors[fi]; sel = null; showSel();
+  try { location.hash = m.key.replace(/[^a-z0-9-]/g, ''); } catch {}
+  $('title').textContent = m.name;
+  $('floors').innerHTML = m.floors.map((f, i) => `<button data-f="${i}" class="${i === fi ? 'on' : ''}">${esc(f.name || 'Floor ' + (i + 1))}</button>`).join('');
+  list(); buttons();
+  status('Loading…');
+  const L = await load(m, fi);
+  if (floor !== m.floors[fi]) return;
+  rebuild(); fit(); status(db ? 'Edits are saved' : '');
+  if ($('cmp').checked) loadCur();
+}
+async function loadCur() {
+  const L = loaded[fkey()];
+  if (!L || L.cur || !floor.cur) return;
+  try { L.cur = await img(floor.cur.src); draw(); } catch {}
+}
+function setTool(t) { tool = t; for (const [id, v] of [['tPick', 'pick'], ['tLasso', 'lasso'], ['tPan', 'pan']]) $(id).classList.toggle('on', v === t); stage.classList.toggle('pan', t === 'pan'); }
+
+$('maps').onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) open(maps[+b.dataset.i], 0); };
+$('floors').onclick = (e) => { const b = e.target.closest('button[data-f]'); if (b) open(map, +b.dataset.f); };
+$('tPick').onclick = () => setTool('pick'); $('tLasso').onclick = () => setTool('lasso'); $('tPan').onclick = () => setTool('pan');
+$('undo').onclick = () => { const k = fkey(); const op = edits[k]?.pop(); if (op) { (redo[k] ??= []).push(op); rebuild(); save(k); list(); buttons(); } };
+$('redo').onclick = () => { const k = fkey(); const op = redo[k]?.pop(); if (op) { (edits[k] ??= []).push(op); rebuild(); save(k); list(); buttons(); } };
+$('reset').onclick = () => { const k = fkey(); if (!edits[k]?.length) return; redo[k] = [...edits[k]].reverse(); edits[k] = []; rebuild(); save(k); list(); buttons(); status('Floor reset: Redo brings the edits back'); };
+$('fit').onclick = fit;
+$('cmp').onchange = () => { loadCur(); draw(); };
+$('style').onchange = (e) => { style = e.target.value; setPal(); legend(); if (floor) paint(); };
+$('copy').onclick = async () => {
+  const all = Object.fromEntries(Object.entries(edits).filter(([, v]) => v.length));
+  const text = JSON.stringify(all, null, 1);
+  try { await navigator.clipboard.writeText(text); status('Copied'); } catch { $('dlgText').value = text; $('dlg').showModal(); }
+};
+$('dlgClose').onclick = () => $('dlg').close();
+function legend() { $('legend').innerHTML = [1, 2, 3, 4, 11, 5, 6, 7, 8, 9, 10].map((c) => `<span><i style="background:${STYLES[style][c]}"></i>${esc(CLS[c])}</span>`).join(''); }
+
+// pointer: pick, lasso, pan (Move tool, middle button, or Space held)
+let drag = null, space = false;
+stage.addEventListener('pointerdown', (e) => {
+  if (!floor) return;
+  stage.setPointerCapture(e.pointerId);
+  const panning = tool === 'pan' || e.button === 1 || space;
+  if (panning) { drag = { pan: true, x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }; return; }
+  if (tool === 'lasso') { lasso = [pt(e)]; drag = { lasso: true }; return; }
+  drag = { pick: true, x: e.clientX, y: e.clientY };
+});
+stage.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  if (drag.pan) { view.x = drag.vx + e.clientX - drag.x; view.y = drag.vy + e.clientY - drag.y; draw(); }
+  else if (drag.lasso) { lasso.push(pt(e)); draw(); }
+});
+stage.addEventListener('pointerup', (e) => {
+  const d = drag; drag = null;
+  if (!d) return;
+  if (d.lasso) { lassoDone(); return; }
+  if (d.pick && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) {
+    const [i, j] = pt(e).map(Math.floor);
+    if (i < 0 || j < 0 || i >= floor.w || j >= floor.h) { sel = null; showSel(); paint(); return; }
+    sel = piece(j * floor.w + i); showSel(); paint();
+  }
+});
+stage.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const r = stage.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const k = Math.exp(-e.deltaY * 0.0015), s = Math.min(20, Math.max(0.05, view.s * k));
+  view.x = mx - (mx - view.x) * (s / view.s); view.y = my - (my - view.y) * (s / view.s); view.s = s; draw();
+}, { passive: false });
+addEventListener('keydown', (e) => {
+  if (e.target.closest('select,textarea')) return;
+  if (e.key === ' ') { space = true; stage.classList.add('pan'); e.preventDefault(); }
+  else if (e.key === '1') setTool('pick'); else if (e.key === '2') setTool('lasso');
+  else if (e.key === 'f' || e.key === 'F') fit();
+  else if ((e.key === 'z' || e.key === 'Z') && e.shiftKey) $('redo').click();
+  else if (e.key === 'z') $('undo').click();
+  else if (e.key === 'Escape') { sel = null; lasso = null; showSel(); if (floor) paint(); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { if (sel) commitFill(0); }
+  else if (e.key === ']' && map) open(map, Math.min(map.floors.length - 1, fi + 1));
+  else if (e.key === '[' && map) open(map, Math.max(0, fi - 1));
+});
+addEventListener('keyup', (e) => { if (e.key === ' ') { space = false; stage.classList.toggle('pan', tool === 'pan'); } });
+new ResizeObserver(() => { size(); draw(); }).observe(stage);
+
+try { Object.assign(edits, JSON.parse(localStorage.getItem('plan-edits') || '{}')); } catch {}
+legend(); size();
+fetch('maps.json', { cache: 'no-store' }).then((r) => r.json()).then((m) => {
+  maps = m;
+  const want = location.hash.slice(1);
+  open(maps.find((x) => x.key.replace(/[^a-z0-9-]/g, '') === want) ?? maps.find((x) => x.key === 'chalet') ?? maps[0], 0);
+  connect();
+}, () => status('Could not load the maps'));
+}
+</script>
+</body>
+</html>

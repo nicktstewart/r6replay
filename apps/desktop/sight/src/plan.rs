@@ -168,10 +168,10 @@ pub fn auto_storeys(level: &Level) -> Vec<Storey> {
 
 // ------------------------------------------------------------------ drawing
 
-struct Grid { w: usize, h: usize, x0: f32, y0: f32 }
+struct Grid { w: usize, h: usize, x0: f32, y0: f32, ppm: f32 }
 
 impl Grid {
-    fn px(&self, x: f32, y: f32) -> (f32, f32) { ((x - self.x0) * PPM, (self.y0 - y) * PPM) }
+    fn px(&self, x: f32, y: f32) -> (f32, f32) { ((x - self.x0) * self.ppm, (self.y0 - y) * self.ppm) }
     fn idx(&self, i: i64, j: i64) -> Option<usize> {
         (i >= 0 && j >= 0 && (i as usize) < self.w && (j as usize) < self.h).then(|| j as usize * self.w + i as usize)
     }
@@ -292,7 +292,7 @@ fn named(level: &Level, tag: u32, pre: &str) -> bool { level.names.get(tag as us
 pub fn draw(level: &Level, s: &Storey) -> Plan {
     let b = base(level, s.lo, s.hi);
     let area = level.building.expand(MARGIN);
-    let g = Grid { w: ((area.max.x - area.min.x) * PPM).ceil() as usize, h: ((area.max.y - area.min.y) * PPM).ceil() as usize, x0: area.min.x, y0: area.max.y };
+    let g = Grid { w: ((area.max.x - area.min.x) * PPM).ceil() as usize, h: ((area.max.y - area.min.y) * PPM).ceil() as usize, x0: area.min.x, y0: area.max.y, ppm: PPM };
     let n = g.w * g.h;
     let (cut_z, low_z) = (b + CUT, b + CUT_LOW);
 
@@ -381,4 +381,264 @@ pub fn draw(level: &Level, s: &Storey) -> Plan {
         rgba[ix * 4..ix * 4 + 4].copy_from_slice(&[c.0, c.1, c.2, 255]);
     }
     Plan { name: s.name.clone(), lo: s.lo, hi: s.hi, base: b, width: g.w, height: g.h, x0: g.x0, y0: g.y0, rgba, indoor }
+}
+
+// ------------------------------------------------------------------ the simple plan
+//
+// A second drawing, flatter and stricter: what a player needs to read a floor at a glance. Walls come only from
+// near-vertical faces tall enough to be walls (no contour lines of hillsides and rocks), floors are flat fields
+// (indoor, outdoor near the floor's height, or lower: stairwells and drops), and nothing is drawn far from the
+// building. Each pixel holds a class, so the same grid feeds the image, the editor and its edits.
+
+/// Pixels per metre of the simple plan.
+pub const SPPM: f32 = 16.0;
+/// How far round the site building the simple plan reaches, and outdoor floor is kept.
+const S_MARGIN: f32 = 18.0;
+
+pub const C_NONE: u8 = 0;
+pub const C_IN: u8 = 1;
+pub const C_OUT: u8 = 2;
+pub const C_LOW: u8 = 3;
+pub const C_WALL: u8 = 4;
+pub const C_SOFT: u8 = 5;
+pub const C_GLASS: u8 = 6;
+pub const C_HATCH: u8 = 7;
+pub const C_RAIL: u8 = 8;
+pub const C_FURN: u8 = 9;
+pub const C_STEP: u8 = 10;
+pub const C_OUTWALL: u8 = 11;
+
+pub struct Simple {
+    pub name: String,
+    pub lo: Option<f32>,
+    pub hi: Option<f32>,
+    pub base: f32,
+    pub width: usize,
+    pub height: usize,
+    pub x0: f32,
+    pub y0: f32,
+    /// one class per pixel (C_*)
+    pub cls: Vec<u8>,
+}
+
+impl Simple {
+    pub fn transform(&self) -> ([[f32; 2]; 2], [f32; 2]) { ([[SPPM, 0.0], [0.0, -SPPM]], [-self.x0 * SPPM, self.y0 * SPPM]) }
+    fn png(&self, color: png::ColorType, data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, self.width as u32, self.height as u32);
+            enc.set_color(color);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.set_compression(png::Compression::Best);
+            let mut w = enc.write_header().expect("png header");
+            w.write_image_data(data).expect("png data");
+        }
+        out
+    }
+    /// The classes as a greyscale PNG (value = class).
+    pub fn class_png(&self) -> Vec<u8> { self.png(png::ColorType::Grayscale, &self.cls) }
+    /// The drawing.
+    pub fn image_png(&self) -> Vec<u8> {
+        let mut rgba = vec![0u8; self.cls.len() * 4];
+        for (k, c) in self.cls.iter().enumerate() { rgba[k * 4..k * 4 + 4].copy_from_slice(&simple_color(*c)); }
+        self.png(png::ColorType::Rgba, &rgba)
+    }
+    pub fn entry(&self, file: &str, classes: &str) -> serde_json::Value {
+        let (m, o) = self.transform();
+        serde_json::json!({ "name": self.name, "file": file, "classes": classes, "z": [self.lo, self.hi], "base": (self.base * 100.0).round() / 100.0,
+            "matrix": m, "offset": o, "width": self.width, "height": self.height })
+    }
+    fn at(&self, x: f32, y: f32) -> Option<usize> {
+        let (i, j) = (((x - self.x0) * SPPM).floor(), ((self.y0 - y) * SPPM).floor());
+        (i >= 0.0 && j >= 0.0 && (i as usize) < self.width && (j as usize) < self.height).then(|| j as usize * self.width + i as usize)
+    }
+    /// Applies the editor's operations (world coordinates): `{"t":"fill","x","y","to"}` clears the connected piece of
+    /// one class under the point; `{"t":"erase","pts":[[x,y]...],"to","only"?:[classes]}` clears inside a polygon.
+    pub fn apply(&mut self, ops: &[serde_json::Value]) {
+        for op in ops {
+            let to = op["to"].as_u64().unwrap_or(C_NONE as u64) as u8;
+            match op["t"].as_str() {
+                Some("fill") => {
+                    let (x, y) = (op["x"].as_f64().unwrap_or(0.0) as f32, op["y"].as_f64().unwrap_or(0.0) as f32);
+                    let Some(s) = self.at(x, y) else { continue };
+                    let c = self.cls[s];
+                    if c == to { continue; }
+                    let mut stack = vec![s];
+                    self.cls[s] = to;
+                    while let Some(k) = stack.pop() {
+                        let (i, j) = (k % self.width, k / self.width);
+                        let mut push = |n: usize, cls: &mut Vec<u8>| if cls[n] == c { cls[n] = to; stack.push(n); };
+                        if i > 0 { push(k - 1, &mut self.cls); }
+                        if i + 1 < self.width { push(k + 1, &mut self.cls); }
+                        if j > 0 { push(k - self.width, &mut self.cls); }
+                        if j + 1 < self.height { push(k + self.width, &mut self.cls); }
+                    }
+                }
+                Some("erase") => {
+                    let pts: Vec<(f32, f32)> = op["pts"].as_array().map(|a| a.iter().map(|p| ((p[0].as_f64().unwrap_or(0.0) - self.x0 as f64) as f32 * SPPM, (self.y0 as f64 - p[1].as_f64().unwrap_or(0.0)) as f32 * SPPM)).collect()).unwrap_or_default();
+                    if pts.len() < 3 { continue; }
+                    let only: Option<Vec<u8>> = op["only"].as_array().map(|a| a.iter().filter_map(|v| v.as_u64().map(|x| x as u8)).collect());
+                    let (y0, y1) = (pts.iter().map(|p| p.1).fold(f32::MAX, f32::min).max(0.0) as usize, (pts.iter().map(|p| p.1).fold(f32::MIN, f32::max) as usize).min(self.height - 1));
+                    for j in y0..=y1 {
+                        let yc = j as f32 + 0.5;
+                        let mut xs: Vec<f32> = Vec::new();
+                        for k in 0..pts.len() {
+                            let (a, b) = (pts[k], pts[(k + 1) % pts.len()]);
+                            if (a.1 <= yc) != (b.1 <= yc) { xs.push(a.0 + (yc - a.1) / (b.1 - a.1) * (b.0 - a.0)); }
+                        }
+                        xs.sort_by(f32::total_cmp);
+                        for p in xs.chunks_exact(2) {
+                            let (i0, i1) = ((p[0] - 0.5).ceil().max(0.0) as usize, ((p[1] - 0.5).floor().max(-1.0) as i64).min(self.width as i64 - 1));
+                            for i in i0 as i64..=i1 {
+                                let k = j * self.width + i as usize;
+                                if only.as_ref().map_or(true, |o| o.contains(&self.cls[k])) { self.cls[k] = to; }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The simple plan's colours: flat fields, chalk walls, the attack orange for what breaks.
+pub fn simple_color(c: u8) -> [u8; 4] {
+    match c {
+        C_IN => [0x3a, 0x45, 0x52, 255],
+        C_OUT => [0x24, 0x2c, 0x34, 255],
+        C_LOW => [0x1b, 0x21, 0x28, 255],
+        C_WALL => [0xee, 0xf1, 0xec, 255],
+        C_OUTWALL => [0x9a, 0xa4, 0xa8, 255],
+        C_SOFT => [0xf0, 0x84, 0x3f, 255],
+        C_GLASS => [0x7f, 0xb2, 0xff, 255],
+        C_HATCH => [0xf2, 0xc2, 0x4e, 255],
+        C_RAIL => [0xb8, 0xc2, 0xc6, 255],
+        C_FURN => [0x52, 0x5e, 0x6b, 255],
+        C_STEP => [0x5d, 0x6a, 0x77, 255],
+        _ => [0x14, 0x18, 0x1d, 255],
+    }
+}
+
+/// Every floor of a level, simply, in one frame (the site building and S_MARGIN round it).
+pub fn draw_simple_all(level: &Level, storeys: Option<Vec<Storey>>) -> Vec<Simple> {
+    let storeys = storeys.filter(|s| !s.is_empty()).unwrap_or_else(|| auto_storeys(level));
+    storeys.iter().map(|s| draw_simple(level, s)).collect()
+}
+
+pub fn draw_simple(level: &Level, s: &Storey) -> Simple {
+    let b = base(level, s.lo, s.hi);
+    let site = site(level);
+    let area = site.expand(S_MARGIN);
+    let g = Grid { w: ((area.max.x - area.min.x) * SPPM).ceil() as usize, h: ((area.max.y - area.min.y) * SPPM).ceil() as usize, x0: area.min.x, y0: area.max.y, ppm: SPPM };
+    let n = g.w * g.h;
+    let (cut_z, low_z) = (b + CUT, b + CUT_LOW);
+
+    let mut floor = vec![f32::NEG_INFINITY; n];
+    for t in &level.floors {
+        if t.iter().all(|v| v.z > cut_z) || t.iter().all(|v| v.z < b - 8.0) { continue; }
+        g.fill_tri(t, |ix, z| if z <= cut_z && z > floor[ix] { floor[ix] = z; });
+    }
+    let mut roof = vec![false; n];
+    let mut wall = vec![false; n];
+    let mut furn = vec![false; n];
+    let tris = level.solid.tris();
+    for (i, t) in tris.iter().enumerate() {
+        let tag = level.solid.tags[i];
+        let (lo, hi) = (t.iter().map(|v| v.z).fold(f32::MAX, f32::min), t.iter().map(|v| v.z).fold(f32::MIN, f32::max));
+        if hi > cut_z + 0.4 && lo < cut_z + 8.0 { g.fill_tri(t, |ix, z| if z > cut_z + 0.4 && z < cut_z + 8.0 { roof[ix] = true; }); }
+        if named(level, tag, "breakable:object") {
+            if let Some((a, c)) = cut(t, low_z) { g.line(&mut furn, a, c, 1.0); }
+            continue;
+        }
+        // a wall: a near-vertical face that reaches from near the floor to over the cut (a hillside is neither)
+        let nrm = t[1].sub(t[0]).cross(t[2].sub(t[0]));
+        let len = (nrm.x * nrm.x + nrm.y * nrm.y + nrm.z * nrm.z).sqrt();
+        if len <= 0.0 || (nrm.z / len).abs() > 0.25 || lo > b + 0.6 { continue; }
+        if let Some((a, c)) = cut(t, cut_z) { g.line(&mut wall, a, c, 0.8); }
+    }
+    let mut soft = vec![false; n];
+    let mut hatch = vec![false; n];
+    let mut glass = vec![false; n];
+    let mut rail = vec![false; n];
+    for (shape, bb) in &level.shapes {
+        let spans = |z: f32| bb.min.z <= z && bb.max.z >= z;
+        match shape.as_str() {
+            "wall" if spans(cut_z) => g.rect(&mut soft, bb, 0.04),
+            "window" if spans(cut_z) => g.rect(&mut glass, bb, 0.03),
+            "railing" if spans(low_z) => g.rect(&mut rail, bb, 0.0),
+            "hatch" if (bb.max.z - b).abs() < 0.5 => g.outline(&mut hatch, bb, 1.2),
+            _ => {}
+        }
+    }
+    let wall = close(&wall, g.w, g.h, 3);
+    let near = site.expand(1.5);
+    let world = |ix: usize| (g.x0 + ((ix % g.w) as f32 + 0.5) / SPPM, g.y0 - ((ix / g.w) as f32 + 0.5) / SPPM);
+    let in_site = |ix: usize| { let (x, y) = world(ix); x >= near.min.x && x <= near.max.x && y >= near.min.y && y <= near.max.y };
+
+    let step = |z: f32| ((z - b) / 0.25).floor() as i32;
+    let mut steps = vec![false; n];
+    for j in 0..g.h.saturating_sub(1) {
+        for i in 0..g.w - 1 {
+            let ix = j * g.w + i;
+            let z = floor[ix];
+            if !z.is_finite() || !roof[ix] || z < b - 5.0 || !in_site(ix) { continue; }
+            for nb in [ix + 1, ix + g.w] {
+                let y = floor[nb];
+                if y.is_finite() && (y - z).abs() < 0.45 && step(y) != step(z) { steps[ix] = true; }
+            }
+        }
+    }
+    let mut cls = vec![C_NONE; n];
+    for ix in 0..n {
+        let z = floor[ix];
+        let dz = z - b;
+        // floor: indoor (roofed), outdoor only near the floor's height (no hills, no pits), lower for drops
+        let fl = if !z.is_finite() { C_NONE }
+            else if roof[ix] && in_site(ix) { if dz < -0.6 { C_LOW } else { C_IN } }
+            else if dz.abs() <= 1.6 { C_OUT }
+            else if dz < -1.6 && in_site(ix) { C_LOW }
+            else { C_NONE };
+        cls[ix] = if soft[ix] { C_SOFT }
+            else if glass[ix] { C_GLASS }
+            else if wall[ix] { if in_site(ix) { C_WALL } else if fl != C_NONE { C_OUTWALL } else { C_NONE } }
+            else if hatch[ix] { C_HATCH }
+            else if rail[ix] && fl != C_NONE { C_RAIL }
+            else if furn[ix] && fl == C_IN { C_FURN }
+            else if steps[ix] && fl == C_IN { C_STEP }
+            else { fl };
+    }
+    // pinholes: a pixel with no floor between two of the same floor (seams between ground tiles)
+    for _ in 0..2 {
+        for j in 1..g.h - 1 {
+            for i in 1..g.w - 1 {
+                let k = j * g.w + i;
+                if cls[k] != C_NONE { continue; }
+                let (l, r, u, d) = (cls[k - 1], cls[k + 1], cls[k - g.w], cls[k + g.w]);
+                if (l == r && matches!(l, C_IN | C_OUT | C_LOW)) { cls[k] = l; } else if u == d && matches!(u, C_IN | C_OUT | C_LOW) { cls[k] = u; }
+            }
+        }
+    }
+    // outdoor walls: keep fences and walls (a piece 2.5 m long or more), drop trunks, posts and rock edges
+    let mut seen = vec![false; n];
+    for s0 in 0..n {
+        if cls[s0] != C_OUTWALL || seen[s0] { continue; }
+        let (mut piece, mut stack) = (vec![s0], vec![s0]);
+        seen[s0] = true;
+        while let Some(k) = stack.pop() {
+            let (i, j) = (k % g.w, k / g.w);
+            for nb in [(i > 0).then(|| k - 1), (i + 1 < g.w).then(|| k + 1), (j > 0).then(|| k - g.w), (j + 1 < g.h).then(|| k + g.w)].into_iter().flatten() {
+                if cls[nb] == C_OUTWALL && !seen[nb] { seen[nb] = true; piece.push(nb); stack.push(nb); }
+            }
+        }
+        let (mut i0, mut i1, mut j0, mut j1) = (usize::MAX, 0, usize::MAX, 0);
+        for &k in &piece { let (i, j) = (k % g.w, k / g.w); i0 = i0.min(i); i1 = i1.max(i); j0 = j0.min(j); j1 = j1.max(j); }
+        let long = (i1 - i0).max(j1 - j0) as f32 / SPPM;
+        // a long thin piece is a wall; a blob (rock, bush, trunk ring) fills much of its box
+        let fill = piece.len() as f32 / (((i1 - i0 + 1) * (j1 - j0 + 1)) as f32);
+        let short = (i1 - i0).min(j1 - j0) as f32 / SPPM;
+        let keep = long >= 2.5 && fill <= 0.35 && (short <= 1.0 || long >= 10.0);
+        if !keep { for k in piece { cls[k] = C_OUT; } }
+    }
+    Simple { name: s.name.clone(), lo: s.lo, hi: s.hi, base: b, width: g.w, height: g.h, x0: g.x0, y0: g.y0, cls }
 }

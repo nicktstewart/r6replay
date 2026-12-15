@@ -5,6 +5,8 @@
 //!                                         per path (`null` when its map has no level, `{"error": …}` on failure);
 //!                                         keeps the last level loaded (for the Tier 1 pack builder)
 //!        r6-sight --plan <levels dir> <out dir> [--floors calibration.json] [Map...]
+//!        r6-sight --simple <levels dir> <out dir> [--floors calibration.json] [--edits edits.json] [Map...]
+//!                                         the simple plans (flat, building only) and their class grids, edits applied
 //!                                         floor plans of each level (all when no map is named): one PNG per
 //!                                         floor and `plans.json` (r6-dissect's calibration format)
 //! Writes `<out>/<export name>.sight.json` per round. Rounds are grouped by map so each level loads once.
@@ -43,8 +45,8 @@ fn serve(levels: &Path) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() >= 4 && args[1] == "--plan" {
-        plans(&args[2..]);
+    if args.len() >= 4 && (args[1] == "--plan" || args[1] == "--simple") {
+        plans(&args[2..], args[1] == "--simple");
         return;
     }
     if args.len() == 3 && args[1] == "--serve" {
@@ -175,15 +177,19 @@ fn stats(lv: &level::Level, d: &Value) {
 }
 
 /// `--plan`: floor plans for the named levels (or all), with the floors of r6-dissect's calibration where it has the map.
-fn plans(args: &[String]) {
+fn plans(args: &[String], simple: bool) {
     use r6_sight::plan;
     let levels = PathBuf::from(&args[0]);
     let out = PathBuf::from(&args[1]);
     let mut cal: Value = Value::Null;
     let mut maps: Vec<String> = Vec::new();
+    let mut edits: Value = Value::Null;
     let mut i = 2;
     while i < args.len() {
-        if args[i] == "--floors" && i + 1 < args.len() {
+        if args[i] == "--edits" && i + 1 < args.len() {
+            edits = serde_json::from_str(&std::fs::read_to_string(&args[i + 1]).expect("edits")).expect("edits json");
+            i += 2;
+        } else if args[i] == "--floors" && i + 1 < args.len() {
             cal = serde_json::from_str(&std::fs::read_to_string(&args[i + 1]).expect("calibration")).expect("calibration json");
             i += 2;
         } else { maps.push(args[i].clone()); i += 1; }
@@ -212,6 +218,20 @@ fn plans(args: &[String]) {
         let dir = out.join(stem.to_lowercase());
         std::fs::create_dir_all(&dir).ok();
         let mut floors = Vec::new();
+        if simple {
+            // edits: { "<map stem lower>/<floor n>": [ops] }, as the plan editor saves them
+            for (n, mut p) in plan::draw_simple_all(&l, Some(storeys)).into_iter().enumerate() {
+                if let Some(ops) = edits[format!("{}/{}", stem.to_lowercase(), n)].as_array() { p.apply(ops); }
+                let file = format!("{}/{}.png", stem.to_lowercase(), n);
+                let classes = format!("{}/{}.cls.png", stem.to_lowercase(), n);
+                std::fs::write(out.join(&file), p.image_png()).expect("png write");
+                std::fs::write(out.join(&classes), p.class_png()).expect("png write");
+                floors.push(p.entry(&file, &classes));
+            }
+            eprintln!("{stem}: {} floors in {:.1} s", floors.len(), t.elapsed().as_secs_f32());
+            index["maps"][stem.clone()] = serde_json::json!({ "level": l.map, "floors": floors });
+            continue;
+        }
         for (n, p) in plan::draw_all(&l, Some(storeys)).iter().enumerate() {
             let file = format!("{}/{}.png", stem.to_lowercase(), n);
             std::fs::write(out.join(&file), p.png()).expect("png write");
