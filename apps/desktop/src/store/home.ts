@@ -51,7 +51,7 @@ export function rating(rows: Row[]): number {
   });
 }
 
-const byMatch = (rows: Row[]) => {
+export const byMatch = (rows: Row[]) => {
   const out = new Map<string, Row[]>();
   for (const r of rows) out.set(r.m.key, [...(out.get(r.m.key) ?? []), r]);
   return out;
@@ -59,11 +59,19 @@ const byMatch = (rows: Row[]) => {
 
 /** The last match of the player's rows (newest first, as select() returns them), against their earlier matches. */
 export function lastMatch(rows: Row[], matches: MatchEntry[]): LastMatch | null {
-  const match = matches[0];
+  return matches[0] ? matchReport(rows, matches, matches[0].key) : null;
+}
+
+/** One match of the player's rows against their usual: the 30 matches before it (any 30 others when fewer than five
+ * came before). */
+export function matchReport(rows: Row[], matches: MatchEntry[], key: string): LastMatch | null {
+  const match = matches.find((m) => m.key === key);
   if (!match) return null;
   const mine = rows.filter((r) => r.m.key === match.key);
   if (!mine.length) return null;
-  const earlierMatches = [...byMatch(rows.filter((r) => r.m.key !== match.key)).values()].slice(0, 30);
+  const others = [...byMatch(rows.filter((r) => r.m.key !== match.key)).values()];
+  const older = others.filter((rs) => rs[0].m.time < match.time);
+  const earlierMatches = (older.length >= 5 ? older : others).slice(0, 30);
   const won = mine.filter((r) => r.pf.won).length;
   const lost = mine.length - won;
   const last = match.rounds[match.rounds.length - 1]?.facts;
@@ -107,6 +115,6 @@ export function recent(rows: Row[], matches: MatchEntry[], n = 8) {
   return matches.slice(0, n).map((m) => {
     const rs = g.get(m.key) ?? [];
     const won = rs.filter((r) => r.pf.won).length;
-    return { m, won, lost: rs.length - won, rating: rs.length ? rating(rs) : NaN, k: rs.reduce((s, r) => s + r.pf.k, 0), d: rs.reduce((s, r) => s + r.pf.d, 0) };
+    return { m, acc: rs[0]?.pf.p, won, lost: rs.length - won, rating: rs.length ? rating(rs) : NaN, k: rs.reduce((s, r) => s + r.pf.k, 0), d: rs.reduce((s, r) => s + r.pf.d, 0) };
   });
 }

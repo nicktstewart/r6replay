@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useAsync } from '../api';
 import type { Ctx } from '../App';
 import { t } from '../i18n';
-import { deliver, dismissLoading, onOpenRequest, useLoading } from '../store/viewer';
+import { deliver, dismissLoading, onOpenRequest, openInViewer, useLoading } from '../store/viewer';
+import { useIndex } from '../store/library';
+import { Icon } from '../ui';
+import { mapName, score, when } from './Matches';
+import { typeLabel } from './Match';
 
 type MapsStatus = {
   installs: { source: string; path: string }[];
@@ -20,7 +24,8 @@ const SOURCE: Record<string, string> = { ubisoft: 'Ubisoft Connect', steam: 'Ste
  * Replays: the r6-dissect round viewer (public/viewer, copied by scripts/copy-viewer.mjs), 2D and 3D. With 3D maps
  * built from the user's own game install (r6-maps, src-tauri/src/maps.rs), the 3D view draws the real level.
  */
-export function ReplaysScreen(_: { ctx: Ctx }) {
+export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
+  const [picking, setPicking] = useState(true);
   const status = useAsync(() => invoke<MapsStatus>('maps_status'), []);
   const [progress, setProgress] = useState<{ msg: string; done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,12 +76,37 @@ export function ReplaysScreen(_: { ctx: Ctx }) {
     <p className="maps-note muted">{opened ? <><b>{opened}</b> · {t('from the library: opens at once, without reading the replay files again.')} </> : null}{t("3D maps are built from your own copy of the game and stay on this computer. They are Ubisoft's: do not share them.")}</p>
     <div className="frame-wrap">
       <iframe ref={frame} className="report-frame" src="viewer/index.html" title={t('Round viewer')} onLoad={loaded} />
+      {picking && !opened && !loading && <Pick onPick={(space, key, title) => { setPicking(false); void openInViewer(space, key, title, () => ctx.go('replays')); }} onClose={() => setPicking(false)} />}
       {loading && <div className="frame-loading">
         {loading.error
           ? <div className="box"><b>{loading.title}</b><span className="warn">{loading.error}</span><button className="ghost" onClick={dismissLoading}>{t('Close')}</button></div>
           : <div className="box"><span className="spinner" /><b>{loading.title}</b>
             <span className="muted">{loading.total ? t('Reading round {d} of {n}…', { d: Math.min(loading.done + 1, loading.total), n: loading.total }) : t('Opening…')}</span></div>}
       </div>}
+    </div>
+  </div>;
+}
+
+/** Before a match is open: the latest matches, one click each, over the viewer (which still takes dropped files). */
+function Pick({ onPick, onClose }: { onPick: (space: 'mine', key: string, title: string) => void; onClose: () => void }) {
+  const mine = useIndex('mine');
+  const list = [...(mine?.matches ?? [])].sort((a, b) => b.time.localeCompare(a.time)).slice(0, 6);
+  return <div className="pick">
+    <div className="pick-box">
+      <span className="empty-icon"><Icon name="film" size={26} /></span>
+      <h2>{t('Watch a match in 2D or 3D')}</h2>
+      <p className="muted">{t('Pick one of your latest matches, or drop a match folder or .rec files on the viewer.')}</p>
+      {list.length > 0 && <ul className="mlist">{list.map((m) => {
+        const s = score(m);
+        return <li key={m.key}><button className={`mrow res-${s.result}`} onClick={() => onPick('mine', m.key, `${mapName(m.map)} · ${when(m.time)}`)}>
+          <i className="mrow-bar" />
+          <span className="mrow-map"><b>{mapName(m.map)}</b><small className="muted">{t(typeLabel(m))} · {when(m.time)}</small></span>
+          <span className="mrow-score">{s.text}</span>
+          <span /><span />
+          <Icon name="play" size={14} className="muted" />
+        </button></li>;
+      })}</ul>}
+      <button className="ghost" onClick={onClose}>{t('Open the empty viewer')}</button>
     </div>
   </div>;
 }

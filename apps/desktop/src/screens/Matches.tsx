@@ -9,7 +9,12 @@ import { removeMatch, setTags, staleRounds, useIndex, useLibraryRev, type MatchE
 import { openInViewer } from '../store/viewer';
 import { displayName, useNames } from '../store/names';
 import { useProfiles } from '../store/profiles';
-import { importFolders, scanNow, useWatch, LIVE_MS, IDLE_MS } from '../store/watcher';
+import { importFolders, scanNow, useWatch } from '../store/watcher';
+import type { PlayerFacts } from '../store/facts';
+import type { Row } from '../store/coach';
+import { rating } from '../store/home';
+import { matchResult, type Result } from '../store/match';
+import { band, Empty, Icon, Seg } from '../ui';
 
 const SOURCE: Record<string, string> = { ubisoft: 'Ubisoft Connect', steam: 'Steam', added: 'added by you' };
 
@@ -19,17 +24,11 @@ export const when = (iso: string) => {
 };
 export const mapName = (m: string) => m.replace(/Y\d+$/u, '').replace(/([a-z])([A-Z])/gu, '$1 $2');
 
-/** The match's score from the recorder's side (or team 0 for pro matches), after its last round. */
-export function score(m: MatchEntry): { text: string; won: boolean | null } {
-  const last = m.rounds[m.rounds.length - 1]?.facts;
-  if (!last || last.teams.length !== 2) return { text: '–', won: null };
-  if (/deathmatch/iu.test(last.mode)) {
-    const me = last.players.find((p) => p.p === m.rec)?.t ?? 0;
-    return { text: `${last.teams[me].score}–${last.teams[1 - me].score}`, won: last.teams[me].won };
-  }
-  const me = last.players.find((p) => p.p === m.rec)?.t ?? 0;
-  const a = last.teams[me].score, b = last.teams[1 - me].score;
-  return { text: `${a}–${b}`, won: m.over ? a > b : null };
+/** The match's score from the recorder's side (or team 0 for pro matches), after its last round; won is null while
+ * it is on or when it did not finish. */
+export function score(m: MatchEntry): { text: string; won: boolean | null; result: Result } {
+  const r = matchResult(m);
+  return { text: m.rounds.length ? `${r.us}–${r.them}` : '–', won: r.result === 'win' ? true : r.result === 'loss' ? false : null, result: r.result };
 }
 
 /** My matches: every match found in the game's replay folders (watched while the app is open) or imported, and the
@@ -47,6 +46,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
   const [tag, setTag] = useState('');
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [folders, setFolders] = useState(false);
   const [err, setErr] = useState('');
   const [stale, setStale] = useState<{ parse: number; facts: number } | null>(null);
   const [disk, setDisk] = useState<number | null>(null);
@@ -101,95 +101,134 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
 
   const live = w.live;
   const next = w.nextScan ? Math.max(0, Math.round((w.nextScan - Date.now()) / 60_000)) : null;
-  return <div className="page">
+  const days = useMemo(() => {
+    const out: { day: string; label: string; list: MatchEntry[]; won: number; lost: number }[] = [];
+    for (const m of matches) {
+      const d = new Date(m.time);
+      const day = Number.isNaN(d.getTime()) ? m.time.slice(0, 10) : d.toDateString();
+      let g = out[out.length - 1];
+      if (!g || g.day !== day) out.push(g = { day, label: dayLabel(d), list: [], won: 0, lost: 0 });
+      g.list.push(m);
+      const sc = score(m);
+      if (sc.won === true) g.won++; else if (sc.won === false) g.lost++;
+    }
+    return out;
+  }, [matches]);
+  const recRating = useMemo(() => {
+    const out = new Map<string, { r: number; k: number; d: number }>();
+    for (const m of matches) {
+      const pfs = m.rounds.map((r) => r.facts.players.find((p) => p.p === m.rec)).filter((x): x is PlayerFacts => !!x);
+      if (pfs.length) out.set(m.key, { r: rating(pfs.map((pf) => ({ pf }) as Row)), k: pfs.reduce((a, x) => a + x.k, 0), d: pfs.reduce((a, x) => a + x.d, 0) });
+    }
+    return out;
+  }, [matches]);
+  const [menu, setMenu] = useState<string | null>(null);
+  useEffect(() => { if (!menu) return; const close = () => setMenu(null); addEventListener('click', close); return () => removeEventListener('click', close); }, [menu]);
+
+  return <div className="page matches-page">
     <header className="page-head">
       <div><p className="eyebrow">{t('Library')}</p><h1>{space === 'mine' ? t('My matches') : t('Pro matches')}</h1>
         <p className="muted">{space === 'mine'
-          ? t('Every match from your replay folders, parsed once and kept here: opening one is instant.')
+          ? t('Every match from your replay folders, parsed once and kept here. Click one for its debrief.')
           : t('Pro matches, kept apart from yours. Their numbers are the “Pros” you are compared with.')}</p></div>
       <div className="actions">
-        <div className="seg">
-          <button aria-pressed={space === 'mine'} onClick={() => setSpace('mine')}>{t('Mine')} <small>{mine?.matches.length ?? '…'}</small></button>
-          <button aria-pressed={space === 'tier1'} onClick={() => setSpace('tier1')}>{t('Pros')} <small>{tier1?.matches.length ?? '…'}</small></button>
-        </div>
+        <Seg value={space} onChange={setSpace} label={t('Library')} options={[['mine', <>{t('Mine')} <small>{mine?.matches.length ?? '…'}</small></>], ['tier1', <>{t('Pros')} <small>{tier1?.matches.length ?? '…'}</small></>]]} />
       </div>
     </header>
 
-    {space === 'mine' && <section className={`card watch ${live ? 'live' : ''}`}>
-      <div className="watch-row">
-        <div className="grow">
-          <b>{w.status === 'adding' && w.adding ? t('Adding rounds: {done}/{total}', { done: w.adding.done, total: w.adding.total })
-            : w.status === 'scanning' || w.status === 'starting' ? t('Looking for new replays…')
-            : live ? t('A match is being played: checking every minute') : t('Watching your replay folders')}</b>
-          <div className="muted small">
-            {w.lastScan ? t('Last checked {ago}', { ago: ago(w.lastScan / 1000) }) : ''}
-            {w.status === 'waiting' && next !== null ? ` · ${t('next check in {n} min', { n: next || '<1' })}` : ''}
-            {` · ${t('every {idle} min, every {live} min during a match', { idle: IDLE_MS / 60_000, live: LIVE_MS / 60_000 })}`}
-            {w.added ? ` · ${t('{n} rounds added since the app started', { n: w.added })}` : ''}
-            {w.updating ? ` · ${t('updating rounds to the new parser ({n})', { n: w.updating.done })}` : ''}
-          </div>
-          {w.error && <p className="error">{w.error}</p>}
-        </div>
-        <button onClick={() => void scanNow()} disabled={w.status === 'scanning' || w.status === 'adding'}>{t('Refresh')}</button>
-        <button className="ghost" onClick={() => void importIt()} disabled={!!busy}>{busy?.startsWith('import') ? busy.replace('import', t('Adding')) : t('Import a folder…')}</button>
+    {space === 'mine' && <section className={`watchbar ${live ? 'live' : ''}`}>
+      <span className={`dot ${live || w.status === 'adding' ? 'run' : 'ok'}`} />
+      <div className="grow">
+        <b>{w.status === 'adding' && w.adding ? t('Adding rounds: {done}/{total}', { done: w.adding.done, total: w.adding.total })
+          : w.status === 'scanning' || w.status === 'starting' ? t('Looking for new replays…')
+          : live ? t('A match is being played: checking every minute') : t('Watching your replay folders')}</b>
+        <span className="muted small">
+          {w.lastScan ? ` · ${t('Last checked {ago}', { ago: ago(w.lastScan / 1000) })}` : ''}
+          {w.status === 'waiting' && next !== null ? ` · ${t('next check in {n} min', { n: next || '<1' })}` : ''}
+          {w.added ? ` · ${t('{n} rounds added since the app started', { n: w.added })}` : ''}
+          {w.updating ? ` · ${t('updating rounds to the new parser ({n})', { n: w.updating.done })}` : ''}
+        </span>
+        {w.error && <p className="error">{w.error}</p>}
       </div>
-      <details>
-        <summary>{t('Watched folders')} <small>{w.roots.filter((r) => r.exists).length}</small></summary>
-        <ul className="paths">
-          {w.roots.map((r) => <li key={r.path}><code>{r.path}</code><span className="muted small">{t(SOURCE[r.source] ?? r.source)}{r.exists ? '' : ` · ${t('not there')}`}</span>
-            {r.source === 'added' && <button className="link danger" onClick={() => void removeReplayFolder(r.path).then(() => scanNow())}>{t('Stop watching')}</button>}</li>)}
-          {!w.roots.length && <li className="muted">{t('No game install found yet. Add the folder your replays are saved in.')}</li>}
-        </ul>
-        <button className="ghost" onClick={() => void watchIt()}>{t('Watch another folder…')}</button>
-      </details>
+      <button className="ghost" onClick={() => setFolders((f) => !f)} aria-expanded={folders}><Icon name="folder" size={16} />{t('Folders')} <small className="muted">{w.roots.filter((r) => r.exists).length}</small></button>
+      <button className="ghost" onClick={() => void importIt()} disabled={!!busy}><Icon name="import" size={16} />{busy?.startsWith('import') ? busy.replace('import', t('Adding')) : t('Import…')}</button>
+      <button onClick={() => void scanNow()} disabled={w.status === 'scanning' || w.status === 'adding'}><Icon name="refresh" size={16} />{t('Refresh')}</button>
+    </section>}
+    {space === 'mine' && folders && <section className="card folders">
+      <ul className="paths">
+        {w.roots.map((r) => <li key={r.path}><Icon name="folder" size={16} className="muted" /><code>{r.path}</code><span className="muted small">{t(SOURCE[r.source] ?? r.source)}{r.exists ? '' : ` · ${t('not there')}`}</span>
+          {r.source === 'added' && <button className="link danger" onClick={() => void removeReplayFolder(r.path).then(() => scanNow())}>{t('Stop watching')}</button>}</li>)}
+        {!w.roots.length && <li className="muted">{t('No game install found yet. Add the folder your replays are saved in.')}</li>}
+      </ul>
+      <button className="ghost" onClick={() => void watchIt()}>{t('Watch another folder…')}</button>
     </section>}
 
-    {space === 'tier1' && !tier1?.matches.length && <section className="card">
-      <h2>{t('No pro matches yet')}</h2>
-      <p>{t('They come with the app. Update the app to get them back.')}</p>
-    </section>}
+    {space === 'tier1' && !tier1?.matches.length && <Empty icon="users" title={t('No pro matches yet')}><p className="muted">{t('They come with the app. Update the app to get them back.')}</p></Empty>}
 
     {stale && (stale.parse > 0 || stale.facts > 0) && <p className="note phase">{t('{n} rounds are being brought up to date with the new version of the app, in the background between matches.', { n: stale.parse + stale.facts })}</p>}
     {err && <p className="error">{err}</p>}
 
     <div className="filters">
-      <input placeholder={t(space === 'mine' ? 'Find a player…' : 'Find a team, event or player…')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <label className="search"><Icon name="search" size={16} /><input placeholder={t(space === 'mine' ? 'Find a player…' : 'Find a team, event or player…')} value={q} onChange={(e) => setQ(e.target.value)} /></label>
       <select value={type} onChange={(e) => setType(e.target.value as TypeGroup | '')}><option value="">{t('Every type')}</option>{types.map((g) => <option key={g} value={g}>{t(TYPE_LABEL[g])}</option>)}</select>
       <select value={map} onChange={(e) => setMap(e.target.value)}><option value="">{t('Every map')}</option>{maps.map((m) => <option key={m} value={m}>{mapName(m)}</option>)}</select>
       {tags.length > 0 && <select value={tag} onChange={(e) => setTag(e.target.value)}><option value="">{t('Every group')}</option>{tags.map((g) => <option key={g}>{g}</option>)}</select>}
+      {(q || type || map || tag) && <button className="link" onClick={() => { setQ(''); setType(''); setMap(''); setTag(''); }}>{t('Clear')}</button>}
       <span className="grow" />
       <span className="muted small">{t('{n} matches', { n: matches.length })}{disk !== null ? ` · ${Math.round(disk / 1e6)} MB` : ''}</span>
     </div>
 
-    <section className="card flush">
-      {!ix ? <p className="muted pad">{t('Loading…')}</p> : !matches.length ? <p className="muted pad">{space === 'mine'
-        ? (ix.matches.length ? t('No match fits these filters.') : t('No matches yet. Play one, or import a folder of replays: new matches in your replay folders are added by themselves.'))
-        : t('No match fits these filters.')}</p>
-        : <table className="grid matches">
-          <thead><tr><th>{t('When')}</th><th>{space === 'tier1' ? t('Match') : t('Type')}</th><th>{t('Map')}</th><th className="num">{t('Score')}</th><th className="num">{t('Rounds')}</th><th>{space === 'tier1' ? t('Event') : t('Recorded by')}</th><th>{t('Groups')}</th><th /></tr></thead>
-          <tbody>{matches.map((m) => {
-            const s = score(m);
-            const inProgress = space === 'mine' && !m.over;
-            return <tr key={m.key} className={w.newMatches.includes(m.key) ? 'fresh' : ''}>
-              <td className="nowrap">{when(m.time)}</td>
-              <td>{space === 'tier1' ? (m.title ?? m.key) : t(TYPE_LABEL[typeGroup(m, space)])}{inProgress && <b className="tag warn">{t('in progress')}</b>}</td>
-              <td>{mapName(m.map)}</td>
-              <td className={`num ${s.won === true ? 'ok' : s.won === false ? 'bad' : ''}`}>{s.text}</td>
-              <td className="num">{m.rounds.length}</td>
-              <td>{space === 'tier1' ? (m.event ?? '') : m.rec ? <span title={m.recName ? t('Shown in this match as {name}', { name: m.recName }) : undefined}>{displayName(m.rec, names, people)}</span> : '–'}</td>
-              <td>{editing?.key === m.key
-                ? <input className="tag-edit" autoFocus value={editing.text} placeholder={t('e.g. scrims, with Alex')} title={t('Groups, separated by commas. Enter saves, Esc cancels.')}
-                  onChange={(e) => setEditing({ key: m.key, text: e.target.value })} onBlur={() => void saveTags()}
-                  onKeyDown={(e) => { if (e.key === 'Enter') void saveTags(); if (e.key === 'Escape') setEditing(null); }} />
-                : <>{m.tags.map((g) => <span key={g} className="chip">{g}</span>)}<button className="link" onClick={() => setEditing({ key: m.key, text: m.tags.join(', ') })}>{m.tags.length ? t('edit') : t('add')}</button></>}</td>
-              <td className="row-actions">
-                <button className="link" onClick={() => openIt(m)}>{t('Open')}</button>
-                <button className="link" onClick={() => ctx.go('coach', { match: { space, key: m.key } })}>{t('Stats')}</button>
-                <button className="link danger" onClick={() => void remove(m)}>{t('Remove')}</button>
-              </td>
-            </tr>;
-          })}</tbody>
-        </table>}
-    </section>
+    {!ix ? <p className="muted">{t('Loading…')}</p> : !matches.length ? <Empty icon="list" title={ix.matches.length ? t('No match fits these filters') : t('No matches yet')}>
+      {space === 'mine' && !ix.matches.length && <p className="muted">{t('Play one, or import a folder of replays: new matches in your replay folders are added by themselves.')}</p>}
+    </Empty>
+      : days.map((g) => <section key={g.day} className="day">
+        <h2 className="day-head"><span>{g.label}</span><small className="muted">{t('{n} matches', { n: g.list.length })}{g.won + g.lost ? <> · <span className="ok">{g.won}</span>–<span className="bad">{g.lost}</span></> : null}</small></h2>
+        <ul className="mlist big">{g.list.map((m) => {
+          const s = score(m);
+          const inProgress = space === 'mine' && !m.over;
+          const res = s.result;
+          const rr = recRating.get(m.key);
+          const d = new Date(m.time);
+          return <li key={m.key} className={`${w.newMatches.includes(m.key) ? 'fresh' : ''} ${menu === m.key ? 'menu-open' : ''}`}>
+            <div className={`mrow res-${res}`} role="button" tabIndex={0} onClick={() => ctx.go('match', { match: { space, key: m.key } })}
+              onKeyDown={(e) => { if (e.key === 'Enter') ctx.go('match', { match: { space, key: m.key } }); }}>
+              <i className="mrow-bar" />
+              <span className="mrow-time muted">{Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
+              <span className="mrow-map"><b>{space === 'tier1' && m.title ? m.title : mapName(m.map)}</b>
+                <small className="muted">{space === 'tier1' ? `${mapName(m.map)}${m.event ? ` · ${m.event}` : ''}` : t(TYPE_LABEL[typeGroup(m, space)])}{res === 'live' ? ` · ${t('in progress')}` : res === 'unfinished' ? ` · ${t('unfinished')}` : ''}</small></span>
+              <span className="mrow-tags">{m.tags.map((g) => <span key={g} className="chip">{g}</span>)}</span>
+              <span className="mrow-score">{s.text}</span>
+              {space !== 'mine' ? <span /> : <span className="mrow-kd muted" title={t('Kills–deaths of {name}', { name: m.rec ? displayName(m.rec, names, people) : '' })}>{rr ? `${rr.k}–${rr.d}` : '–'}</span>}
+              {space !== 'mine' ? <span /> : <b className={`mrow-rating ${band(rr?.r ?? NaN)}`}>{rr && Number.isFinite(rr.r) ? rr.r.toFixed(2) : '–'}</b>}
+              <span className="mrow-acts" onClick={(e) => e.stopPropagation()}>
+                <button className="icon-btn" title={t('Watch')} aria-label={t('Watch')} onClick={() => openIt(m)}><Icon name="film" size={16} /></button>
+                <button className="icon-btn" title={t('Every number')} aria-label={t('Every number')} onClick={() => ctx.go('coach', { match: { space, key: m.key } })}><Icon name="chart" size={16} /></button>
+                <button className="icon-btn" title={t('More')} aria-label={t('More')} aria-expanded={menu === m.key} onClick={(e) => { e.stopPropagation(); setMenu(menu === m.key ? null : m.key); }}><Icon name="more" size={16} /></button>
+                {menu === m.key && <div className="menu" role="menu">
+                  <button role="menuitem" onClick={() => setEditing({ key: m.key, text: m.tags.join(', ') })}><Icon name="tag" size={14} />{m.tags.length ? t('Edit groups') : t('Add to a group')}</button>
+                  <button role="menuitem" className="danger" onClick={() => void remove(m)}><Icon name="trash" size={14} />{t('Remove from library')}</button>
+                </div>}
+              </span>
+            </div>
+            {editing?.key === m.key && <div className="tag-row">
+              <Icon name="tag" size={14} className="muted" />
+              <input className="tag-edit" autoFocus value={editing.text} placeholder={t('e.g. scrims, with Alex')}
+                onChange={(e) => setEditing({ key: m.key, text: e.target.value })} onBlur={() => void saveTags()}
+                onKeyDown={(e) => { if (e.key === 'Enter') void saveTags(); if (e.key === 'Escape') setEditing(null); }} />
+              <span className="muted small">{t('Groups, separated by commas. Enter saves, Esc cancels.')}</span>
+            </div>}
+          </li>;
+        })}</ul>
+      </section>)}
   </div>;
+}
+
+function dayLabel(d: Date): string {
+  if (Number.isNaN(d.getTime())) return '';
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const that = new Date(d); that.setHours(0, 0, 0, 0);
+  const diff = Math.round((today.getTime() - that.getTime()) / 86400000);
+  if (diff === 0) return t('Today');
+  if (diff === 1) return t('Yesterday');
+  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(today.getFullYear() !== d.getFullYear() ? { year: 'numeric' } : {}) });
 }

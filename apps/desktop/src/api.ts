@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 
@@ -21,8 +22,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { value?: T;
 }
 export function ago(seconds: number): string {
   const d = Date.now() / 1000 - seconds;
-  if (d < 90) return 'just now';
-  if (d < 5400) return `${Math.round(d / 60)} min ago`;
-  if (d < 129600) return `${Math.round(d / 3600)} h ago`;
-  return `${Math.round(d / 86400)} days ago`;
+  if (d < 90) return t('just now');
+  if (d < 5400) return t('{n} min ago', { n: Math.round(d / 60) });
+  if (d < 129600) return t('{n} h ago', { n: Math.round(d / 3600) });
+  if (d < 2 * 86400) return t('yesterday');
+  return t('{n} days ago', { n: Math.round(d / 86400) });
 }

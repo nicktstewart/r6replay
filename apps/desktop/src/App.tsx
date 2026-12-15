@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeScreen } from './screens/Home';
 import { ReplaysScreen } from './screens/Replays';
 import { MatchesScreen, mapName } from './screens/Matches';
+import { MatchScreen } from './screens/Match';
 import { CoachScreen } from './screens/Coach';
 import { ImproveScreen } from './screens/Improve';
 import { SettingsScreen } from './screens/Settings';
@@ -10,27 +11,27 @@ import { installCloseToTray, notifyMatch } from './store/background';
 import { lastMatch } from './store/home';
 import { fmtMeasure } from './store/focus';
 import { loadIndex, useIndex, useLibraryRev } from './store/library';
-import { adoptRecorders, loadProfiles } from './store/profiles';
+import { adoptRecorders, loadProfiles, useProfiles } from './store/profiles';
 import { onMatchesOver, startWatching, useWatch } from './store/watcher';
 import { Updates } from './Updates';
+import { Palette, SCREENS } from './Palette';
+import { toast, Toasts } from './Toasts';
+import { Icon, Kbd, type IconName } from './ui';
 import { t } from './i18n';
 
-export type Screen = 'home' | 'improve' | 'matches' | 'coach' | 'replays' | 'settings';
+export type Screen = 'home' | 'improve' | 'matches' | 'match' | 'coach' | 'replays' | 'settings';
+type MatchRef = { space: 'mine' | 'tier1'; key: string };
 export type Ctx = {
-  go: (s: Screen, opts?: { match?: { space: 'mine' | 'tier1'; key: string } }) => void;
-  coachMatch?: { space: 'mine' | 'tier1'; key: string };
+  go: (s: Screen, opts?: { match?: MatchRef }) => void;
+  /** the previous screen (Alt+Left, the mouse's back button) */
+  back: () => void;
+  /** the match a screen was opened for: the match page, or Stats narrowed to one match */
+  coachMatch?: MatchRef;
 };
 
-const NAV: [Screen, string][] = [
-  ['home', 'Home'],
-  ['improve', 'My focus'],
-  ['matches', 'Matches'],
-  ['coach', 'Stats'],
-  ['replays', 'Replays'],
-];
-
-/** After a match of this computer ends: one notification with the rating and the clearest finding. */
-async function tellAboutMatch(key: string) {
+/** After a match of this computer ends: one notification with the rating and the clearest finding, and a toast in
+ * the window that opens its page. */
+async function tellAboutMatch(key: string, go: Ctx['go']) {
   const [ix, profiles] = await Promise.all([loadIndex('mine'), loadProfiles()]);
   const me = profiles.people.find((p) => p.me) ?? profiles.people[0];
   if (!me) return;
@@ -41,43 +42,92 @@ async function tellAboutMatch(key: string) {
   const f = last.findings.find((x) => x.kind === 'bad') ?? last.findings[0];
   const body = f ? `${f.kind === 'good' ? '▲' : '▼'} ${t(f.m.label)}: ${fmtMeasure(f.m, f.now)} (${t('this match, usually {v}', { v: fmtMeasure(f.m, f.usual) })})`
     : t('Nothing unusual. Open r6replay for the details.');
+  toast({ title: head, body, icon: 'bolt', tone: last.win === false ? 'bad' : last.win ? 'good' : 'info', action: { label: t('Debrief'), run: () => go('match', { match: { space: 'mine', key } }) } }, 20000);
   await notifyMatch(head, body);
 }
 
+type Place = { screen: Screen; match?: MatchRef };
+
 export function App() {
-  const [screen, setScreen] = useState<Screen>('home');
-  const [coachMatch, setCoachMatch] = useState<Ctx['coachMatch']>();
+  const [place, setPlace] = useState<Place>({ screen: 'home' });
+  const history = useRef<Place[]>([]);
+  const [palette, setPalette] = useState(false);
   // the replay folders are watched while the app runs (also hidden in the tray); every account that recorded
   // matches here becomes a player
   useEffect(() => { startWatching(); installCloseToTray(); }, []);
-  const told = useRef(new Set<string>());
-  useEffect(() => onMatchesOver((keys) => { for (const k of keys) if (!told.current.has(k)) { told.current.add(k); void tellAboutMatch(k); } }), []);
   const mine = useIndex('mine');
   const libRev = useLibraryRev();
   useEffect(() => { if (mine) void adoptRecorders(mine); }, [mine, libRev]);
   useEffect(() => { void loadIndex('tier1'); }, []);
   const watch = useWatch();
-  const ctx: Ctx = { coachMatch, go: (to, opts) => { setCoachMatch(opts?.match); setScreen(to); } };
-  const nav = (id: Screen, label: string) => <button key={id} className="nav" aria-current={screen === id} onClick={() => setScreen(id)}>
-    {t(label)}{id === 'matches' && (watch.live || watch.status === 'adding') && <i className="dot run" title={t('A match is being played')} />}
+  const people = useProfiles();
+  const me = people.find((p) => p.me) ?? people[0];
+
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  const go = useCallback<Ctx['go']>((to, opts) => {
+    const cur = placeRef.current;
+    if (cur.screen !== to || cur.match?.key !== opts?.match?.key) history.current = [...history.current.slice(-30), cur];
+    setPlace({ screen: to, match: opts?.match });
+    document.querySelector('.main')?.scrollTo({ top: 0 });
+  }, []);
+  const back = useCallback(() => { const prev = history.current.pop(); setPlace(prev ?? { screen: 'home' }); }, []);
+  const ctx: Ctx = useMemo(() => ({ go, back, coachMatch: place.match }), [go, back, place.match]);
+
+  const told = useRef(new Set<string>());
+  useEffect(() => onMatchesOver((keys) => { for (const k of keys) if (!told.current.has(k)) { told.current.add(k); void tellAboutMatch(k, go); } }), [go]);
+
+  // keyboard: Ctrl+K the palette, Ctrl+1–6 the screens, Alt+Left back; the mouse's back button too
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/u.test(e.target.tagName);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => !p); return; }
+      if ((e.ctrlKey || e.metaKey) && /^[1-6]$/u.test(e.key)) { e.preventDefault(); go(SCREENS[+e.key - 1][0]); return; }
+      if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); back(); return; }
+      if (!typing && e.key === '/') { e.preventDefault(); setPalette(true); }
+    };
+    const mouse = (e: MouseEvent) => { if (e.button === 3) { e.preventDefault(); back(); } };
+    addEventListener('keydown', key);
+    addEventListener('mouseup', mouse);
+    return () => { removeEventListener('keydown', key); removeEventListener('mouseup', mouse); };
+  }, [go, back]);
+
+  const screen = place.screen;
+  const active = screen === 'match' ? 'matches' : screen;
+  const nav = (id: Screen, label: string, icon: IconName, i: number) => <button key={id} className="nav" aria-current={active === id} onClick={() => go(id)} title={`${t(label)} (Ctrl ${i + 1})`}>
+    <Icon name={icon} size={18} /><span>{t(label)}</span>
+    {id === 'matches' && (watch.live || watch.status === 'adding') && <i className="dot run" title={t('A match is being played')} />}
   </button>;
+  const status = watch.live ? t('Match being played') : watch.status === 'adding' && watch.adding ? t('Adding rounds: {done}/{total}', { done: watch.adding.done, total: watch.adding.total })
+    : watch.status === 'scanning' || watch.status === 'starting' ? t('Looking for new replays…') : t('Watching your replays');
+
   return <div className="shell">
     <nav className="side">
-      <div className="brand"><span className="mark">r6replay</span></div>
-      {NAV.map(([id, label]) => nav(id, label))}
+      <div className="brand">
+        <svg className="logo" width="26" height="26" viewBox="0 0 26 26" aria-hidden><rect x="1" y="1" width="24" height="24" rx="7" fill="var(--att)" /><path d="M9 19V7h5a3.5 3.5 0 0 1 0 7H9m5 0l4 5" stroke="#1a0d04" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <span className="mark">r6replay</span>
+      </div>
+      <button className="search-btn" onClick={() => setPalette(true)}><Icon name="search" size={16} /><span className="grow">{t('Search')}</span><Kbd>Ctrl K</Kbd></button>
+      <div className="nav-list">{SCREENS.slice(0, 5).map(([id, label, icon], i) => nav(id, label, icon, i))}</div>
       <div className="side-foot">
-        {nav('settings', 'Settings')}
-        <p className="side-status"><i className={`dot ${watch.live ? 'run' : 'ok'}`} /> {watch.live ? t('Match being played') : t('Watching your replays')}</p>
+        <div className={`side-status ${watch.live ? 'live' : ''}`}><i className={`dot ${watch.live || watch.status === 'adding' ? 'run' : 'ok'}`} /><span>{status}</span></div>
+        {me && <div className="me-chip" title={t('You')}><span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span><span className="grow">{me.name}</span></div>}
+        {nav('settings', 'Settings', 'settings', 5)}
         <Updates busy={false} />
       </div>
     </nav>
     <main className={`main main-${screen === 'replays' ? 'report' : screen}`}>
-      {screen === 'home' && <HomeScreen ctx={ctx} />}
-      {screen === 'improve' && <ImproveScreen ctx={ctx} />}
-      {screen === 'matches' && <MatchesScreen ctx={ctx} />}
-      {screen === 'coach' && <CoachScreen ctx={ctx} />}
-      {screen === 'replays' && <ReplaysScreen ctx={ctx} />}
-      {screen === 'settings' && <SettingsScreen ctx={ctx} />}
+      <div className={screen === 'replays' ? 'screen-fill' : 'screen-in'} key={`${screen}:${place.match?.key ?? ''}`}>
+        {screen === 'home' && <HomeScreen ctx={ctx} />}
+        {screen === 'improve' && <ImproveScreen ctx={ctx} />}
+        {screen === 'matches' && <MatchesScreen ctx={ctx} />}
+        {screen === 'match' && <MatchScreen ctx={ctx} />}
+        {screen === 'coach' && <CoachScreen ctx={ctx} />}
+        {screen === 'replays' && <ReplaysScreen ctx={ctx} />}
+        {screen === 'settings' && <SettingsScreen ctx={ctx} />}
+      </div>
     </main>
+    {palette && <Palette ctx={ctx} onClose={() => setPalette(false)} />}
+    <Toasts />
   </div>;
 }
