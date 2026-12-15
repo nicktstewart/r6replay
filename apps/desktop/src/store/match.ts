@@ -83,6 +83,13 @@ export function teamOf(m: MatchEntry, account?: string): number {
 }
 
 export type Result = 'win' | 'loss' | 'draw' | 'unfinished' | 'live';
+/** The same quiet time as the watcher's (watcher.ts QUIET_S): a match whose last round file is older is not being
+ * played, even when no scan has marked it over yet (the app was closed). */
+const LIVE_QUIET_S = 25 * 60;
+const recent = (m: MatchEntry) => {
+  const newest = Math.max(0, ...m.rounds.map((r) => r.rec?.mtime ?? 0));
+  return newest > 0 && Date.now() / 1000 - newest < LIVE_QUIET_S;
+};
 /** The match's result from the side of `account` (else the recorder): live while the watcher still waits for rounds,
  * unfinished when it ended before a team reached the winning score (a leave, a crash, a remake). */
 export function matchResult(m: MatchEntry, account?: string): { result: Result; us: number; them: number } {
@@ -90,8 +97,8 @@ export function matchResult(m: MatchEntry, account?: string): { result: Result; 
   if (!last || last.teams.length !== 2) return { result: m.over ? 'unfinished' : 'live', us: 0, them: 0 };
   const team = teamOf(m, account) === 1 ? 1 : 0;
   const us = last.teams[team].score, them = last.teams[1 - team].score;
-  if (/deathmatch/iu.test(last.mode)) return { result: !m.over ? 'live' : last.teams[team].won ? 'win' : 'loss', us, them };
-  const result: Result = !m.over ? 'live' : !matchOver(last) ? 'unfinished' : us > them ? 'win' : us < them ? 'loss' : 'draw';
+  if (/deathmatch/iu.test(last.mode)) return { result: !m.over && recent(m) ? 'live' : last.teams[team].won ? 'win' : 'loss', us, them };
+  const result: Result = !matchOver(last) ? (m.over || !recent(m) ? 'unfinished' : 'live') : us > them ? 'win' : us < them ? 'loss' : 'draw';
   return { result, us, them };
 }
 
@@ -114,3 +121,8 @@ export function playerOf<P extends { accounts: string[]; me?: boolean }>(people:
   if (me && inMatch(me)) return me;
   return people.find((p) => m.rec && p.accounts.includes(m.rec)) ?? me;
 }
+
+const SEEN_KEY = 'r6replay.lastPlayer';
+/** The player whose match was opened last (Home, a match page): My focus starts on them. */
+export const rememberPlayer = (id: string | undefined) => { if (id) localStorage.setItem(SEEN_KEY, id); };
+export const recentPlayer = () => localStorage.getItem(SEEN_KEY);

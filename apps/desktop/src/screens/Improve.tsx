@@ -15,6 +15,7 @@ import { setFocus, useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
 import { Empty, Icon, mmss, Seg } from '../ui';
 import { Scale } from './Gunfights';
+import { latestPlayed, playerOf, recentPlayer } from '../store/match';
 import { mapName, when } from './Matches';
 
 const KIND_KEY = 'r6replay.improve.kind';
@@ -246,7 +247,12 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
   const [pid, setPid] = useState<string | null>(null);
   const [kind, setKindState] = useState<Kind>(() => (localStorage.getItem(KIND_KEY) as Kind) || 'ranked');
   const setKind = (k: Kind) => { setKindState(k); localStorage.setItem(KIND_KEY, k); };
-  useEffect(() => { if (!pid && people.length) setPid((people.find((p) => p.me) ?? people[0]).id); }, [people, pid]);
+  // starts on the player whose match was opened last, else the one who last played on this computer, else the user
+  useEffect(() => {
+    if (pid || !people.length) return;
+    const seen = people.find((p) => p.id === recentPlayer());
+    setPid((seen ?? playerOf(people, latestPlayed(mine?.matches)) ?? people.find((p) => p.me) ?? people[0]).id);
+  }, [people, pid, mine]);
   const person = people.find((p) => p.id === pid);
 
   const indexes = useMemo(() => ({ mine, tier1 }), [mine, tier1, rev]);
