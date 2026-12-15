@@ -642,3 +642,231 @@ pub fn draw_simple(level: &Level, s: &Storey) -> Simple {
     }
     Simple { name: s.name.clone(), lo: s.lo, hi: s.hi, base: b, width: g.w, height: g.h, x0: g.x0, y0: g.y0, cls }
 }
+
+// ------------------------------------------------------------------ the minimal plan
+//
+// Only what a player reads a floor by: the building's walls, its windows, soft walls and hatches. Walls are
+// straightened: most of a building runs along two axes at right angles, so walls along them become clean bands of
+// one thickness meeting at right angles; only walls off both axes (diagonals, curves) keep their drawn shape.
+
+/// How far round the site building the minimal plan reaches.
+const M_MARGIN: f32 = 4.0;
+/// A wall band's thickness: the drawn thickness, held to this range (metres).
+const M_THICK: (f32, f32) = (0.22, 0.45);
+
+/// The building's main axis in degrees [0, 90): the length-weighted mode of the wall directions.
+fn main_axis(segs: &[((f32, f32), (f32, f32))]) -> f32 {
+    let mut h = [0f32; 90];
+    for (a, b) in segs {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let l = dx.hypot(dy);
+        if l < 0.05 { continue; }
+        let d = dy.atan2(dx).to_degrees().rem_euclid(90.0);
+        h[(d as usize).min(89)] += l;
+    }
+    let sm = |i: i32| (-2..=2).map(|k| h[(i + k).rem_euclid(90) as usize]).sum::<f32>();
+    let best = (0..90).max_by(|a, b| sm(*a).total_cmp(&sm(*b))).unwrap_or(0);
+    // refine: the weighted mean within 3 degrees of the best bin (circular)
+    let (mut s, mut w) = (0f32, 0f32);
+    for k in -3..=3 { let i = (best + k).rem_euclid(90) as usize; s += (best + k) as f32 * h[i] + 0.5 * h[i]; w += h[i]; }
+    if w > 0.0 { (s / w).rem_euclid(90.0) } else { 0.0 }
+}
+
+pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
+    let b = base(level, s.lo, s.hi);
+    let site = site(level);
+    let cut_z = b + CUT;
+    let keep = site.expand(1.0);
+    let inside = |p: (f32, f32)| p.0 >= keep.min.x && p.0 <= keep.max.x && p.1 >= keep.min.y && p.1 <= keep.max.y;
+
+    // the walls cut at this floor, inside the site building
+    let mut segs = Vec::new();
+    let tris = level.solid.tris();
+    for (i, t) in tris.iter().enumerate() {
+        if named(level, level.solid.tags[i], "breakable:object") { continue; }
+        let lo = t.iter().map(|v| v.z).fold(f32::MAX, f32::min);
+        let nrm = t[1].sub(t[0]).cross(t[2].sub(t[0]));
+        let len = nrm.len();
+        if len <= 0.0 || (nrm.z / len).abs() > 0.25 || lo > b + 0.6 { continue; }
+        if let Some((a, c)) = cut(t, cut_z) {
+            if !(inside(a) && inside(c)) { continue; }
+            // a building's wall has a roof on one side at least: fences, yard walls and rock edges have none
+            let (mx, my) = ((a.0 + c.0) / 2.0, (a.1 + c.1) / 2.0);
+            let (dx, dy) = (c.0 - a.0, c.1 - a.1);
+            let l = dx.hypot(dy).max(1e-4);
+            let (nx, ny) = (-dy / l * 0.4, dx / l * 0.4);
+            let roofed = |x: f32, y: f32| level.solid.blocked(crate::geom::v3(x, y, b + 1.0), crate::geom::v3(x, y, b + 9.0));
+            if roofed(mx + nx, my + ny) || roofed(mx - nx, my - ny) { segs.push((a, c)); }
+        }
+    }
+    let theta = main_axis(&segs).to_radians();
+    let (cx, cy) = ((site.min.x + site.max.x) / 2.0, (site.min.y + site.max.y) / 2.0);
+    let (cs, sn) = (theta.cos(), theta.sin());
+    // world -> frame (the building's axes) and back
+    let to_f = |x: f32, y: f32| { let (dx, dy) = (x - cx, y - cy); (dx * cs + dy * sn, -dx * sn + dy * cs) };
+    let to_w = |u: f32, v: f32| (cx + u * cs - v * sn, cy + u * sn + v * cs);
+
+    // the frame grid: the rotated site's bounds
+    let corners = [(keep.min.x, keep.min.y), (keep.max.x, keep.min.y), (keep.min.x, keep.max.y), (keep.max.x, keep.max.y)].map(|(x, y)| to_f(x, y));
+    let (u0, u1) = (corners.iter().map(|p| p.0).fold(f32::MAX, f32::min) - 1.0, corners.iter().map(|p| p.0).fold(f32::MIN, f32::max) + 1.0);
+    let (v0, v1) = (corners.iter().map(|p| p.1).fold(f32::MAX, f32::min) - 1.0, corners.iter().map(|p| p.1).fold(f32::MIN, f32::max) + 1.0);
+    let f = Grid { w: ((u1 - u0) * SPPM).ceil() as usize, h: ((v1 - v0) * SPPM).ceil() as usize, x0: u0, y0: v1, ppm: SPPM };
+    let (fw, fh) = (f.w, f.h);
+    let mut m = vec![false; fw * fh];
+    for (a, c) in &segs { f.line(&mut m, to_f(a.0, a.1), to_f(c.0, c.1), 0.8); }
+    let m = close(&m, fw, fh, 3);
+
+    // runs along each axis of at least 0.9 m
+    let run = (0.9 * SPPM) as usize;
+    let mut hz = vec![false; fw * fh];
+    let mut vt = vec![false; fw * fh];
+    for j in 0..fh {
+        let mut i = 0;
+        while i < fw {
+            if !m[j * fw + i] { i += 1; continue; }
+            let s0 = i;
+            while i < fw && m[j * fw + i] { i += 1; }
+            if i - s0 >= run { for k in s0..i { hz[j * fw + k] = true; } }
+        }
+    }
+    for i in 0..fw {
+        let mut j = 0;
+        while j < fh {
+            if !m[j * fw + i] { j += 1; continue; }
+            let s0 = j;
+            while j < fh && m[j * fw + i] { j += 1; }
+            if j - s0 >= run { for k in s0..j { vt[k * fw + i] = true; } }
+        }
+    }
+    // each band along an axis becomes one clean rectangle: its length, its median position, one thickness
+    let comps = |mask: &[bool]| -> Vec<Vec<usize>> {
+        let mut seen = vec![false; fw * fh];
+        let mut out = Vec::new();
+        for s0 in 0..fw * fh {
+            if !mask[s0] || seen[s0] { continue; }
+            let (mut piece, mut stack) = (vec![], vec![s0]);
+            seen[s0] = true;
+            while let Some(k) = stack.pop() {
+                piece.push(k);
+                let (i, j) = (k % fw, k / fw);
+                for nb in [(i > 0).then(|| k - 1), (i + 1 < fw).then(|| k + 1), (j > 0).then(|| k - fw), (j + 1 < fh).then(|| k + fw)].into_iter().flatten() {
+                    if mask[nb] && !seen[nb] { seen[nb] = true; stack.push(nb); }
+                }
+            }
+            out.push(piece);
+        }
+        out
+    };
+    let mut out = vec![false; fw * fh];
+    let (tmin, tmax) = ((M_THICK.0 * SPPM).round() as usize, (M_THICK.1 * SPPM).round() as usize);
+    for (mask, along_u) in [(&hz, true), (&vt, false)] {
+        for piece in comps(mask) {
+            // a: along the band, c: across it
+            let ac = |k: usize| if along_u { (k % fw, k / fw) } else { (k / fw, k % fw) };
+            let (mut a0, mut a1) = (usize::MAX, 0);
+            let mut across: Vec<usize> = Vec::with_capacity(piece.len());
+            for &k in &piece { let (a, c) = ac(k); a0 = a0.min(a); a1 = a1.max(a); across.push(c); }
+            let len = a1 + 1 - a0;
+            if (len as f32) < 1.1 * SPPM { continue; }
+            across.sort_unstable();
+            let (c0, c1) = (across[0], across[across.len() - 1]);
+            let thick = (piece.len() as f32 / len as f32).round() as usize;
+            let pillar = (1.6 * SPPM) as usize;
+            let (lo, hi) = if c1 + 1 - c0 > tmax * 2 && thick > tmax && len <= pillar && c1 + 1 - c0 <= pillar {
+                (c0, c1) // a block (a pillar, a chimney): its whole box
+            } else {
+                let mid = across[across.len() / 2];
+                let t = thick.clamp(tmin, tmax);
+                (mid.saturating_sub(t / 2), mid + (t - t / 2) - 1)
+            };
+            for a in a0..=a1 {
+                for c in lo..=hi {
+                    let (i, j) = if along_u { (a, c) } else { (c, a) };
+                    if i < fw && j < fh { out[j * fw + i] = true; }
+                }
+            }
+        }
+    }
+    // walls off both axes: what is left once the bands (and a margin round them) are taken away, if it is a wall's size
+    let mut near = out.clone();
+    for _ in 0..3 {
+        let prev = near.clone();
+        for k in 0..fw * fh {
+            if prev[k] { continue; }
+            let (i, j) = (k % fw, k / fw);
+            if (i > 0 && prev[k - 1]) || (i + 1 < fw && prev[k + 1]) || (j > 0 && prev[k - fw]) || (j + 1 < fh && prev[k + fw]) { near[k] = true; }
+        }
+    }
+    let rest: Vec<bool> = (0..fw * fh).map(|k| m[k] && !hz[k] && !vt[k] && !near[k]).collect();
+    for piece in comps(&rest) {
+        let (mut i0, mut i1, mut j0, mut j1) = (usize::MAX, 0, usize::MAX, 0);
+        for &k in &piece { let (i, j) = (k % fw, k / fw); i0 = i0.min(i); i1 = i1.max(i); j0 = j0.min(j); j1 = j1.max(j); }
+        let long = ((i1 - i0).max(j1 - j0) + 1) as f32 / SPPM;
+        if long >= 1.2 && piece.len() as f32 / (SPPM * SPPM) >= 0.12 { for k in piece { out[k] = true; } }
+    }
+
+    // scraps on their own: a wall piece under a square metre and a half
+    for piece in comps(&out.clone()) { if (piece.len() as f32) < 1.5 * SPPM * SPPM { for k in piece { out[k] = false; } } }
+    // the world grid: each pixel takes the frame pixel under it
+    let area = site.expand(M_MARGIN);
+    let g = Grid { w: ((area.max.x - area.min.x) * SPPM).ceil() as usize, h: ((area.max.y - area.min.y) * SPPM).ceil() as usize, x0: area.min.x, y0: area.max.y, ppm: SPPM };
+    let n = g.w * g.h;
+    let mut cls = vec![C_NONE; n];
+    for j in 0..g.h {
+        for i in 0..g.w {
+            let (x, y) = (g.x0 + (i as f32 + 0.5) / SPPM, g.y0 - (j as f32 + 0.5) / SPPM);
+            let (u, v) = to_f(x, y);
+            let (fi, fj) = (((u - f.x0) * SPPM).floor(), ((f.y0 - v) * SPPM).floor());
+            if fi >= 0.0 && fj >= 0.0 && (fi as usize) < fw && (fj as usize) < fh && out[fj as usize * fw + fi as usize] { cls[j * g.w + i] = C_WALL; }
+        }
+    }
+    // soft walls and windows: a band of wall thickness along the panel's long side (in the building's axes)
+    let band = |cls: &mut Vec<u8>, bb: &Aabb, c: u8| {
+        let pts = [(bb.min.x, bb.min.y), (bb.max.x, bb.min.y), (bb.min.x, bb.max.y), (bb.max.x, bb.max.y)].map(|(x, y)| to_f(x, y));
+        let (pu0, pu1) = (pts.iter().map(|p| p.0).fold(f32::MAX, f32::min), pts.iter().map(|p| p.0).fold(f32::MIN, f32::max));
+        let (pv0, pv1) = (pts.iter().map(|p| p.1).fold(f32::MAX, f32::min), pts.iter().map(|p| p.1).fold(f32::MIN, f32::max));
+        // a panel off the axes has a square-ish box in the frame: draw its diagonal instead
+        let half = 0.17;
+        let quad: [(f32, f32); 4] = if (pu1 - pu0) >= (pv1 - pv0) * 3.0 {
+            let mv = (pv0 + pv1) / 2.0; [(pu0, mv - half), (pu1, mv - half), (pu1, mv + half), (pu0, mv + half)]
+        } else if (pv1 - pv0) >= (pu1 - pu0) * 3.0 {
+            let mu = (pu0 + pu1) / 2.0; [(mu - half, pv0), (mu + half, pv0), (mu + half, pv1), (mu - half, pv1)]
+        } else {
+            // the world box's diagonal that runs along the panel
+            let (a, c) = if (bb.max.x - bb.min.x) * (bb.max.y - bb.min.y) >= 0.0 { ((bb.min.x, bb.min.y), (bb.max.x, bb.max.y)) } else { ((bb.min.x, bb.max.y), (bb.max.x, bb.min.y)) };
+            let (fa, fc) = (to_f(a.0, a.1), to_f(c.0, c.1));
+            let (dx, dy) = (fc.0 - fa.0, fc.1 - fa.1);
+            let l = dx.hypot(dy).max(1e-3);
+            let (nx, ny) = (-dy / l * half, dx / l * half);
+            [(fa.0 + nx, fa.1 + ny), (fc.0 + nx, fc.1 + ny), (fc.0 - nx, fc.1 - ny), (fa.0 - nx, fa.1 - ny)]
+        };
+        let wq: Vec<(f32, f32)> = quad.iter().map(|p| { let (x, y) = to_w(p.0, p.1); ((x - g.x0) * SPPM, (g.y0 - y) * SPPM) }).collect();
+        let (y0, y1) = (wq.iter().map(|p| p.1).fold(f32::MAX, f32::min).max(0.0) as usize, (wq.iter().map(|p| p.1).fold(f32::MIN, f32::max) as usize).min(g.h - 1));
+        for j in y0..=y1 {
+            let yc = j as f32 + 0.5;
+            let mut xs = Vec::new();
+            for k in 0..4 { let (a, c) = (wq[k], wq[(k + 1) % 4]); if (a.1 <= yc) != (c.1 <= yc) { xs.push(a.0 + (yc - a.1) / (c.1 - a.1) * (c.0 - a.0)); } }
+            xs.sort_by(f32::total_cmp);
+            for p in xs.chunks_exact(2) {
+                for i in ((p[0] - 0.5).ceil().max(0.0) as usize)..=((p[1] - 0.5).floor().max(0.0) as usize).min(g.w - 1) { cls[j * g.w + i] = c; }
+            }
+        }
+    };
+    let mut hatch = vec![false; n];
+    for (shape, bb) in &level.shapes {
+        let spans = |z: f32| bb.min.z <= z && bb.max.z >= z;
+        match shape.as_str() {
+            "window" if spans(cut_z) => band(&mut cls, bb, C_GLASS),
+            "hatch" if (bb.max.z - b).abs() < 0.5 => g.outline(&mut hatch, bb, 1.5),
+            _ => {}
+        }
+    }
+    for (shape, bb) in &level.shapes { if shape == "wall" && bb.min.z <= cut_z && bb.max.z >= cut_z { band(&mut cls, bb, C_SOFT); } }
+    for k in 0..n { if hatch[k] && cls[k] == C_NONE { cls[k] = C_HATCH; } }
+    Simple { name: s.name.clone(), lo: s.lo, hi: s.hi, base: b, width: g.w, height: g.h, x0: g.x0, y0: g.y0, cls }
+}
+
+pub fn draw_minimal_all(level: &Level, storeys: Option<Vec<Storey>>) -> Vec<Simple> {
+    let storeys = storeys.filter(|s| !s.is_empty()).unwrap_or_else(|| auto_storeys(level));
+    storeys.iter().map(|s| draw_minimal(level, s)).collect()
+}

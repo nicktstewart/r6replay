@@ -7,6 +7,7 @@
 //!        r6-sight --plan <levels dir> <out dir> [--floors calibration.json] [Map...]
 //!        r6-sight --simple <levels dir> <out dir> [--floors calibration.json] [--edits edits.json] [Map...]
 //!                                         the simple plans (flat, building only) and their class grids, edits applied
+//!        r6-sight --minimal ...             the same, walls straightened, with windows, soft walls and hatches only
 //!                                         floor plans of each level (all when no map is named): one PNG per
 //!                                         floor and `plans.json` (r6-dissect's calibration format)
 //! Writes `<out>/<export name>.sight.json` per round. Rounds are grouped by map so each level loads once.
@@ -45,8 +46,8 @@ fn serve(levels: &Path) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() >= 4 && (args[1] == "--plan" || args[1] == "--simple") {
-        plans(&args[2..], args[1] == "--simple");
+    if args.len() >= 4 && (args[1] == "--plan" || args[1] == "--simple" || args[1] == "--minimal") {
+        plans(&args[2..], if args[1] == "--plan" { 0 } else if args[1] == "--simple" { 1 } else { 2 });
         return;
     }
     if args.len() == 3 && args[1] == "--serve" {
@@ -177,7 +178,7 @@ fn stats(lv: &level::Level, d: &Value) {
 }
 
 /// `--plan`: floor plans for the named levels (or all), with the floors of r6-dissect's calibration where it has the map.
-fn plans(args: &[String], simple: bool) {
+fn plans(args: &[String], style: u8) {
     use r6_sight::plan;
     let levels = PathBuf::from(&args[0]);
     let out = PathBuf::from(&args[1]);
@@ -218,10 +219,10 @@ fn plans(args: &[String], simple: bool) {
         let dir = out.join(stem.to_lowercase());
         std::fs::create_dir_all(&dir).ok();
         let mut floors = Vec::new();
-        if simple {
+        if style > 0 {
             // edits: { "<map stem lower>/<floor n>": [ops] }, as the plan editor saves them
-            for (n, mut p) in plan::draw_simple_all(&l, Some(storeys)).into_iter().enumerate() {
-                if let Some(ops) = edits[format!("{}/{}", stem.to_lowercase(), n)].as_array() { p.apply(ops); }
+            for (n, mut p) in (if style == 1 { plan::draw_simple_all(&l, Some(storeys)) } else { plan::draw_minimal_all(&l, Some(storeys)) }).into_iter().enumerate() {
+                if let Some(ops) = edits[format!("{}{}/{}", if style == 2 { "min-" } else { "" }, stem.to_lowercase(), n)].as_array() { p.apply(ops); }
                 let file = format!("{}/{}.png", stem.to_lowercase(), n);
                 let classes = format!("{}/{}.cls.png", stem.to_lowercase(), n);
                 std::fs::write(out.join(&file), p.image_png()).expect("png write");

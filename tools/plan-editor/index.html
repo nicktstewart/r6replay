@@ -79,6 +79,10 @@ dialog textarea{width:100%;height:280px;background:var(--panel2);color:var(--ink
       <button id="reset" title="Remove every edit on this floor">Reset floor</button>
       <div class="grow"></div>
       <label class="hint"><input type="checkbox" id="cmp"> Detailed plan under</label>
+      <select id="plan" aria-label="Plan">
+        <option value="minimal">Minimal</option>
+        <option value="simple">Simple</option>
+      </select>
       <select id="style" aria-label="Style">
         <option value="chalk">Chalk</option>
         <option value="paper">Paper</option>
@@ -297,7 +301,7 @@ function list() {
 }
 async function open(m, n) {
   map = m; fi = Math.min(n, m.floors.length - 1); floor = m.floors[fi]; sel = null; showSel();
-  try { location.hash = m.key.replace(/[^a-z0-9-]/g, ''); } catch {}
+  try { location.hash = bare(m.key); } catch {}
   $('title').textContent = m.name;
   $('floors').innerHTML = m.floors.map((f, i) => `<button data-f="${i}" class="${i === fi ? 'on' : ''}">${esc(f.name || 'Floor ' + (i + 1))}</button>`).join('');
   list(); buttons();
@@ -379,10 +383,22 @@ new ResizeObserver(() => { size(); draw(); }).observe(stage);
 
 try { Object.assign(edits, JSON.parse(localStorage.getItem('plan-edits') || '{}')); } catch {}
 legend(); size();
+// two plans of each map: minimal (walls, windows, soft walls, hatches) and simple (with floors); each keeps its own edits
+let sets = {};
+const bare = (k) => k.replace(/^min-/, '').replace(/[^a-z0-9-]/g, '');
+function usePlan(p) {
+  if (!sets[p]) p = Object.keys(sets)[0];
+  $('plan').value = p;
+  const was = map ? bare(map.key) : location.hash.slice(1);
+  maps = sets[p];
+  open(maps.find((x) => bare(x.key) === was) ?? maps.find((x) => bare(x.key) === 'chalet') ?? maps[0], map ? fi : 0);
+}
+$('plan').onchange = () => { try { localStorage.setItem('plan-kind', $('plan').value); } catch {} usePlan($('plan').value); };
 fetch('maps.json', { cache: 'no-store' }).then((r) => r.json()).then((m) => {
-  maps = m;
-  const want = location.hash.slice(1);
-  open(maps.find((x) => x.key.replace(/[^a-z0-9-]/g, '') === want) ?? maps.find((x) => x.key === 'chalet') ?? maps[0], 0);
+  sets = Array.isArray(m) ? { simple: m } : m;
+  for (const o of $('plan').options) o.hidden = !sets[o.value];
+  let p = 'minimal'; try { p = localStorage.getItem('plan-kind') || p; } catch {}
+  usePlan(p);
   connect();
 }, () => status('Could not load the maps'));
 }
