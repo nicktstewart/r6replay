@@ -193,7 +193,7 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
   const s = sel?.subject ?? [];
   return <div className="page improve">
     <header className="page-head">
-      <div><p className="eyebrow">{t('Improve')}</p><h1>{person ? person.name : t('Improve')}</h1>
+      <div><p className="eyebrow">{t('My focus')}</p><h1>{person ? person.name : t('Improve')}</h1>
         <p className="muted">{t('Choose one thing to work on. The app ranks every area against the players in your matches and recommends where you lose the most, then follows your choice match by match.')}</p></div>
     </header>
 
@@ -265,7 +265,7 @@ export function ImproveBody({ person, s, areas, prog, onChoose, onStop, onOpen }
           <span><i className="gscale-gap ok static" /><i className="gscale-gap bad static" /> {t('your gap to the lobby: green better, red worse')}</span>
         </div>
         {areas.map((a) => <AreaCard key={a.area.id} a={a} rows={s} isFocus={focus?.area === a.area.id} onChoose={() => choose(a)} onOpen={openRound} />)}
-        <p className="muted small">{t('Lobby: the other players of your matches, about your level. Pros: the Tier 1 pack. Measures marked “3D maps” use line of sight and walking distances from the 3D maps built on this computer (Replays, 3D); they count only rounds on maps that have one.')}</p>
+        <p className="muted small">{t('Lobby: the other players of your matches, about your level. Pros: thousands of rounds from top pro matches. Measures marked “3D maps” use line of sight and walking distances from the 3D maps built on this computer (Replays, 3D); they count only rounds on maps that have one.')}</p>
       </section>
       {(person.focusHistory?.length ?? 0) > 0 && <section className="card">
         <h2>{t('Earlier focus')}</h2>

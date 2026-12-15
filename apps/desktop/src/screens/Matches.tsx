@@ -103,14 +103,14 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
   const next = w.nextScan ? Math.max(0, Math.round((w.nextScan - Date.now()) / 60_000)) : null;
   return <div className="page">
     <header className="page-head">
-      <div><p className="eyebrow">{t('Library')}</p><h1>{space === 'mine' ? t('My matches') : t('Tier 1 matches')}</h1>
+      <div><p className="eyebrow">{t('Library')}</p><h1>{space === 'mine' ? t('My matches') : t('Pro matches')}</h1>
         <p className="muted">{space === 'mine'
           ? t('Every match from your replay folders, parsed once and kept here: opening one is instant.')
-          : t('Pro matches from the Tier 1 pack, kept apart from yours. Their numbers feed the pro comparison in Playstyle.')}</p></div>
+          : t('Pro matches, kept apart from yours. Their numbers are the “Pros” you are compared with.')}</p></div>
       <div className="actions">
         <div className="seg">
           <button aria-pressed={space === 'mine'} onClick={() => setSpace('mine')}>{t('Mine')} <small>{mine?.matches.length ?? '…'}</small></button>
-          <button aria-pressed={space === 'tier1'} onClick={() => setSpace('tier1')}>{t('Tier 1')} <small>{tier1?.matches.length ?? '…'}</small></button>
+          <button aria-pressed={space === 'tier1'} onClick={() => setSpace('tier1')}>{t('Pros')} <small>{tier1?.matches.length ?? '…'}</small></button>
         </div>
       </div>
     </header>
@@ -145,12 +145,11 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
     </section>}
 
     {space === 'tier1' && !tier1?.matches.length && <section className="card">
-      <h2>{t('No Tier 1 pack yet')}</h2>
-      <p>{t('The pack holds the pro matches from the Esports World Cup 2026 on, parsed with this parser. Build it on a computer that has the pro replays:')}</p>
-      <pre className="cmd">corepack pnpm --dir apps/desktop tier1-pack</pre>
+      <h2>{t('No pro matches yet')}</h2>
+      <p>{t('They come with the app. Update the app to get them back.')}</p>
     </section>}
 
-    {stale && (stale.parse > 0 || stale.facts > 0) && <p className="note phase">{t('{n} rounds were read by an older parser or analysis; they are updated in the background between matches, and at once when you open them.', { n: stale.parse + stale.facts })}</p>}
+    {stale && (stale.parse > 0 || stale.facts > 0) && <p className="note phase">{t('{n} rounds are being brought up to date with the new version of the app, in the background between matches.', { n: stale.parse + stale.facts })}</p>}
     {err && <p className="error">{err}</p>}
 
     <div className="filters">
@@ -185,7 +184,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
                 : <>{m.tags.map((g) => <span key={g} className="chip">{g}</span>)}<button className="link" onClick={() => setEditing({ key: m.key, text: m.tags.join(', ') })}>{m.tags.length ? t('edit') : t('add')}</button></>}</td>
               <td className="row-actions">
                 <button className="link" onClick={() => openIt(m)}>{t('Open')}</button>
-                <button className="link" onClick={() => ctx.go('coach', { match: { space, key: m.key } })}>{t('Playstyle')}</button>
+                <button className="link" onClick={() => ctx.go('coach', { match: { space, key: m.key } })}>{t('Stats')}</button>
                 <button className="link danger" onClick={() => void remove(m)}>{t('Remove')}</button>
               </td>
             </tr>;

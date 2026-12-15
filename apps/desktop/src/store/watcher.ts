@@ -34,9 +34,13 @@ const set = (p: Partial<WatchState>) => { state = { ...state, ...p }; subs.forEa
 export const useWatch = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state);
 
 const lastSize = new Map<string, number>();
+const overSubs = new Set<(keys: string[]) => void>();
+/** Called with the keys of this computer's matches that finished during this run (for the after-match notification). */
+export function onMatchesOver(f: (keys: string[]) => void) { overSubs.add(f); return () => { overSubs.delete(f); }; }
 let timer: number | null = null;
 let running: Promise<void> | null = null;
 let started = false;
+const startedAt = Date.now();
 
 /** Starts watching (once per app run). */
 export function startWatching() {
@@ -98,14 +102,19 @@ async function scan() {
   // which matches are over; which one is being played
   const newest = new Map(folders.map((f) => [norm(f.path), f.newest]));
   let liveMatch: string | undefined;
+  const finished: string[] = [];
   for (const m of ix.matches) {
     if (m.over) continue;
     const last = m.rounds[m.rounds.length - 1]?.facts;
     const quietFor = now - Math.max(0, ...m.folders.map((p) => newest.get(norm(p)) ?? 0));
-    if ((last && matchOver(last)) || quietFor > QUIET_S || !m.fromThisPC) m.over = true;
-    else liveMatch = m.key;
+    if ((last && matchOver(last)) || quietFor > QUIET_S || !m.fromThisPC) {
+      m.over = true;
+      // a match of this computer that was played while the app ran (not an old one found on the first scan)
+      if (m.fromThisPC && Date.parse(m.time) > startedAt - 3 * 3600_000) finished.push(m.key);
+    } else liveMatch = m.key;
   }
   await saveIndex('mine');
+  if (finished.length) overSubs.forEach((f) => f(finished));
   const live = writing || !!liveMatch;
   set({ live, liveMatch, lastScan: Date.now(), adding: undefined });
 

@@ -85,7 +85,7 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
 
   return <div className="page coach">
     <header className="page-head">
-      <div><p className="eyebrow">{t('Playstyle')}</p><h1>{subject ? subject.name : t('Your playstyle')}</h1>
+      <div><p className="eyebrow">{t('Stats')}</p><h1>{subject ? subject.name : t('Your playstyle')}</h1>
         <p className="muted">{t('Measured from the replays: each number is compared with the other players in the same rounds and with pros. No guesses, no AI.')}</p></div>
     </header>
 
@@ -123,7 +123,7 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
           {onlyMatch ? <><b>{t('One match')}</b><button className="link" onClick={() => setOnlyMatch(null)}>{t('Show all matches')}</button></> : <>
             <div className="seg">
               {(['mine', 'tier1'] as Space[]).map((sp) => <button key={sp} aria-pressed={filter.spaces.includes(sp)}
-                onClick={() => setFilter({ ...filter, spaces: filter.spaces.includes(sp) ? filter.spaces.filter((x) => x !== sp) : [...filter.spaces, sp] })}>{sp === 'mine' ? t('My matches') : t('Tier 1')}</button>)}
+                onClick={() => setFilter({ ...filter, spaces: filter.spaces.includes(sp) ? filter.spaces.filter((x) => x !== sp) : [...filter.spaces, sp] })}>{sp === 'mine' ? t('My matches') : t('Pros')}</button>)}
             </div>
             <select value={filter.types[0] ?? ''} onChange={(e) => setFilter({ ...filter, types: e.target.value ? [e.target.value as TypeGroup] : [] })}>
               <option value="">{t('Every type')}</option>{allTypes.filter((g) => g !== 'deathmatch').map((g) => <option key={g} value={g}>{t(TYPE_LABEL[g])}</option>)}</select>
@@ -186,7 +186,7 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
                 </tr>;
               })}</tbody>
             </table>
-            {!pros.length && <p className="muted small">{t('Pro numbers appear once the Tier 1 pack is built (Library, Tier 1).')}</p>}
+            {!pros.length && <p className="muted small">{t('Pro numbers are missing: update the app to get them back.')}</p>}
           </section>
 
           <Gunfights subject={s} lobby={sel!.lobby} pros={pros} name={subject.name} onOpen={openRound} />
