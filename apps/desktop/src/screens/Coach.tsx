@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Ctx } from '../App';
 import { matchDay, t } from '../i18n';
+import { playerOf } from '../store/match';
+import { choosePlayer, useActivePlayer } from '../store/player';
 import {
   breakdown, DEFAULT_FILTER, fmt, mainContext, METRICS, proRows, select, stat, TYPE_LABEL, typeGroup, zScore,
   type Filter, type Row, type TypeGroup,
@@ -45,12 +47,21 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
   const [onlyMatch, setOnlyMatch] = useState<{ space: Space; key: string } | null>(ctx.coachMatch ?? null);
   useEffect(() => { if (ctx.coachMatch) setOnlyMatch(ctx.coachMatch); }, [ctx.coachMatch]);
 
-  // the default player: the person marked as you, else the one with the most matches
+  // the player: the one of the match Stats was opened for ('Every number'), else the app's player (store/player.ts),
+  // which Home, the sidebar and My focus share; a player found by name stays until another is picked
+  const active = useActivePlayer(people, mine?.matches);
   useEffect(() => {
-    if (subject || !people.length) return;
-    const p = people.find((x) => x.me) ?? people[0];
-    setSubject({ name: p.name, accounts: p.accounts, person: p });
-  }, [people, subject]);
+    if (!people.length) return;
+    const ref = ctx.coachMatch;
+    const m = ref ? (ref.space === 'mine' ? mine : tier1)?.matches.find((x) => x.key === ref.key) : undefined;
+    if (m && ref?.space === 'mine') { const p = playerOf(people, m); if (p) { choosePlayer(p.id); setSubject({ name: p.name, accounts: p.accounts, person: p }); return; } }
+    if (m && ref?.space === 'tier1') {
+      // a pro match: its first player, until one is picked from the scoreboard or the list
+      const f = m.rounds[0]?.facts.players[0];
+      if (f) { setSubject({ name: f.u, accounts: [f.p] }); return; }
+    }
+    if (active && (!subject || subject.person)) setSubject({ name: active.name, accounts: active.accounts, person: active });
+  }, [people, active, ctx.coachMatch, mine, tier1]);
   const current = subject?.person ? people.find((p) => p.id === subject.person!.id) : undefined;
   const accounts = useMemo(() => new Set(current?.accounts ?? subject?.accounts ?? []), [current, subject]);
 
@@ -94,7 +105,7 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
         <h2>{t('Players')}</h2>
         {!people.length && <p className="muted small">{t('Each account that recorded matches on this computer appears here once its matches are in the library.')}</p>}
         <ul className="plist">{people.map((p) => <li key={p.id}>
-          <button className={`pbtn ${current?.id === p.id ? 'on' : ''}`} onClick={() => { setSubject({ name: p.name, accounts: p.accounts, person: p }); setOnlyMatch(null); }}>
+          <button className={`pbtn ${current?.id === p.id ? 'on' : ''}`} onClick={() => { choosePlayer(p.id); setSubject({ name: p.name, accounts: p.accounts, person: p }); setOnlyMatch(null); }}>
             {p.name}{p.me && <b className="tag">{t('you')}</b>}<small>{p.accounts.length === 1 ? t('1 account') : t('{n} accounts', { n: p.accounts.length })}</small></button>
         </li>)}</ul>
         <h3>{t('Find a player')}</h3>
