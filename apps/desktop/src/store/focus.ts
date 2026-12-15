@@ -365,7 +365,8 @@ export function progress(focus: Focus, rows: Row[]): Progress {
   // the headline measure so far, after each match: one match has too few rounds or fights to read on its own
   const ordered = [...matches.entries()].sort((a, b) => a[1][0].m.time.localeCompare(b[1][0].m.time));
   const sofar: Row[] = [];
-  const perMatch = ordered.map(([key, rs]) => { sofar.push(...rs); return { key, time: rs[0].m.time, map: rs[0].rf.map, ...head.of(sofar) }; });
+  // a new array each time: measures are cached per array
+  const perMatch = ordered.map(([key, rs]) => { sofar.push(...rs); return { key, time: rs[0].m.time, map: rs[0].rf.map, ...head.of(sofar.slice()) }; });
   const moments = area.measures.flatMap((m) => m.moments(since)).sort((a, b) => newest(a.row, b.row) || (b.t ?? 0) - (a.t ?? 0));
   // the area's verdict: the measures' changes taken together (their z summed over √k), so one measure moving by
   // chance among four does not call the whole area better

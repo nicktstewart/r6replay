@@ -1,6 +1,6 @@
-// Improve: the focus loop (docs/COACHING.md). Every focus area ranked against the lobby, with the top ones marked
-// as recommended; the player chooses any area as their focus, and the focus card follows it match by match against
-// the numbers they had when they chose it, with the moments to review.
+// My focus: the focus loop (docs/COACHING.md). Where the player stands in every area against the lobby (one chart),
+// the top areas as recommendations, and once a focus is chosen, how it went match by match against the numbers
+// they had when they chose it, with what to do next and the moments to review.
 import { useEffect, useMemo, useState } from 'react';
 import type { Ctx } from '../App';
 import { t } from '../i18n';
@@ -13,13 +13,14 @@ import { refreshSight, sightRunning, useIndex, useLibraryRev } from '../store/li
 import { invoke } from '@tauri-apps/api/core';
 import { setFocus, useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
+import { Empty, Icon, mmss, Seg } from '../ui';
 import { Scale } from './Gunfights';
 import { mapName, when } from './Matches';
 
 const KIND_KEY = 'r6replay.improve.kind';
 type Kind = 'ranked' | 'all';
 const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
-const mmss = (s: number | null) => (s === null || s < 0 ? '' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
+type Open = (r: Row, t?: number | null) => void;
 
 function scaleMax(m: Measure, ...vs: number[]) {
   if (m.unit === '%') return 1;
@@ -27,18 +28,26 @@ function scaleMax(m: Measure, ...vs: number[]) {
   return m.unit === '°' ? Math.max(12, Math.ceil(top * 1.25)) : top > 0 ? top * 1.3 : 1;
 }
 
-function Verdict({ r }: { r: MeasureResult }) {
-  if (!r.enough) return <span className="gverdict muted">{t('too little data yet')}</span>;
-  if (r.good > CLEAR) return <span className="gverdict ok">▲ {t('better than the lobby')}</span>;
-  if (r.good < -CLEAR) return <span className="gverdict bad">▼ {t('worse than the lobby')}</span>;
-  if (r.good > LIKELY) return <span className="gverdict ok">△ {t('probably better than the lobby')}</span>;
-  if (r.good < -LIKELY) return <span className="gverdict bad">▽ {t('probably worse than the lobby')}</span>;
-  return <span className="gverdict muted">≈ {t('like the lobby')}</span>;
+/** An area's standing against the lobby in one number: its measures' z (positive: ahead), averaged, held to ±4. */
+const standing = (a: AreaResult) => {
+  const j = a.results.filter((r) => r.enough);
+  if (!j.length) return null;
+  return Math.max(-4, Math.min(4, j.reduce((s, r) => s + r.good, 0) / j.length));
+};
+
+function verdictOf(r: MeasureResult): [string, string] {
+  if (!r.enough) return ['too little data yet', 'muted'];
+  if (r.good > CLEAR) return ['better than the lobby', 'ok'];
+  if (r.good < -CLEAR) return ['worse than the lobby', 'bad'];
+  if (r.good > LIKELY) return ['probably better than the lobby', 'ok'];
+  if (r.good < -LIKELY) return ['probably worse than the lobby', 'bad'];
+  return ['like the lobby', 'muted'];
 }
 
 function MeasureRow({ r }: { r: MeasureResult }) {
   const f = (v: number) => fmtMeasure(r.m, v), max = scaleMax(r.m, r.me.v, r.lobby, r.pros);
   const unit = r.m.per === 'fight' ? t('{n} fights', { n: r.me.n }) : t('{n} rounds', { n: r.me.n });
+  const [v, cls] = verdictOf(r);
   return <div className="gmetric">
     <div className="gmetric-text"><b>{t(r.m.label)}</b>
       <span className="muted small">{t(r.m.plain)} {r.m.better === 'high' ? t('Higher is better.') : t('Lower is better.')}</span></div>
@@ -47,51 +56,102 @@ function MeasureRow({ r }: { r: MeasureResult }) {
         title={`${t('You')} ${f(r.me.v)} · ${t('Lobby')} ${f(r.lobby)} · ${t('Pros')} ${f(r.pros)} · ${unit}`} />
       <div className="gmetric-nums small">
         <span className="gnum-you">{f(r.me.v)}</span><span className="muted">{t('lobby')} {f(r.lobby)}</span>
-        <span className="muted">{t('pros')} {f(r.pros)}</span><span className="muted">{unit}</span><Verdict r={r} />
+        <span className="muted">{t('pros')} {f(r.pros)}</span><span className="muted">{unit}</span><span className={`gverdict ${cls}`}>{t(v)}</span>
       </div>
     </div>
   </div>;
 }
 
-function Moments({ list, onOpen, max = 6 }: { list: Moment[]; onOpen: (r: Row, t?: number | null) => void; max?: number }) {
-  // one chip per round: the first problem found in it
+/** Moments as a play list: one per round, the first problem found in it. */
+function MomentList({ list, onOpen, max = 6 }: { list: Moment[]; onOpen: Open; max?: number }) {
   const seen = new Set<string>(), out: Moment[] = [];
   for (const x of list) { const k = `${x.row.m.key}/${x.row.rf.n}`; if (seen.has(k)) continue; seen.add(k); out.push(x); if (out.length >= max) break; }
   if (!out.length) return null;
-  return <div className="examples"><span className="muted small">{t('Watch:')}</span>
-    {out.map((x) => <button key={`${x.row.m.key}${x.row.rf.n}`} className="chip" onClick={() => onOpen(x.row, x.t)}
-      title={`${t(x.what)} · ${when(x.row.m.time)} · ${x.row.pf.op}`}>
-      {day(x.row.m.time)} · {mapName(x.row.rf.map)} R{x.row.rf.n}{x.t !== null && x.t >= 0 ? ` · ${mmss(x.t)}` : ''}</button>)}</div>;
+  return <ul className="moments flist">{out.map((x) => <li key={`${x.row.m.key}${x.row.rf.n}`}>
+    <button className="play" aria-label={t('Play')} onClick={() => onOpen(x.row, x.t)}><Icon name="play" size={14} /></button>
+    <div><b>{mapName(x.row.rf.map)} · {t('Round {n}', { n: x.row.rf.n })}{x.t !== null && x.t >= 0 ? ` · ${mmss(x.t)}` : ''}</b>
+      <div className="muted small">{t(x.what)} · {day(x.row.m.time)} · {x.row.pf.op}</div></div>
+  </li>)}</ul>;
 }
 
 const TAG: Record<NonNullable<AreaResult['tag']>, [string, string]> = {
   recommended: ['Recommended', 'bad'], strength: ['Strength', 'ok'], thin: ['Not enough data', 'muted'],
 };
 
-function AreaCard({ a, isFocus, onChoose, onOpen, rows }: { a: AreaResult; isFocus: boolean; onChoose: () => void; onOpen: (r: Row, t?: number | null) => void; rows: Row[] }) {
-  const [open, setOpen] = useState(a.tag === 'recommended');
-  const moments = useMemo(() => (open ? a.area.measures.flatMap((m) => m.moments(rows)) : []), [open, a, rows]);
-  return <article className={`farea ${a.tag ?? ''} ${isFocus ? 'focus' : ''}`}>
-    <div className="farea-head">
-      <button className="link farea-title" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <h3>{t(a.area.label)}</h3>
-      </button>
-      {a.tag && <span className={`tag ${TAG[a.tag][1]}`}>{t(TAG[a.tag][0])}</span>}
-      {isFocus ? <span className="tag">{t('Your focus')}</span>
-        : <button className="primary small" onClick={onChoose}>{t('Focus on this')}</button>}
-    </div>
-    {a.worst && a.worst.good < -LIKELY && <p className="small"><b>{t(a.worst.m.label)}</b>: {fmtMeasure(a.worst.m, a.worst.me.v)} <span className="muted">· {t('lobby')} {fmtMeasure(a.worst.m, a.worst.lobby)}</span></p>}
-    {open && <>
-      <p className="muted small">{t(a.area.plain)}</p>
-      {a.results.map((r) => <MeasureRow key={r.m.id} r={r} />)}
-      <p><b>{t('What to do')}:</b> {t(a.area.todo)}</p>
-      <Moments list={moments} onOpen={onOpen} max={4} />
-    </>}
-  </article>;
+/** Every area on one chart: a bar left of the centre where the player is behind the lobby, right where ahead. A row
+ * opens its measures, what to do and the moments. */
+function Standing({ areas, focus, rows, onChoose, onOpen }: { areas: AreaResult[]; focus?: string; rows: Row[]; onChoose: (a: AreaResult) => void; onOpen: Open }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const sorted = useMemo(() => [...areas].sort((a, b) => (standing(a) ?? 99) - (standing(b) ?? 99)), [areas]);
+  return <section className="card standing">
+    <div className="card-head"><h2>{t('Where you stand')}</h2>
+      <span className="muted small">{t('Each area against the players in your matches. Click one for its numbers.')}</span></div>
+    <div className="st-axis muted small"><span>{t('Behind the lobby')}</span><span>{t('Like the lobby')}</span><span>{t('Ahead')}</span></div>
+    <ul className="st-list">{sorted.map((a) => {
+      const s = standing(a);
+      const isOpen = open === a.area.id;
+      return <li key={a.area.id} className={`${isOpen ? 'open' : ''} ${focus === a.area.id ? 'is-focus' : ''}`}>
+        <button className="st-row" onClick={() => setOpen(isOpen ? null : a.area.id)} aria-expanded={isOpen}>
+          <span className="st-name"><b>{t(a.area.label)}</b>
+            {focus === a.area.id ? <span className="chip chip-focus">{t('Your focus')}</span> : a.tag && <span className={`st-tag ${TAG[a.tag][1]}`}>{t(TAG[a.tag][0])}</span>}</span>
+          <span className="st-bar">
+            <i className="st-mid" />
+            {s !== null ? <i className={`st-fill ${a.tag === 'recommended' || s < -LIKELY ? 'bad' : a.tag === 'strength' || s > LIKELY ? 'ok' : ''}`} style={s < 0 ? { right: '50%', width: `${(-s / 4) * 50}%` } : { left: '50%', width: `${(s / 4) * 50}%` }} />
+              : <i className="st-none">{t('not enough data')}</i>}
+          </span>
+          <Icon name={isOpen ? 'up' : 'down'} size={16} className="muted" />
+        </button>
+        {isOpen && <AreaDetail a={a} rows={rows} isFocus={focus === a.area.id} onChoose={() => onChoose(a)} onOpen={onOpen} />}
+      </li>;
+    })}</ul>
+  </section>;
 }
 
-const VERDICT: Record<Progress['verdict'], [string, string]> = {
-  better: ['Improving', 'ok'], worse: ['Getting worse', 'bad'], same: ['No clear change yet', 'muted'], early: ['Too early to tell', 'muted'],
+function AreaDetail({ a, rows, isFocus, onChoose, onOpen }: { a: AreaResult; rows: Row[]; isFocus: boolean; onChoose: () => void; onOpen: Open }) {
+  const moments = useMemo(() => a.area.measures.flatMap((m) => m.moments(rows)), [a, rows]);
+  return <div className="st-detail">
+    <p className="muted">{t(a.area.plain)}</p>
+    <div className="glegend small muted">
+      <span><i className="gscale-you static" /> {t('You')}</span><span><i className="gscale-lobby static" /> {t('Lobby')}</span>
+      <span><i className="gscale-pros static" /> {t('Pros')}</span>
+    </div>
+    {a.results.map((r) => <MeasureRow key={r.m.id} r={r} />)}
+    <div className="todo"><Icon name="bulb" size={18} /><p><b>{t('What to do')}:</b> {t(a.area.todo)}</p></div>
+    {moments.length > 0 && <><h3>{t('Moments to review')}</h3><MomentList list={moments} onOpen={onOpen} max={4} /></>}
+    {!isFocus && <div><button className="primary" onClick={onChoose}><Icon name="focus" size={16} />{t('Make this my focus')}</button></div>}
+  </div>;
+}
+
+/** No focus yet: the top areas, each with the number that put it there and one button. */
+function Recommend({ areas, onChoose }: { areas: AreaResult[]; onChoose: (a: AreaResult) => void }) {
+  const rec = areas.filter((a) => a.tag === 'recommended');
+  return <section className="recommend">
+    <div className="rec-intro">
+      <p className="eyebrow">{t('Choose your focus')}</p>
+      <h2>{rec.length ? t('Pick one thing to work on') : t('Nothing is clearly behind')}</h2>
+      <p className="muted">{rec.length ? t('These are where you are furthest behind the players in your matches, weighted by how much each area decides rounds. One focus at a time works best: play a few matches with it in mind, and this page shows whether the numbers moved.')
+        : t('Nothing is clearly behind the players in your matches. Choose any area below that you want to sharpen.')}</p>
+    </div>
+    {rec.length > 0 && <div className="rec-cards">{rec.map((a, i) => {
+      const w = a.worst!;
+      return <article key={a.area.id} className="rec-card">
+        <span className="rec-rank">{i + 1}</span>
+        <h3>{t(a.area.label)}</h3>
+        <p className="muted small">{t(a.area.plain)}</p>
+        <div className="rec-num">
+          <span className="muted small">{t(w.m.label)}</span>
+          <div><b className="bad">{fmtMeasure(w.m, w.me.v)}</b><span className="muted"> {t('you')} · {fmtMeasure(w.m, w.lobby)} {t('lobby')}</span></div>
+          <Scale you={w.me.v} lobby={w.lobby} pros={w.pros} max={scaleMax(w.m, w.me.v, w.lobby, w.pros)} good={w.good} label={(v) => fmtMeasure(w.m, v)} title={t(w.m.label)} />
+        </div>
+        <p className="small"><b>{t('What to do')}:</b> {t(a.area.todo)}</p>
+        <button className={i === 0 ? 'primary' : 'ghost'} onClick={() => onChoose(a)}><Icon name="focus" size={16} />{t('Focus on this')}</button>
+      </article>;
+    })}</div>}
+  </section>;
+}
+
+const VERDICT: Record<Progress['verdict'], [string, string, 'up' | 'down' | 'focus']> = {
+  better: ['Improving', 'ok', 'up'], worse: ['Getting worse', 'bad', 'down'], same: ['No clear change yet', 'muted', 'focus'], early: ['Too early to tell', 'muted', 'focus'],
 };
 
 function ChangeRow({ c }: { c: Change }) {
@@ -110,48 +170,73 @@ function ChangeRow({ c }: { c: Change }) {
   </div>;
 }
 
+/** The headline measure so far after each match since the focus began, against where the player started. */
 function Trend({ p, m }: { p: Progress; m: Measure }) {
-  if (p.perMatch.length < 2) return null;
   const pts = p.perMatch.filter((x) => Number.isFinite(x.v));
+  if (pts.length < 2) return <div className="ftrend-empty muted small">{t('The line appears after two matches with this focus.')}</div>;
   const base = p.changes[0]?.base.v;
-  const top = Math.max(0, ...[base, ...pts.map((x) => x.v)].filter(Number.isFinite));
-  const max = m.unit === '%' ? Math.min(1, Math.max(0.1, top * 1.3)) : scaleMax(m, top);
-  const W = 480, H = 90, x = (i: number) => 20 + (i * (W - 40)) / Math.max(1, pts.length - 1), y = (v: number) => H - 14 - (v / max) * (H - 28);
-  return <figure className="ftrend">
+  const vals = [base, ...pts.map((x) => x.v)].filter(Number.isFinite);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = (hi - lo || Math.abs(hi) || 1) * 0.25; lo -= pad; hi += pad;
+  if (m.unit === '%') { lo = Math.max(0, lo); hi = Math.min(1, hi); }
+  const W = 520, H = 170, L = 8, R = 8, T = 14, B = 22;
+  const x = (i: number) => L + (i * (W - L - R)) / Math.max(1, pts.length - 1), y = (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B);
+  const good = (v: number) => (m.better === 'high' ? v >= base : v <= base);
+  const line = pts.map((q, i) => `${x(i).toFixed(1)},${y(q.v).toFixed(1)}`).join(' ');
+  return <figure className="ftrend2">
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('{m}, match by match', { m: t(m.label) })}>
-      {Number.isFinite(base) && <><line className="ftrend-base" x1={0} x2={W} y1={y(base)} y2={y(base)} /><text className="ftrend-lab" x={4} y={y(base) - 4}>{t('before')} {fmtMeasure(m, base)}</text></>}
-      <polyline className="ftrend-line" points={pts.map((q, i) => `${x(i)},${y(q.v)}`).join(' ')} />
-      {pts.map((q, i) => <circle key={q.key} className="ftrend-dot" cx={x(i)} cy={y(q.v)} r={4}>
-        <title>{`${day(q.time)} · ${mapName(q.map)} · ${fmtMeasure(m, q.v)} · ${q.n}`}</title></circle>)}
+      <defs><linearGradient id="trend-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--def)" stopOpacity=".3" /><stop offset="1" stopColor="var(--def)" stopOpacity="0" /></linearGradient></defs>
+      <polygon points={`${x(0)},${H - B} ${line} ${x(pts.length - 1)},${H - B}`} fill="url(#trend-fill)" />
+      {Number.isFinite(base) && <><line className="ftrend-base" x1={0} x2={W} y1={y(base)} y2={y(base)} /><text className="ftrend-lab" x={W - 4} y={y(base) - 6} textAnchor="end">{t('where you started')} {fmtMeasure(m, base)}</text></>}
+      <polyline points={line} fill="none" stroke="var(--def)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+      {pts.map((q, i) => <circle key={q.key} cx={x(i)} cy={y(q.v)} r={i === pts.length - 1 ? 5.5 : 3.5} className={`ftrend-pt ${Number.isFinite(base) ? (good(q.v) ? 'ok' : 'bad') : ''}`}>
+        <title>{`${day(q.time)} · ${mapName(q.map)} · ${fmtMeasure(m, q.v)}`}</title></circle>)}
+      <text className="ftrend-lab" x={L} y={H - 6}>{day(pts[0].time)}</text>
+      <text className="ftrend-lab" x={W - R} y={H - 6} textAnchor="end">{day(pts[pts.length - 1].time)}</text>
     </svg>
-    <figcaption className="muted small">{t('{m} so far, after each match since you chose this focus. The dashed line is where you started.', { m: t(m.label) })}</figcaption>
+    <figcaption className="muted small">{t('{m} so far, after each match since you chose this focus.', { m: t(m.label) })}</figcaption>
   </figure>;
 }
 
-function FocusCard({ res, p, onStop, onOpen }: { res: AreaResult; p: Progress; onStop: () => void; onOpen: (r: Row, t?: number | null) => void }) {
-  const a = res.area;
-  const [label, cls] = VERDICT[p.verdict];
-  return <section className="card ffocus">
-    <div className="farea-head">
-      <div><p className="eyebrow">{t('Your focus')}</p><h2>{t(a.label)}</h2></div>
-      <span className={`ffocus-verdict ${cls}`}>{t(label)}</span>
+function FocusHero({ res, p, since, onStop, onOpen }: { res: AreaResult; p: Progress; since: string; onStop: () => void; onOpen: Open }) {
+  const a = res.area, head = p.changes[0];
+  const [label, cls, icon] = VERDICT[p.verdict];
+  return <>
+    <section className={`fhero v-${p.verdict}`}>
+      <div className="fhero-main">
+        <p className="eyebrow">{t('Your focus')} · {t('since {d}', { d: day(since) })}</p>
+        <h1>{t(a.label)}</h1>
+        <p className={`fhero-verdict ${cls}`}><Icon name={icon} size={18} />{t(label)}</p>
+        <p className="muted">{p.matches ? t('{m} matches and {r} rounds since you chose it.', { m: p.matches, r: p.rows.length }) : t('No matches since you chose it yet. Play a few: each one shows up here when the watcher adds it.')}</p>
+        {head && <div className="fhero-num">
+          <div><span className="eyebrow">{t('Before')}</span><b className="muted">{fmtMeasure(head.m, head.base.v)}</b></div>
+          <Icon name="right" size={22} className="muted" />
+          <div><span className="eyebrow">{t('Now')}</span><b className={head.verdict === 'better' ? 'ok' : head.verdict === 'worse' ? 'bad' : ''}>{fmtMeasure(head.m, head.now.v)}</b></div>
+          <span className="muted small fhero-what">{t(head.m.label)}</span>
+        </div>}
+      </div>
+      <div className="fhero-chart"><Trend p={p} m={a.measures[0]} /></div>
+    </section>
+
+    <div className="fdo">
+      <div className="todo"><Icon name="bulb" size={20} /><div><b>{t('In your next matches')}</b><p>{t(a.todo)}</p></div></div>
+      <div className="todo practice"><Icon name="focus" size={20} /><div><b>{t('Practice')}</b><p>{t(a.practice)}</p></div></div>
     </div>
-    <p className="muted small">{p.matches ? t('{m} matches and {r} rounds since you chose it.', { m: p.matches, r: p.rows.length }) : t('No matches since you chose it yet. Play a few: each one shows up here when the watcher adds it.')}</p>
-    <div className="ffocus-do">
-      <p><b>{t('In your next matches')}:</b> {t(a.todo)}</p>
-      <p><b>{t('Practice')}:</b> {t(a.practice)}</p>
-    </div>
-    {p.matches > 0 && <>
-      <h3>{t('Since you chose it')}</h3>
-      <div className="glegend small muted"><span><i className="gscale-you static" /> {t('Since then')}</span><span><i className="gscale-lobby static" /> {t('Before')}</span></div>
-      {p.changes.map((c) => <ChangeRow key={c.m.id} c={c} />)}
-      <Trend p={p} m={a.measures[0]} />
-      <h3>{t('Moments to review')}</h3>
-      {p.moments.length ? <Moments list={p.moments} onOpen={onOpen} max={8} /> : <p className="muted small">{t('Nothing to review in the matches since: well played.')}</p>}
-    </>}
-    {p.verdict === 'better' && <p className="ok">{t('You have improved here. Keep it going, or choose the next area below: this one stays in your history.')}</p>}
-    <div className="ffocus-actions"><button className="link" onClick={onStop}>{t('Stop this focus')}</button></div>
-  </section>;
+
+    {p.matches > 0 && <div className="fsplit">
+      <section className="card">
+        <div className="card-head"><h2>{t('Since you chose it')}</h2></div>
+        <div className="glegend small muted"><span><i className="gscale-you static" /> {t('Since then')}</span><span><i className="gscale-lobby static" /> {t('Before')}</span></div>
+        {p.changes.map((c) => <ChangeRow key={c.m.id} c={c} />)}
+      </section>
+      <section className="card">
+        <div className="card-head"><h2>{t('Moments to review')}</h2><span className="muted small">{t('Each starts 3 s before')}</span></div>
+        {p.moments.length ? <MomentList list={p.moments} onOpen={onOpen} max={8} /> : <p className="muted">{t('Nothing to review in the matches since: well played.')}</p>}
+      </section>
+    </div>}
+    {p.verdict === 'better' && <p className="note ok-note"><Icon name="up" size={16} /> {t('You have improved here. Keep it going, or choose the next area below: this one stays in your history.')}</p>}
+    <div className="fstop"><button className="link" onClick={onStop}>{t('Stop this focus')}</button></div>
+  </>;
 }
 
 export function ImproveScreen({ ctx }: { ctx: Ctx }) {
@@ -183,7 +268,7 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
     if (!person || !sel) return;
     const final = focus && prog ? Object.fromEntries(prog.changes.map((c) => [c.m.id, c.now])) : {};
     void setFocus(person.id, { area: a.area.id, since: new Date().toISOString(), baseline: baselineOf(a.area, sel.subject) }, final);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.querySelector('.main')?.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function stop() {
     if (!person) return;
@@ -193,22 +278,17 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
   const s = sel?.subject ?? [];
   return <div className="page improve">
     <header className="page-head">
-      <div><p className="eyebrow">{t('My focus')}</p><h1>{person ? person.name : t('Improve')}</h1>
-        <p className="muted">{t('Choose one thing to work on. The app ranks every area against the players in your matches and recommends where you lose the most, then follows your choice match by match.')}</p></div>
+      <div><p className="eyebrow">{t('My focus')}</p>
+        {!focus && <h1>{person ? person.name : t('Improve')}</h1>}</div>
+      <div className="actions">
+        {people.length > 1 && <select value={pid ?? ''} onChange={(e) => setPid(e.target.value)} aria-label={t('Player')}>
+          {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
+        {hasRanked && <Seg value={kind} onChange={setKind} label={t('Match types')} options={[['ranked', t('Ranked')], ['all', t('Every match type')]]} />}
+        <span className="muted small">{sel ? t('{m} matches · {r} rounds', { m: sel.matches.length, r: s.length }) : ''}</span>
+      </div>
     </header>
-
-    <div className="filters">
-      {people.length > 1 && <select value={pid ?? ''} onChange={(e) => setPid(e.target.value)}>
-        {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
-      {hasRanked && <div className="seg">
-        <button aria-pressed={kind === 'ranked'} onClick={() => setKind('ranked')}>{t('Ranked')}</button>
-        <button aria-pressed={kind === 'all'} onClick={() => setKind('all')}>{t('Every match type')}</button>
-      </div>}
-      <span className="muted small">{sel ? t('{m} matches · {r} rounds', { m: sel.matches.length, r: s.length }) : ''}</span>
-    </div>
-
-    {person && s.length > 0 && <SightNote rows={s} go={() => ctx.go('replays')} />}
     <ImproveBody person={person} s={s} areas={areas} prog={prog} onChoose={choose} onStop={stop} onOpen={openRound} />
+    {person && s.length > 0 && <SightNote rows={s} go={() => ctx.go('replays')} />}
   </div>;
 }
 
@@ -223,6 +303,7 @@ function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   useEffect(() => { invoke<{ levels: unknown[] }>('maps_status').then((x) => setLevels(x.levels.length), () => setLevels(null)); }, []);
   if (levels === null) return null;
   if (levels === 0) return <section className="card fsight">
+    <span className="empty-icon"><Icon name="cube" size={24} /></span>
     <p><b>{t('Six more measures need the 3D maps')}</b> {t('Holding the right angle, crossfires, being seen by two, the attacker time a roamer holds up, costly roams and hiding while the team fights all come from line of sight and walking distances on the maps. Build them once from your own Siege install; they stay on this computer.')}</p>
     <button className="primary" onClick={go}>{t('Build the 3D maps')}</button>
   </section>;
@@ -231,52 +312,38 @@ function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   if (!waiting) return null;
   const running = sightRunning();
   return <section className="card fsight">
+    <span className="empty-icon"><Icon name="cube" size={24} /></span>
     <p className="small">{t('Line of sight is in {d} of {n} rounds; {w} are waiting. They are added between matches, 40 at a time, or now (about 1.5 s a round).', { d: done, n: rows.length, w: waiting })}</p>
     <button disabled={running} onClick={() => { setAdded(0); void refreshSight('mine', { onRound: () => setAdded((x) => x + 1) }); }}>
       {running ? t('Adding… {n} rounds so far', { n: added }) : t('Add the rest now')}</button>
   </section>;
 }
 
-/** The page below the filters: the focus card, the areas and the earlier focus. Takes plain data, so it can be
- * rendered without the app's stores. */
+/** The page below the header: the focus (or the recommendations), where the player stands, and the earlier focus.
+ * Takes plain data, so it can be rendered without the app's stores. */
 export function ImproveBody({ person, s, areas, prog, onChoose, onStop, onOpen }: {
   person: Person | undefined; s: Row[]; areas: AreaResult[]; prog: Progress | null;
-  onChoose: (a: AreaResult) => void; onStop: () => void; onOpen: (r: Row, t?: number | null) => void;
+  onChoose: (a: AreaResult) => void; onStop: () => void; onOpen: Open;
 }) {
   const focus = person?.focus;
   const focusRes = focus ? areas.find((a) => a.area.id === focus.area) : undefined;
-  const rec = areas.filter((a) => a.tag === 'recommended');
-  const choose = onChoose, stop = onStop, openRound = onOpen;
+  if (!person) return <Empty icon="focus" title={t('No player yet')}><p className="muted">{t('Your matches appear here once the watcher has added some.')}</p></Empty>;
+  if (!s.length) return <Empty icon="focus" title={t('No rounds yet')}><p className="muted">{t('No rounds of {name} yet. Play a match, or pick another match type.', { name: person.name })}</p></Empty>;
   return <>
-  {!person ? <section className="card"><p className="muted">{t('Your matches appear here once the watcher has added some.')}</p></section>
-    : !s.length ? <section className="card"><p className="muted">{t('No rounds of {name} yet. Play a match, or pick another match type.', { name: person.name })}</p></section> : <>
-      {focusRes && prog && <FocusCard res={focusRes} p={prog} onStop={stop} onOpen={openRound} />}
-      {!focus && <section className="card fintro">
-        <h2>{t('Choose your focus')}</h2>
-        <p>{rec.length ? t('Recommended for you: {areas}. These are where you are furthest behind the players in your matches, weighted by how much each area decides rounds. You can choose any area.', { areas: rec.map((a) => t(a.area.label)).join(', ') })
-          : t('Nothing is clearly behind the players in your matches. Choose any area you want to sharpen.')}</p>
-        <p className="muted small">{t('One focus at a time works best: you play a few matches with it in mind, and this page shows whether the numbers moved.')}</p>
-      </section>}
-      <section className="card">
-        <h2>{focus ? t('Every area') : t('Areas to work on')}</h2>
-        <div className="glegend small muted">
-          <span><i className="gscale-you static" /> {t('You')}</span><span><i className="gscale-lobby static" /> {t('Lobby')}</span>
-          <span><i className="gscale-pros static" /> {t('Pros')}</span>
-          <span><i className="gscale-gap ok static" /><i className="gscale-gap bad static" /> {t('your gap to the lobby: green better, red worse')}</span>
-        </div>
-        {areas.map((a) => <AreaCard key={a.area.id} a={a} rows={s} isFocus={focus?.area === a.area.id} onChoose={() => choose(a)} onOpen={openRound} />)}
-        <p className="muted small">{t('Lobby: the other players of your matches, about your level. Pros: thousands of rounds from top pro matches. Measures marked “3D maps” use line of sight and walking distances from the 3D maps built on this computer (Replays, 3D); they count only rounds on maps that have one.')}</p>
-      </section>
-      {(person.focusHistory?.length ?? 0) > 0 && <section className="card">
-        <h2>{t('Earlier focus')}</h2>
-        <ul className="fhist">{[...person.focusHistory!].reverse().map((h) => {
-          const area = AREA.get(h.area);
-          if (!area) return null;
-          const m = area.measures[0], b = h.baseline[m.id], f = h.final[m.id];
-          return <li key={h.since}><b>{t(area.label)}</b> <span className="muted small">{day(h.since)} – {day(h.until)}</span>
-            {b && f && Number.isFinite(f.v) ? <span className="small"> · {t(m.label)}: {fmtMeasure(m, b.v)} → {fmtMeasure(m, f.v)}</span> : null}</li>;
-        })}</ul>
-      </section>}
-    </>}
+    {focus && focusRes && prog ? <FocusHero res={focusRes} p={prog} since={focus.since} onStop={onStop} onOpen={onOpen} /> : <Recommend areas={areas} onChoose={onChoose} />}
+    <Standing areas={areas} focus={focus?.area} rows={s} onChoose={onChoose} onOpen={onOpen} />
+    <p className="muted small">{t('Lobby: the other players of your matches, about your level. Pros: thousands of rounds from top pro matches. Measures marked “3D maps” use line of sight and walking distances from the 3D maps built on this computer (Replays, 3D); they count only rounds on maps that have one.')}</p>
+    {(person.focusHistory?.length ?? 0) > 0 && <section className="card">
+      <div className="card-head"><h2>{t('Earlier focus')}</h2></div>
+      <ol className="fhist2">{[...person.focusHistory!].reverse().map((h) => {
+        const area = AREA.get(h.area);
+        if (!area) return null;
+        const m = area.measures[0], b = h.baseline[m.id], f = h.final[m.id];
+        const better = b && f && Number.isFinite(f.v) && Number.isFinite(b.v) ? (m.better === 'high' ? f.v > b.v : f.v < b.v) : null;
+        return <li key={h.since}><i className={`fh-dot ${better === null ? '' : better ? 'ok' : 'bad'}`} />
+          <div><b>{t(area.label)}</b> <span className="muted small">{day(h.since)} – {day(h.until)}</span>
+            {b && f && Number.isFinite(f.v) ? <div className="small">{t(m.label)}: {fmtMeasure(m, b.v)} → <b className={better ? 'ok' : 'bad'}>{fmtMeasure(m, f.v)}</b></div> : null}</div></li>;
+      })}</ol>
+    </section>}
   </>;
 }
