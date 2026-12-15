@@ -70,6 +70,24 @@ function rate(id: string, label: string, plain: string, better: 'high' | 'low', 
   };
 }
 
+/** Teammates killed within 15 m of the player: the share whose killer the player then fought within 5 s, won or
+ * lost. Going for the trade is what counts; getting the kill is the separate 'Trade kills'. */
+function tryTrade(): Measure {
+  const id = 'tryTrade';
+  const val = (rows: Row[]) => memo(rows, `rate:${id}`, () => { let n = 0, k = 0; for (const r of rows) if (r.pf.nearTry !== undefined) { n += r.pf.nearMD; k += r.pf.nearTry; } return { v: pct(k, n), n }; });
+  return {
+    id, label: 'Went for the trade', better: 'high', unit: '%', per: 'round', minN: 15, of: val,
+    plain: 'Of the teammates killed within 15 m of you, how often you then fought their killer within 5 s, whether or not you got the kill. Peeking for the refrag and losing is far better than not peeking.',
+    compare: (me, lobby, pros) => {
+      const a = val(me), b = val(lobby), p = val(pros);
+      const sd = Math.sqrt(Math.max(0, b.v * (1 - b.v)));
+      const z = a.n && sd > 0 && Number.isFinite(b.v) ? (a.v - b.v) / (sd / Math.sqrt(a.n)) : 0;
+      return { me: a, lobby: b.v, pros: p.n ? p.v : NaN, good: z };
+    },
+    moments: (rows) => rows.filter((r) => r.pf.nearTry !== undefined && r.pf.nearMD > r.pf.nearTry).sort(newest).map((row) => ({ row, t: null, what: 'A teammate died near you and you did not fight their killer' })),
+  };
+}
+
 /** A measure from gunfights.ts (per fight), compared like the Gunfights card: lobby by weapon class, pros by gun. */
 function gun(id: string, label?: string, plain?: string, what = ''): Measure {
   const m = GUN_METRIC.get(id)!;
@@ -163,14 +181,15 @@ export const AREAS: Area[] = [
         'high', () => true, (d) => d.sg!.cx > 0, 20, 'Fought with no teammate covering'),
       metric('traded', 'Deaths traded', 'Of your deaths, how many a teammate traded within 5 s.', 12, (r) => died(r) && !r.pf.tr, 'Death not traded'),
       metric('alone', 'Died alone', 'Of your deaths with teammates alive, how often none was within 10 m.', 12, (r) => died(r) && (r.pf.iso ?? 0) > 10, 'Died with no one near'),
+      tryTrade(),
       metric('trades', 'Trade kills', 'Kills per round that traded a teammate’s death within 5 s.', 20),
       rate('untraded', 'Untraded first deaths', 'Rounds in which you died first and no one traded you.', 'low', () => true, (r) => r.pf.ed && !r.pf.tr, 20, 'First death, not traded'),
     ],
   },
   {
     id: 'fights', label: 'Which fights you take', weight: 0.9,
-    plain: 'Taking fights you can win and avoiding the ones you cannot: one enemy at a time, at full health, with information. Fighting two at once loses most of the time, even for pros.',
-    todo: 'Before you peek, cut the other angles so only one enemy can see you. When hurt, let a teammate take the next fight. When your team is well ahead, hold and let them come to you.',
+    plain: 'Taking fights you can win and avoiding the ones you cannot: one enemy at a time, with information, and only when you need to. Fighting two at once loses most of the time, even for pros.',
+    todo: 'Before you peek, cut the other angles so only one enemy can see you. When your team has more players and time is on your side, hold a cross with a teammate and make them come to you; when a teammate dies next to you, go for the trade.',
     practice: 'Each round, count how many enemies could shoot you at your next peek. If it is more than one, wait, reposition or use a gadget first.',
     measures: [
       sightRate('exposed', 'Seen by two or more', 'Of your fights, how often two or more enemies had you in sight when it began (3D maps).',
@@ -178,7 +197,7 @@ export const AREAS: Area[] = [
       gun('isolated', undefined, undefined, 'Fought two at once and lost'),
       metric('openingWin', 'Opening duels won', 'Of the round’s first kills you were part of, how many you got.', 20, (r) => r.pf.ed, 'Lost the opening duel'),
       rate('advantage', 'Dying when your team is well ahead', 'Rounds your team was 2+ players up in which you died anyway.', 'low', (r) => r.pf.advR, (r) => r.pf.adv, 8, 'Died while well ahead'),
-      gun('disadvantage', undefined, undefined, 'Took a fight hurt'),
+      gun('needless', undefined, undefined, 'Peeked when they had to come to you'),
     ],
   },
   {

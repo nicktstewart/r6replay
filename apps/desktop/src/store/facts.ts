@@ -5,7 +5,7 @@
 // (scripts/build-tier1-pack.mjs) imports this file directly with Node's type stripping.
 
 /** Bump when a fact's definition changes: stored rounds then get their facts again from their stored export. */
-export const FACTS_VERSION = 5;
+export const FACTS_VERSION = 6;
 
 export type Side = 'A' | 'D';
 
@@ -62,6 +62,7 @@ export type PlayerFacts = {
   repeek: boolean;      // died within 10 s of an own kill, within 2 m of where that kill was made
   nearMD: number;       // teammates who died within 15 m of the player while the player was alive
   nearTr: number;       // of those, the ones the player traded within TRADE_S
+  nearTry?: number;     // of those, the ones whose killer the player fought (shot at, was shot by, or killed) within TRADE_S: went for the trade, won or not
   du?: DuelFact[];      // the player's duels (exports with duels only; docs/COACHING.md, "The duel")
   spc?: SpaceFact;      // space over the round, from the map's 3D level (desktop, withSight)
 };
@@ -118,6 +119,9 @@ export type DuelFact = { // ads: 0 to 1, or 0 / 1 from parsers that send a flag
   hp: number;           // health at the start
   ot: number;           // the player's other duels at the same time
   man: number;          // players alive: own team minus the enemy team, at the start
+  ah?: number;          // the same just before the duel (the export counts a death that opened it)
+  clk?: boolean;        // time was on the player's side: defending before the plant, attacking after it
+  es?: number;          // the enemy's m/s at the start (holding an angle: under 1)
 };
 
 export type RoundFacts = {
@@ -359,7 +363,7 @@ export function roundFacts(r: Any): RoundFacts {
     });
 
     // teammates dying near the player, and the trades the player made for them
-    let nearMD = 0, nearTr = 0;
+    let nearMD = 0, nearTr = 0, nearTry = 0;
     for (const x of enemy) {
       if (team.get(x.v) !== ti || x.v === n || !aliveAt(n, x.tick)) continue;
       const a = at(track, x.tick), b = at(tracks.get(x.v) ?? [], x.tick, 2000);
@@ -367,6 +371,13 @@ export function roundFacts(r: Any): RoundFacts {
       nearMD++;
       const tr = tradeOf(x);
       if (tr && tr.k === n) nearTr++;
+      // went for the trade: a fight with the killer soon after, whatever its result
+      const fought = (r.duels ?? []).some((d: Any) => {
+        const us = (d.sides ?? []).map((q: Any) => clean(q.username));
+        const t0 = d.start?.tick ?? -1;
+        return us.includes(n) && us.includes(x.k) && t0 >= x.tick - 20 && timeOf(t0) - timeOf(x.tick) <= TRADE_S;
+      });
+      if (fought || (tr && tr.k === n)) nearTry++;
     }
     const advT = advFrom.get(ti);
     const cT = clutchTick.get(n);
@@ -403,8 +414,8 @@ export function roundFacts(r: Any): RoundFacts {
       adv: advT !== undefined && died && dTick > advT,
       info, contact: contactTick !== null,
       ppd: p.role === 'Attack' && plant !== null && dt !== null && dt > plant && dt < disableT,
-      repeek, nearMD, nearTr,
-      ...(Array.isArray(r.duels) ? { du: duelFacts(r, n, timeOf) } : {}),
+      repeek, nearMD, nearTr, nearTry,
+      ...(Array.isArray(r.duels) ? { du: duelFacts(r, n, timeOf, { team, deathTick, side: p.role === 'Attack' ? 'A' : 'D', plantTick: plantU ? plantU.tick ?? 0 : null }) } : {}),
     };
   });
 
@@ -474,7 +485,10 @@ export function withSight(f: RoundFacts, r: Any, sight: Any): RoundFacts {
 }
 
 /** The player's duels, from the export's duels (r6-dissect duels.go). */
-function duelFacts(r: Any, n: string, timeOf: (tick: number) => number): DuelFact[] {
+type DuelCtx = { team: Map<string, number>; deathTick: Map<string, number>; side: Side; plantTick: number | null };
+function duelFacts(r: Any, n: string, timeOf: (tick: number) => number, cx?: DuelCtx): DuelFact[] {
+  // players alive per team just before a tick
+  const aliveBefore = (ti: number, tick: number) => cx ? [...cx.team.entries()].filter(([u, t]) => t === ti && !((cx.deathTick.get(u) ?? Infinity) < tick)).length : 0;
   // a weapon for sides that did not shoot: the one the player fired most in the round
   const used = new Map<string, Map<string, number>>(), classOf = new Map<string, string>();
   for (const d of r.duels as Any[]) for (const s of d.sides ?? []) if (s.weapon) {
@@ -505,6 +519,10 @@ function duelFacts(r: Any, n: string, timeOf: (tick: number) => number): DuelFac
       ve: round1(me.viewError), pa: round1(me.preAim),
       ads: typeof me.ads === 'boolean' ? +me.ads : Math.round((me.ads ?? 0) * 100) / 100, st: me.stance ?? 1, spd: round1(me.speed) ?? 0,
       hp: me.health ?? 0, ot: me.others ?? 0, man: (me.alive ?? 0) - (them.alive ?? 0),
+      ...(cx ? (() => {
+        const t0 = d.start?.tick ?? 0, ti = cx.team.get(n) ?? 0, planted = cx.plantTick !== null && cx.plantTick <= t0;
+        return { ah: aliveBefore(ti, t0) - aliveBefore(1 - ti, t0), clk: cx.side === 'D' ? !planted : planted, es: round1(them.speed) ?? 0 };
+      })() : {}),
     });
   }
   return out;

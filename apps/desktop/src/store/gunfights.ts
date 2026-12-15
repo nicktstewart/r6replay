@@ -35,6 +35,9 @@ export type GunMetric = {
   bad?: (d: Duel) => boolean;
 };
 
+/** Moved into a fight against an enemy holding still (under 1 m/s), not from a held angle of one's own. */
+export const peeked = (d: DuelFact) => d.spd >= 1.5 && (d.es ?? 9) < 1 && !d.sg?.hd;
+
 export type GunGroup = 'win' | 'aim' | 'placement' | 'timing' | 'choices';
 export const GUN_GROUPS: { id: GunGroup; label: string; plain: string }[] = [
   { id: 'win', label: 'Winning fights', plain: 'How often your fights end with the enemy dead rather than you.' },
@@ -65,7 +68,9 @@ export const GUN_METRICS: GunMetric[] = [
   { id: 'winMulti', label: 'Fights won, several at once', hint: 'Duel win rate when the player fought another enemy at the same time.', unit: '%', better: 'high', value: (d) => (decided(d) && d.ot > 0 ? +(d.r === 'w') : null), group: 'win', plain: 'Your fight win rate when you were fighting another enemy at the same time.', },
   { id: 'bulletsToKill', label: 'Rounds fired per fight won', hint: 'Rounds the player fired at the enemy in duels they won.', unit: '', better: 'low', value: (d) => (d.r === 'w' && d.sh ? d.sh : null), cap: 60, group: 'aim', plain: 'Rounds you fired at the enemy in each fight you won. Fewer means cleaner kills, fewer reloads and less time exposed.', advice: 'Aim for the head and shoot in bursts: the head takes one bullet, the body several.', bad: (d) => d.r === 'w' && d.sh > 10, },
   { id: 'spam', label: 'Shooting without a fight', hint: 'Of the player’s shots at enemies, the share in exchanges where neither hit the other (shots through walls, pre-fire, misses at range). Not counted in the other numbers.', unit: '%', better: 'none', value: (d) => (d.sh ? +!engaged(d) : null), all: true, group: 'choices', plain: 'Share of your shots at enemies where neither of you hit the other: pre-fires, shots through walls and misses at range. Not counted in the other numbers.', },
-  { id: 'disadvantage', label: 'Fights taken hurt', hint: 'Duels begun with under 50 health.', unit: '%', better: 'low', value: (d) => (d.hp > 0 ? +(d.hp < 50) : null), group: 'choices', plain: 'How often you took a fight with less than half your health.', advice: 'When you are hurt, fall back, heal or let a full-health teammate take the next fight, and play for the trade instead of the first peek.', bad: (d) => d.hp > 0 && d.hp < 50, },
+  // health barely decides a fight in a one-shot headshot game, so it is shown but not judged
+  { id: 'disadvantage', label: 'Fights taken hurt', hint: 'Duels begun with under 50 health.', unit: '%', better: 'none', value: (d) => (d.hp > 0 ? +(d.hp < 50) : null), group: 'choices', plain: 'How often you took a fight with less than half your health. Shown for context: one headshot kills at any health, so the situation matters far more than your health.', },
+  { id: 'needless', label: 'Peeks you did not need', hint: 'Fights taken while ahead in players with time on your side, where you moved into an enemy holding still.', unit: '%', better: 'low', value: (d) => (d.ah !== undefined && d.ah >= 1 && d.clk ? +peeked(d) : null), group: 'choices', plain: 'Of your fights while your team had more players and the clock was on your side (defending before the plant, attacking after it), how often you walked into an enemy who was holding still. They have to come to you: hold a cross with a teammate and let them.', advice: 'When you are up in players and they must plant or defuse, stop hunting. Hold an angle your teammate can also see, and make them walk into both of you.', bad: (d) => peeked(d), },
 ];
 export const GUN_METRIC = new Map(GUN_METRICS.map((m) => [m.id, m]));
 
