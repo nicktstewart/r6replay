@@ -12,6 +12,7 @@ pub mod nav;
 pub mod plan;
 pub mod round;
 pub mod space;
+pub mod vector;
 
 use serde_json::{json, Value};
 

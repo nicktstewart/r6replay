@@ -167,7 +167,7 @@ pub async fn maps_plans(state: State<'_, AppState>, map: String, floors: Option<
         // the clean plan (walls, low cover, windows, soft walls, hatches and steps only), as shapes
         let clean: Vec<Value> = r6_sight::plan::draw_minimal_all(&level, storeys).iter().map(|s| {
             let mut e = s.entry("", "");
-            e["vector"] = s.vector();
+            e["vector"] = r6_sight::vector::clean_vector(&level, s);
             e
         }).collect();
         let v = json!({ "key": key, "floors": out, "clean": clean });

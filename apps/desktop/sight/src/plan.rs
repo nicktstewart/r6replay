@@ -11,7 +11,7 @@ use crate::geom::{Aabb, Tri, V3};
 use crate::level::Level;
 
 /// Bumped when plans are drawn differently: cached plans of an older version are drawn again.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// Pixels per metre.
 pub const PPM: f32 = 20.0;
@@ -234,7 +234,7 @@ impl Grid {
 }
 
 /// The segment where a triangle crosses the plane z = c, if it does.
-fn cut(t: &Tri, c: f32) -> Option<((f32, f32), (f32, f32))> {
+pub(crate) fn cut(t: &Tri, c: f32) -> Option<((f32, f32), (f32, f32))> {
     let mut pts = Vec::with_capacity(2);
     for k in 0..3 {
         let (a, b) = (t[k], t[(k + 1) % 3]);
@@ -813,7 +813,7 @@ fn occupancy(segs: &[[f32; 6]], f: &Grid, span: f32) -> Vec<bool> {
 }
 
 /// Grows a mask by r pixels (a square).
-fn grow(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
+pub(crate) fn grow(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
     let mut tmp = vec![false; w * h];
     for j in 0..h {
         let mut last: i64 = -(r as i64) - 1;
@@ -832,7 +832,7 @@ fn grow(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
 }
 
 /// The 4-connected pieces of a mask.
-fn pieces(mask: &[bool], w: usize, h: usize) -> Vec<Vec<usize>> {
+pub(crate) fn pieces(mask: &[bool], w: usize, h: usize) -> Vec<Vec<usize>> {
     let mut seen = vec![false; w * h];
     let mut out = Vec::new();
     for s0 in 0..w * h {

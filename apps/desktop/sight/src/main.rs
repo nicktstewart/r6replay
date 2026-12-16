@@ -8,8 +8,8 @@
 //!        r6-sight --simple <levels dir> <out dir> [--floors calibration.json] [--edits edits.json] [Map...]
 //!                                         the simple plans (flat, building only) and their class grids, edits applied
 //!        r6-sight --minimal ...             the same, walls straightened, with windows, soft walls and hatches only
-//!        r6-sight --vector <plans dir>      adds each floor's shapes (Simple::vector) to a --minimal plans.json, from its
-//!                                         class grids as they are now (after edits or the outdoor pass)
+//!        r6-sight --vector <plans dir> <levels dir>  adds each floor's shapes (vector::clean_vector) to a --minimal plans.json, from
+//!                                         the level and the class grids as they are now (after edits or the outdoor pass)
 //!                                         floor plans of each level (all when no map is named): one PNG per
 //!                                         floor and `plans.json` (r6-dissect's calibration format)
 //! Writes `<out>/<export name>.sight.json` per round. Rounds are grouped by map so each level loads once.
@@ -46,11 +46,13 @@ fn serve(levels: &Path) {
     }
 }
 
-fn vector(dir: &Path) {
+fn vector(dir: &Path, levels: &Path) {
     let index_path = dir.join("plans.json");
     let mut index: Value = serde_json::from_str(&std::fs::read_to_string(&index_path).expect("plans.json")).expect("plans.json");
     let stems: Vec<String> = index["maps"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
     for stem in stems {
+        let Some(path) = r6_sight::level::find(levels, &stem) else { eprintln!("{stem}: no level"); continue };
+        let level = r6_sight::level::load(&path).expect("level");
         let n = index["maps"][&stem]["floors"].as_array().map(|f| f.len()).unwrap_or(0);
         for i in 0..n {
             let f = &index["maps"][&stem]["floors"][i];
@@ -61,8 +63,11 @@ fn vector(dir: &Path) {
             let info = r.next_frame(&mut buf).expect("png");
             let (w, h) = (info.width as usize, info.height as usize);
             let cls: Vec<u8> = (0..w * h).map(|k| buf[(k / w) * info.line_size + k % w]).collect();
-            let s = r6_sight::plan::Simple { name: String::new(), lo: None, hi: None, base: 0.0, width: w, height: h, x0: 0.0, y0: 0.0, cls };
-            index["maps"][&stem]["floors"][i]["vector"] = s.vector();
+            let num = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
+            let sppm = r6_sight::plan::SPPM;
+            let s = r6_sight::plan::Simple { name: String::new(), lo: None, hi: None, base: num(&f["base"]), width: w, height: h,
+                x0: -num(&f["offset"][0]) / sppm, y0: num(&f["offset"][1]) / sppm, cls };
+            index["maps"][&stem]["floors"][i]["vector"] = r6_sight::vector::clean_vector(&level, &s);
         }
         eprintln!("{stem}: {n} floors");
     }
@@ -75,8 +80,8 @@ fn main() {
         plans(&args[2..], if args[1] == "--plan" { 0 } else if args[1] == "--simple" { 1 } else { 2 });
         return;
     }
-    if args.len() == 3 && args[1] == "--vector" {
-        vector(Path::new(&args[2]));
+    if args.len() == 4 && args[1] == "--vector" {
+        vector(Path::new(&args[2]), Path::new(&args[3]));
         return;
     }
     if args.len() == 3 && args[1] == "--serve" {
