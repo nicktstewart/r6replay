@@ -156,15 +156,21 @@ pub async fn maps_plans(state: State<'_, AppState>, map: String, floors: Option<
     }
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<Value> {
         let level = r6_sight::level::load(&glb)?;
-        let storeys = floors.map(|f| f.into_iter().map(|x| r6_sight::plan::Storey { name: x.name, lo: x.z[0], hi: x.z[1] }).collect());
+        let storeys: Option<Vec<r6_sight::plan::Storey>> = floors.map(|f| f.into_iter().map(|x| r6_sight::plan::Storey { name: x.name, lo: x.z[0], hi: x.z[1] }).collect());
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let mut out = Vec::new();
-        for (n, p) in r6_sight::plan::draw_all(&level, storeys).iter().enumerate() {
+        for (n, p) in r6_sight::plan::draw_all(&level, storeys.clone()).iter().enumerate() {
             let file = format!("{stem}/{n}.png");
             std::fs::write(dir.join(format!("{n}.png")), p.png()).map_err(|e| e.to_string())?;
             out.push(r6_sight::plan::entry(p, &file));
         }
-        let v = json!({ "key": key, "floors": out });
+        // the clean plan (walls, low cover, windows, soft walls, hatches and steps only), as shapes
+        let clean: Vec<Value> = r6_sight::plan::draw_minimal_all(&level, storeys).iter().map(|s| {
+            let mut e = s.entry("", "");
+            e["vector"] = s.vector();
+            e
+        }).collect();
+        let v = json!({ "key": key, "floors": out, "clean": clean });
         std::fs::write(&index, v.to_string()).map_err(|e| e.to_string())?;
         Ok(v)
     }).await.map_err(|e| e.to_string())?

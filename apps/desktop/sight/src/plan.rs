@@ -11,7 +11,7 @@ use crate::geom::{Aabb, Tri, V3};
 use crate::level::Level;
 
 /// Bumped when plans are drawn differently: cached plans of an older version are drawn again.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Pixels per metre.
 pub const PPM: f32 = 20.0;
@@ -414,6 +414,7 @@ pub const C_FURN: u8 = 9;
 pub const C_STEP: u8 = 10;
 pub const C_OUTWALL: u8 = 11;
 
+#[derive(Clone)]
 pub struct Simple {
     pub name: String,
     pub lo: Option<f32>,
@@ -453,6 +454,75 @@ impl Simple {
         let (m, o) = self.transform();
         serde_json::json!({ "name": self.name, "file": file, "classes": classes, "z": [self.lo, self.hi], "base": (self.base * 100.0).round() / 100.0,
             "matrix": m, "offset": o, "width": self.width, "height": self.height })
+    }
+    /// One class's pixels as rectangles `[x, y, w, h]`: runs along a row, joined down the rows when they line up.
+    fn rects_of(&self, c: u8) -> Vec<[usize; 4]> {
+        let (w, h) = (self.width, self.height);
+        let mut out: Vec<[usize; 4]> = Vec::new();
+        let mut open: std::collections::HashMap<(usize, usize), usize> = std::collections::HashMap::new();
+        for j in 0..h {
+            let mut next = std::collections::HashMap::new();
+            let mut i = 0;
+            while i < w {
+                if self.cls[j * w + i] != c { i += 1; continue; }
+                let s0 = i;
+                while i < w && self.cls[j * w + i] == c { i += 1; }
+                match open.get(&(s0, i)) {
+                    Some(&r) => { out[r][3] += 1; next.insert((s0, i), r); }
+                    None => { out.push([s0, j, i - s0, 1]); next.insert((s0, i), out.len() - 1); }
+                }
+            }
+            open = next;
+        }
+        out
+    }
+    /// The plan as shapes in its pixel grid, for drawing crisp at any zoom: each class's pixels as rectangles
+    /// `[x, y, w, h]` (runs along a row, joined down the rows when they line up), and each hatch as its box.
+    pub fn vector(&self) -> serde_json::Value {
+        let (w, h) = (self.width, self.height);
+        let rects = |c: u8| self.rects_of(c);
+        let hm: Vec<bool> = self.cls.iter().map(|&c| c == C_HATCH).collect();
+        let hatches: Vec<[usize; 4]> = pieces8(&hm, w, h).iter().map(|p| {
+            let (i0, i1, j0, j1) = bbox(p, w);
+            [i0, j0, i1 - i0 + 1, j1 - j0 + 1]
+        }).collect();
+        // walls and windows as centre lines (drawn at one width, as a floor plan draws them), their ends taken to the
+        // centre line of the wall they meet; what is not a straight run (pillars, diagonals, curves) stays as pixels
+        let lines = |c: u8| -> (Vec<[f32; 4]>, Vec<[usize; 4]>, Vec<[usize; 4]>) {
+            let m: Vec<bool> = self.cls.iter().map(|&x| x == c).collect();
+            let (segs, rest) = bands(&m, w, h, 6);
+            let mut l: Vec<(bool, f32, f32, f32, f32)> = segs.iter().map(|&(hz, s0, s1, c0, c1)| (hz, s0 as f32, (s1 + 1) as f32, (c0 + c1 + 1) as f32 / 2.0, (c1 + 1 - c0) as f32)).collect();
+            let orig = l.clone();
+            for x in l.iter_mut() {
+                let (hz, a0, a1, mid, _) = *x;
+                for &(oh, b0, b1, om, ot) in &orig {
+                    if oh == hz || mid < b0 - 2.0 || mid > b1 + 2.0 { continue; }
+                    if (a0 - om).abs() <= ot / 2.0 + 2.0 { x.1 = om; }
+                    if (a1 - om).abs() <= ot / 2.0 + 2.0 { x.2 = om; }
+                }
+            }
+            let out = l.iter().map(|&(hz, a0, a1, mid, _)| if hz { [a0, mid, a1, mid] } else { [mid, a0, mid, a1] }).collect();
+            // the rest: a thin piece is part of a wall (a diagonal, a curve, a corner); a thick one (a wardrobe, a
+            // shelf, a pillar: as tall as a wall, but a block) is drawn as an object
+            let mut part = Simple { cls: vec![C_NONE; self.cls.len()], name: String::new(), ..self.clone() };
+            let mut free = part.clone();
+            for p in pieces8(&rest, w, h) {
+                let (i0, i1, j0, j1) = bbox(&p, w);
+                // thickness: the piece's area over its longest side (a diagonal's bounding box is wide both ways)
+                let thick = p.len() as f32 / ((i1 - i0).max(j1 - j0) + 1) as f32;
+                let thin = thick <= 0.4 * SPPM;
+                for k in p { if thin { part.cls[k] = c; } else { free.cls[k] = c; } }
+            }
+            (out, part.rects_of(c), free.rects_of(c))
+        };
+        let (wl, wr, wf) = lines(C_WALL);
+        let (gl, gr, gf) = lines(C_GLASS);
+        let mut low = self.rects_of(C_RAIL);
+        low.extend(wf);
+        let mut gr = gr;
+        gr.extend(gf);
+        serde_json::json!({ "wallLines": wl, "wall": wr, "low": low, "windowLines": gl, "window": gr, "soft": rects(C_SOFT),
+            "step": rects(C_STEP), "hatch": hatches })
     }
     fn at(&self, x: f32, y: f32) -> Option<usize> {
         let (i, j) = (((x - self.x0) * SPPM).floor(), ((self.y0 - y) * SPPM).floor());
@@ -808,7 +878,11 @@ fn pieces8(mask: &[bool], w: usize, h: usize) -> Vec<Vec<usize>> {
 /// than across it, and at least `min_run`) becomes a rectangle whose sides are the medians of its columns' sides,
 /// so the ragged edges that per-pixel tests leave become straight lines. A band whose sides step (a thicker part,
 /// an offset) is split there; bumps of a column or two are flattened. Diagonals and curves keep their pixels.
-fn straighten(m: &[bool], w: usize, h: usize, min_run: u16) -> Vec<bool> {
+/// A mask's straight runs: bands along the axes (`horizontal, from, to, side, other side`, inclusive), each a
+/// stretch of one thickness, and the pixels left over (pieces shorter than about twice their thickness: diagonals,
+/// curves, pillars).
+type Band = (bool, usize, usize, usize, usize);
+fn bands(m: &[bool], w: usize, h: usize, min_run: u16) -> (Vec<Band>, Vec<bool>) {
     let n = w * h;
     let mut hr = vec![0u16; n];
     let mut vr = vec![0u16; n];
@@ -877,6 +951,11 @@ fn straighten(m: &[bool], w: usize, h: usize, min_run: u16) -> Vec<bool> {
             }
         }
     }
+    (fill, out)
+}
+
+fn straighten(m: &[bool], w: usize, h: usize, min_run: u16) -> Vec<bool> {
+    let (fill, mut out) = bands(m, w, h, min_run);
     for (horiz, s0, s1, c0, c1) in fill {
         for a in s0..=s1 { for c in c0..=c1 { let k = if horiz { c * w + a } else { a * w + c }; out[k] = true; } }
     }
@@ -1311,7 +1390,6 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
         if fill >= 0.55 { for j in j0..=j1 { for i in i0..=i1 { lowk[j * fw + i] = true; } } }
     }
     let lowk = close(&lowk, fw, fh, 2);
-    let mut lowk = lowk;
     // a tunnel is its outline: pieces standing inside it (rocks, crates) are not walls
     for p in pieces(&wall.clone(), fw, fh) {
         if p.iter().any(|&k| in_box(k, &site2)) { continue; }

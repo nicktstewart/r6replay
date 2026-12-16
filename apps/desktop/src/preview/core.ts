@@ -31,8 +31,8 @@ export async function invoke<T>(cmd: string, args?: unknown, opts?: { headers?: 
       if (!r.ok) return null as T;
       const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/y\d+$/, '');
       const want = norm(String(a.map));
-      const hit = Object.entries((await r.json()).maps as Record<string, { floors: unknown[] }>).find(([k]) => norm(k).startsWith(want) || want.startsWith(norm(k)));
-      return (hit ? { floors: hit[1].floors } : null) as T;
+      const hit = Object.entries((await r.json()).maps as Record<string, { floors: unknown[]; clean?: unknown[] }>).find(([k]) => norm(k).startsWith(want) || want.startsWith(norm(k)));
+      return (hit ? { floors: hit[1].floors, clean: hit[1].clean ?? [] } : null) as T;
     }
     case 'maps_plan_image': {
       const r = await fetch('/__plans/' + String(a.file));
