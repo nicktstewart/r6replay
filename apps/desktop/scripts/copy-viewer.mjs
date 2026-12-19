@@ -24,8 +24,31 @@ cpSync(resolve(src, 'viewer'), out, { recursive: true, filter: p => !/calibrate\
 cpSync(resolve(src, 'maps/calibration.json'), resolve(out, 'calibration.json'));
 if (!existsSync(resolve(out, 'r6-dissect.wasm'))) console.warn('copy-viewer: no r6-dissect.wasm (run scripts/build-wasm.sh in r6-dissect): .rec files will not open');
 
+// The R6 Replay Stats brand in the viewer (src/app.css has the app's): Geist from the app's own font packages, the
+// logo's navy and sky blue, and the app's light or dark theme instead of the system's.
+const fonts = resolve(out, 'fonts');
+mkdirSync(fonts, { recursive: true });
+for (const [pkg, file] of [['geist', 'geist-latin-wght-normal.woff2'], ['geist-mono', 'geist-mono-latin-wght-normal.woff2']]) {
+  cpSync(resolve(app, 'node_modules/@fontsource-variable', pkg, 'files', file), resolve(fonts, file));
+}
+writeFileSync(resolve(out, 'desktop.css'), `/* r6replay desktop: the viewer in the R6 Replay Stats brand (written by scripts/copy-viewer.mjs) */
+@font-face { font-family: "Geist Variable"; font-style: normal; font-display: swap; font-weight: 100 900; src: url(fonts/geist-latin-wght-normal.woff2) format("woff2-variations"); }
+@font-face { font-family: "Geist Mono Variable"; font-style: normal; font-display: swap; font-weight: 100 900; src: url(fonts/geist-mono-latin-wght-normal.woff2) format("woff2-variations"); }
+body { font-family: "Geist Variable", "Segoe UI", "Yu Gothic UI", "Meiryo UI", system-ui, sans-serif; }
+code { font-family: "Geist Mono Variable", Consolas, monospace; }
+:root[data-theme="light"] { --bg: #eef2f6; --panel: #ffffff; --ink: #0d1824; --muted: #4a5a6b; --line: #dbe3eb; --accent: #0a8fc4; --map-bg: #e1e8ef; color-scheme: light; }
+:root[data-theme="dark"] { --bg: #07111b; --panel: #0c1926; --ink: #eaf3f8; --muted: #93a6b8; --line: #1a2b3c; --accent: #1bb5e8; --map-bg: #050d15; color-scheme: dark; }
+`);
+
 writeFileSync(resolve(out, 'desktop.js'), `// r6replay desktop: the viewer runs in a same-origin frame of the app window. This hands it the 3D levels the app
 // built from the user's own game install with r6-maps (maps_level in src-tauri/src/maps.rs).
+// The app's theme (src/theme.ts keeps it under this key), followed when it changes.
+(function () {
+  var KEY = "r6replay-theme";
+  function apply() { var t = "dark"; try { if (localStorage.getItem(KEY) === "light") t = "light"; } catch (_) {} document.documentElement.dataset.theme = t; }
+  apply();
+  addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+})();
 (function () {
   var ipc = (window.parent && window.parent.__TAURI_INTERNALS__) || window.__TAURI_INTERNALS__;
   if (!ipc) return;
@@ -50,5 +73,8 @@ writeFileSync(resolve(out, 'desktop.js'), `// r6replay desktop: the viewer runs 
 const index = resolve(out, 'index.html');
 const html = readFileSync(index, 'utf8');
 if (!html.includes('<script src="viewer.js"></script>')) throw new Error('copy-viewer: viewer/index.html changed; update the desktop.js injection');
-writeFileSync(index, html.replace('<script src="viewer.js"></script>', '<script src="desktop.js"></script>\n<script src="viewer.js"></script>'));
+if (!html.includes('<link rel="stylesheet" href="viewer.css">')) throw new Error('copy-viewer: viewer/index.html changed; update the desktop.css injection');
+writeFileSync(index, html
+  .replace('<link rel="stylesheet" href="viewer.css">', '<link rel="stylesheet" href="viewer.css">\n<link rel="stylesheet" href="desktop.css">')
+  .replace('<script src="viewer.js"></script>', html.includes('<script src="desktop.js"></script>') ? '<script src="viewer.js"></script>' : '<script src="desktop.js"></script>\n<script src="viewer.js"></script>'));
 console.log(`viewer ${src} -> ${out}`);

@@ -14,6 +14,7 @@ It builds on these open-source projects, each under its own licence:
 | [3DHeat-Ext-R6](https://github.com/Holdi601/3DHeat-Ext-R6) by Holdi601 | the archive and level layouts r6-maps follows | MIT |
 | [oozextract](https://github.com/lvlvllvlvllvlvl/oozextract) | decompression in r6-maps | MIT |
 | [three.js](https://github.com/mrdoob/three.js) | 3D rendering in the viewer | MIT |
+| [Geist and Geist Mono](https://github.com/vercel/geist-font) by Vercel, via Fontsource | the app's and the viewer's typefaces | SIL Open Font License 1.1 |
 | [Tauri](https://github.com/tauri-apps/tauri), [React](https://github.com/facebook/react), [Vite](https://github.com/vitejs/vite) | the desktop app | MIT / Apache-2.0 |
 
 The MIT licences' copyright notices are kept in each project's source and in the files copied from it.

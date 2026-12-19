@@ -22,6 +22,7 @@ import { Palette, SCREENS } from './Palette';
 import { toast, Toasts } from './Toasts';
 import { Icon, Kbd, type IconName } from './ui';
 import { t } from './i18n';
+import logo from './assets/r6replaystats-logo.png';
 
 export type Screen = 'home' | 'improve' | 'matches' | 'match' | 'coach' | 'replays' | 'settings';
 type MatchRef = { space: 'mine' | 'tier1'; key: string };
@@ -129,8 +130,8 @@ export function App() {
   return <div className="shell">
     <nav className="side">
       <div className="brand">
-        <svg className="logo" width="26" height="26" viewBox="0 0 26 26" aria-hidden><rect x="1" y="1" width="24" height="24" rx="7" fill="var(--att)" /><path d="M9 19V7h5a3.5 3.5 0 0 1 0 7H9m5 0l4 5" stroke="#1a0d04" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        <span className="mark">r6replay</span>
+        <img className="logo" src={logo} width="32" height="32" alt="" />
+        <span className="mark">R6 Replay Stats<small>Desktop</small></span>
       </div>
       <button className="search-btn" onClick={() => setPalette(true)}><Icon name="search" size={16} /><span className="grow">{t('Search')}</span><Kbd>Ctrl K</Kbd></button>
       <div className="nav-list">{SCREENS.slice(0, 5).map(([id, label, icon], i) => nav(id, label, icon, i))}</div>

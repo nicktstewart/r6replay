@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "r6replay",
+        "title": "R6 Replay Stats",
         "width": 1440,
         "height": 900,
         "minWidth": 900,

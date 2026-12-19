@@ -186,10 +186,10 @@ function Trend({ p, m }: { p: Progress; m: Measure }) {
   const line = pts.map((q, i) => `${x(i).toFixed(1)},${y(q.v).toFixed(1)}`).join(' ');
   return <figure className="ftrend2">
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('{m}, match by match', { m: t(m.label) })}>
-      <defs><linearGradient id="trend-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--def)" stopOpacity=".3" /><stop offset="1" stopColor="var(--def)" stopOpacity="0" /></linearGradient></defs>
+      <defs><linearGradient id="trend-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--brand)" stopOpacity=".3" /><stop offset="1" stopColor="var(--brand)" stopOpacity="0" /></linearGradient></defs>
       <polygon points={`${x(0)},${H - B} ${line} ${x(pts.length - 1)},${H - B}`} fill="url(#trend-fill)" />
       {Number.isFinite(base) && <><line className="ftrend-base" x1={0} x2={W} y1={y(base)} y2={y(base)} /><text className="ftrend-lab" x={W - 4} y={y(base) - 6} textAnchor="end">{t('where you started')} {fmtMeasure(m, base)}</text></>}
-      <polyline points={line} fill="none" stroke="var(--def)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+      <polyline points={line} fill="none" stroke="var(--brand)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
       {pts.map((q, i) => <circle key={q.key} cx={x(i)} cy={y(q.v)} r={i === pts.length - 1 ? 5.5 : 3.5} className={`ftrend-pt ${Number.isFinite(base) ? (good(q.v) ? 'ok' : 'bad') : ''}`}>
         <title>{`${mday(q.time)} · ${mapName(q.map)} · ${fmtMeasure(m, q.v)}`}</title></circle>)}
       <text className="ftrend-lab" x={L} y={H - 6}>{mday(pts[0].time)}</text>
