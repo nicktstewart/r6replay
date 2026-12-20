@@ -75,7 +75,7 @@ export function SettingsScreen({ ctx }: { ctx: Ctx }) {
 
     <section className="card">
       <h2>{t('About')}</h2>
-      <p className="small">r6replay {version} · {t('free and open source (AGPL-3.0)')} · {size !== null ? t('{mb} MB of matches stored', { mb: Math.round(size / 1e6) }) : ''}</p>
+      <p className="small">R6 Replay {version} · {t('free and open source (AGPL-3.0)')} · {size !== null ? t('{mb} MB of matches stored', { mb: Math.round(size / 1e6) }) : ''}</p>
       <p className="small muted">{t('Replays are read on this computer and never uploaded. Not affiliated with Ubisoft.')}</p>
       <p className="small"><button className="link" onClick={() => void openUrl('https://github.com/nicktstewart/r6replay')}>GitHub</button> · <button className="link" onClick={() => void openUrl('https://github.com/nicktstewart/r6replay/issues')}>{t('Report a problem')}</button></p>
     </section>

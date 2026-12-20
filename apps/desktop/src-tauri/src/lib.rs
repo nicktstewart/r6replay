@@ -74,10 +74,10 @@ fn show_main(app: &AppHandle) {
 
 /** The tray icon: click to open the window; its menu opens it or quits (closing the window only hides it). */
 fn tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open r6replay", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open R6 Replay", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
-    let mut b = TrayIconBuilder::with_id("main").tooltip("r6replay: watching your replays").menu(&menu).show_menu_on_left_click(false);
+    let mut b = TrayIconBuilder::with_id("main").tooltip("R6 Replay: watching your replays").menu(&menu).show_menu_on_left_click(false);
     if let Some(icon) = app.default_window_icon() {
         b = b.icon(icon.clone());
     }

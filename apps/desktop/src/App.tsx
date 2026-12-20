@@ -46,7 +46,7 @@ async function tellAboutMatch(key: string, go: Ctx['go']) {
   const head = `${mapName(last.match.map)} ${last.won}–${last.lost} · ${t('Rating')} ${last.rating.toFixed(2)}`;
   const f = last.findings.find((x) => x.kind === 'bad') ?? last.findings[0];
   const body = f ? `${f.kind === 'good' ? '▲' : '▼'} ${t(f.m.label)}: ${fmtMeasure(f.m, f.now)} (${t('this match, usually {v}', { v: fmtMeasure(f.m, f.usual) })})`
-    : t('Nothing unusual. Open r6replay for the details.');
+    : t('Nothing unusual. Open R6 Replay for the details.');
   toast({ title: head, body, icon: 'bolt', tone: last.win === false ? 'bad' : last.win ? 'good' : 'info', action: { label: t('Debrief'), run: () => go('match', { match: { space: 'mine', key } }) } }, 20000);
   await notifyMatch(head, body);
 }
@@ -131,7 +131,7 @@ export function App() {
     <nav className="side">
       <div className="brand">
         <img className="logo" src={logo} width="32" height="32" alt="" />
-        <span className="mark">R6 Replay Stats<small>Desktop</small></span>
+        <span className="mark">R6 Replay<small>Desktop</small></span>
       </div>
       <button className="search-btn" onClick={() => setPalette(true)}><Icon name="search" size={16} /><span className="grow">{t('Search')}</span><Kbd>Ctrl K</Kbd></button>
       <div className="nav-list">{SCREENS.slice(0, 5).map(([id, label, icon], i) => nav(id, label, icon, i))}</div>

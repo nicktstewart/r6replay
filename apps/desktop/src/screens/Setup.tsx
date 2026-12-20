@@ -57,9 +57,9 @@ export function Setup({ ctx }: { ctx: Ctx }) {
 
   return <div className="setup">
     <header className="page-head"><div>
-      <p className="eyebrow">{t('Welcome to r6replay')}</p>
+      <p className="eyebrow">{t('Welcome to R6 Replay')}</p>
       <h1>{t('Three steps, then play')}</h1>
-      <p className="muted">{t('r6replay reads the replays Siege saves after each match, on this computer only, and tells you what to work on. It never touches the running game.')}</p>
+      <p className="muted">{t('R6 Replay reads the replays Siege saves after each match, on this computer only, and tells you what to work on. It never touches the running game.')}</p>
     </div></header>
 
     <ol className="setup-steps">
