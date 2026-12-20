@@ -16,6 +16,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@tauri-apps/api/core', replacement: here('./src/backend/core.ts') },
+      { find: './three/View3D', replacement: here('./src/backend/no3d.ts') }, // 2D only
       { find: /^@tauri-apps\/(api\/app|api\/event|api\/window|plugin-dialog|plugin-process|plugin-updater|plugin-notification|plugin-autostart|plugin-opener)$/, replacement: here('./src/backend/plugins.ts') },
     ],
     dedupe: ['react', 'react-dom'],
