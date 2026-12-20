@@ -2,13 +2,16 @@
 // desktop.js, which hands the viewer the 3D levels the app built from the user's own game (src-tauri/src/maps.rs).
 // The viewer comes from R6_DISSECT_DIR, else <projects>/r6-dissect-full, else <projects>/r6-dissect; build its
 // WebAssembly parser there first (scripts/build-wasm.sh). Runs before dev and build:  node scripts/copy-viewer.mjs
+// The web app (apps/web) copies it too: --out <folder> --web leaves out the 3D view and the bridge to the levels.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const projects = resolve(app, '../../..');
-const out = resolve(app, 'public/viewer');
+const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
+const out = resolve(arg('--out') ?? resolve(app, 'public/viewer'));
+const web = process.argv.includes('--web');
 const src = [process.env.R6_DISSECT_DIR, resolve(projects, 'r6-dissect-full'), resolve(projects, 'r6-dissect')]
   .filter(Boolean).find(d => existsSync(resolve(d, 'viewer/viewer3d.js')));
 
@@ -36,7 +39,9 @@ writeFileSync(resolve(out, 'desktop.css'), `/* r6replay desktop: the viewer in t
 @font-face { font-family: "Geist Mono Variable"; font-style: normal; font-display: swap; font-weight: 100 900; src: url(fonts/geist-mono-latin-wght-normal.woff2) format("woff2-variations"); }
 body { font-family: "Geist Variable", "Segoe UI", "Yu Gothic UI", "Meiryo UI", system-ui, sans-serif; }
 code { font-family: "Geist Mono Variable", Consolas, monospace; }
-:root[data-theme="light"] { --bg: #eef2f6; --panel: #ffffff; --ink: #0d1824; --muted: #4a5a6b; --line: #dbe3eb; --accent: #0a8fc4; --map-bg: #e1e8ef; color-scheme: light; }
+${web ? `/* the web app: 2D only (the 3D view and its levels are in the desktop app) */
+.view3d-bar .seg:first-child, .view3d-bar .seg.cams { display: none !important; }
+` : ''}:root[data-theme="light"] { --bg: #eef2f6; --panel: #ffffff; --ink: #0d1824; --muted: #4a5a6b; --line: #dbe3eb; --accent: #0a8fc4; --map-bg: #e1e8ef; color-scheme: light; }
 :root[data-theme="dark"] { --bg: #07111b; --panel: #0c1926; --ink: #eaf3f8; --muted: #93a6b8; --line: #1a2b3c; --accent: #1bb5e8; --map-bg: #050d15; color-scheme: dark; }
 `);
 
@@ -49,7 +54,9 @@ writeFileSync(resolve(out, 'desktop.js'), `// r6replay desktop: the viewer runs 
   apply();
   addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
 })();
-(function () {
+${web ? `// the web app: 2D only
+try { localStorage.setItem("r6dissect.viewer.mode", "2d"); } catch (_) {}
+` : `(function () {
   var ipc = (window.parent && window.parent.__TAURI_INTERNALS__) || window.__TAURI_INTERNALS__;
   if (!ipc) return;
   window.R6V_DESKTOP = true;
@@ -69,7 +76,7 @@ writeFileSync(resolve(out, 'desktop.js'), `// r6replay desktop: the viewer runs 
     return new Uint8Array(r).slice().buffer; // a copy made in this frame, so the loader sees an ArrayBuffer of its own
   };
 })();
-`);
+`}`);
 const index = resolve(out, 'index.html');
 const html = readFileSync(index, 'utf8');
 if (!html.includes('<script src="viewer.js"></script>')) throw new Error('copy-viewer: viewer/index.html changed; update the desktop.js injection');

@@ -23,6 +23,8 @@ import { toast, Toasts } from './Toasts';
 import { Icon, Kbd, type IconName } from './ui';
 import { t } from './i18n';
 import logo from './assets/r6replaystats-logo.png';
+import { WEB } from './platform';
+import { WebAccess } from './WebAccess';
 
 export type Screen = 'home' | 'improve' | 'matches' | 'match' | 'coach' | 'replays' | 'settings';
 type MatchRef = { space: 'mine' | 'tier1'; key: string };
@@ -59,7 +61,7 @@ export function App() {
   const [palette, setPalette] = useState(false);
   // the replay folders are watched while the app runs (also hidden in the tray); every account that recorded
   // matches here becomes a player
-  useEffect(() => { startWatching(); installCloseToTray(); }, []);
+  useEffect(() => { startWatching(); if (!WEB) installCloseToTray(); }, []);
   const mine = useIndex('mine');
   const libRev = useLibraryRev();
   useEffect(() => { if (mine) void adoptRecorders(mine); }, [mine, libRev]);
@@ -131,7 +133,7 @@ export function App() {
     <nav className="side">
       <div className="brand">
         <img className="logo" src={logo} width="32" height="32" alt="" />
-        <span className="mark">R6 Replay<small>Desktop</small></span>
+        <span className="mark">R6 Replay<small>{WEB ? 'Web' : 'Desktop'}</small></span>
       </div>
       <button className="search-btn" onClick={() => setPalette(true)}><Icon name="search" size={16} /><span className="grow">{t('Search')}</span><Kbd>Ctrl K</Kbd></button>
       <div className="nav-list">{SCREENS.slice(0, 5).map(([id, label, icon], i) => nav(id, label, icon, i))}</div>
@@ -139,7 +141,7 @@ export function App() {
         <div className={`side-status ${watch.live ? 'live' : ''}`}><i className={`dot ${watch.live || watch.status === 'adding' ? 'run' : 'ok'}`} /><span>{status}</span></div>
         {me && <PlayerSwitch people={people} current={me} up className="me-chip"><span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span><span className="grow">{me.name}</span></PlayerSwitch>}
         {nav('settings', 'Settings', 'settings', 5)}
-        <Updates busy={false} />
+        {WEB ? <WebAccess /> : <Updates busy={false} />}
       </div>
     </nav>
     <main className={`main main-${screen === 'replays' ? 'report' : screen}`}>

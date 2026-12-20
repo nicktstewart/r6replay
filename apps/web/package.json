@@ -1,0 +1,24 @@
+{
+  "name": "@r6replay/web",
+  "version": "0.3.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "viewer": "node ../desktop/scripts/copy-viewer.mjs --out public/app/viewer --web",
+    "dev": "pnpm viewer && vite",
+    "build": "pnpm viewer && tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.3",
+    "@vitejs/plugin-react": "6.1.2",
+    "typescript": "5.9.3",
+    "vite": "8.3.4"
+  },
+  "license": "AGPL-3.0-or-later"
+}

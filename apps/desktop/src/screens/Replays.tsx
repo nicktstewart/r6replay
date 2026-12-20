@@ -8,6 +8,7 @@ import { deliver, dismissLoading, onOpenRequest, openInViewer, useLoading } from
 import { useIndex } from '../store/library';
 import { Icon } from '../ui';
 import { mapName, score, when } from './Matches';
+import { DOWNLOAD_URL, WEB } from '../platform';
 import { typeLabel } from './Match';
 
 type MapsStatus = {
@@ -57,6 +58,7 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
   const mb = s ? Math.round(s.levels.reduce((a, l) => a + l.bytes, 0) / 1e6) : 0;
 
   return <div className="report-wrap">
+    {WEB ? <p className="maps-note muted">{opened ? <><b>{opened}</b> · </> : null}{t('The web app shows rounds in 2D.')} <a href={DOWNLOAD_URL} target="_blank" rel="noopener">{t('The desktop app')}</a> {t('adds 3D, built from your own game install.')}</p> : <>
     <div className="report-bar">
       <b>{t('3D maps')}</b>
       {!s ? <span className="muted">…</span>
@@ -74,6 +76,7 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
       </button>}
     </div>
     <p className="maps-note muted">{opened ? <><b>{opened}</b> · {t('from the library: opens at once, without reading the replay files again.')} </> : null}{t("3D maps are built from your own copy of the game and stay on this computer. They are Ubisoft's: do not share them.")}</p>
+    </>}
     <div className="frame-wrap">
       <iframe ref={frame} className="report-frame" src="viewer/index.html" title={t('Round viewer')} onLoad={loaded} />
       {picking && !opened && !loading && <Pick onPick={(space, key, title) => { setPicking(false); void openInViewer(space, key, title, () => ctx.go('replays')); }} onClose={() => setPicking(false)} />}
@@ -94,7 +97,7 @@ function Pick({ onPick, onClose }: { onPick: (space: 'mine', key: string, title:
   return <div className="pick">
     <div className="pick-box">
       <span className="empty-icon"><Icon name="film" size={26} /></span>
-      <h2>{t('Watch a match in 2D or 3D')}</h2>
+      <h2>{t(WEB ? 'Watch a match in 2D' : 'Watch a match in 2D or 3D')}</h2>
       <p className="muted">{t('Pick one of your latest matches, or drop a match folder or .rec files on the viewer.')}</p>
       {list.length > 0 && <ul className="mlist">{list.map((m) => {
         const s = score(m);

@@ -756,3 +756,12 @@ button.play:hover:not(:disabled) { background: var(--brand-hover); border-color:
 .pswitch-menu button:hover { background: var(--row-hover); }
 .pswitch-menu button.on { background: var(--card-2); font-weight: 650; }
 .pswitch-menu .avatar, .pswitch-btn .avatar { flex: none; }
+
+/* the web app (r6replay.com/app): links styled as buttons, and the sidebar card about folder access */
+a.btn-link { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 7px 14px; border-radius: var(--r-sm); font-weight: 600; line-height: 1.25; text-decoration: none; border: 1px solid var(--rule-2); color: var(--ink); justify-self: start; }
+a.btn-link.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+:root[data-theme="dark"] a.btn-link.primary { color: var(--brand-ink); }
+a.btn-link:hover { border-color: var(--faint); }
+a.btn-link.primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+.web-card { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--card); font-size: 13px; }
+.web-card a { color: var(--brand); font-weight: 600; }

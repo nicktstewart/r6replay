@@ -8,9 +8,12 @@ import { addReplayFolder } from '../store/io';
 import { useIndex } from '../store/library';
 import { mergePeople, savePerson, useProfiles } from '../store/profiles';
 import { scanNow, useWatch } from '../store/watcher';
-import { BackgroundOptions } from './Settings';
+import { BackgroundOptions, WebNote } from './Settings';
+import { WEB } from '../platform';
 
 const KEY = 'r6replay.setup';
+// the web app: whether this browser can keep a folder and read it again (the File System Access API)
+const canKeep = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 const subs = new Set<() => void>();
 const read = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
 export function finishSetup() { try { localStorage.setItem(KEY, '1'); } catch { /* private mode */ } subs.forEach((f) => f()); }
@@ -59,14 +62,15 @@ export function Setup({ ctx }: { ctx: Ctx }) {
     <header className="page-head"><div>
       <p className="eyebrow">{t('Welcome to R6 Replay')}</p>
       <h1>{t('Three steps, then play')}</h1>
-      <p className="muted">{t('R6 Replay reads the replays Siege saves after each match, on this computer only, and tells you what to work on. It never touches the running game.')}</p>
+      <p className="muted">{t(WEB ? 'R6 Replay reads the replays Siege saves after each match, in this browser only, and tells you what to work on. Nothing is uploaded.' : 'R6 Replay reads the replays Siege saves after each match, on this computer only, and tells you what to work on. It never touches the running game.')}</p>
     </div></header>
 
     <ol className="setup-steps">
       <li className="card">
         <h2>{t('Your replay folder')}</h2>
         {folders.length ? <ul className="paths">{folders.map((r) => <li key={r.path}><code>{r.path}</code></li>)}</ul>
-          : <p>{t('No Siege install found. Add the folder your replays are saved in: usually Documents\\My Games\\Rainbow Six - Siege\\<id>\\MatchReplay.')}</p>}
+          : <p>{t(WEB ? 'Choose the folder your replays are saved in: usually Documents\\My Games\\Rainbow Six - Siege\\<id>\\MatchReplay. Your browser asks before R6 Replay can read it.' : 'No Siege install found. Add the folder your replays are saved in: usually Documents\\My Games\\Rainbow Six - Siege\\<id>\\MatchReplay.')}</p>}
+        {WEB && !canKeep && <p className="muted small">{t('This browser hands over a folder once: choose it again on your next visit to read new matches. Chrome and Edge can keep reading it.')}</p>}
         <p className="muted small">{scanning ? (w.adding ? t('Reading your matches: {done}/{total} rounds', { done: w.adding.done, total: w.adding.total }) : t('Looking for replays…'))
           : t('{n} matches found.', { n: mine?.matches.length ?? 0 })} {t('Turn on “Match Replay” in Siege’s settings (Options → General) if it is off.')}</p>
         <button className="ghost" onClick={() => void addFolder()}>{t('Add a folder…')}</button>
@@ -83,8 +87,8 @@ export function Setup({ ctx }: { ctx: Ctx }) {
       </li>
 
       <li className="card">
-        <h2>{t('In the background')}</h2>
-        <BackgroundOptions />
+        <h2>{t(WEB ? 'On the web' : 'In the background')}</h2>
+        {WEB ? <WebNote /> : <BackgroundOptions />}
       </li>
     </ol>
     <div className="setup-go">

@@ -1,0 +1,3 @@
+dist/
+# copied from r6-dissect/viewer by `pnpm viewer` (apps/desktop/scripts/copy-viewer.mjs)
+/public/app/viewer/

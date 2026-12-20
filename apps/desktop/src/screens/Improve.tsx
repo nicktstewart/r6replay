@@ -11,6 +11,7 @@ import {
 } from '../store/focus';
 import { refreshSight, sightRunning, useIndex, useLibraryRev } from '../store/library';
 import { invoke } from '@tauri-apps/api/core';
+import { DOWNLOAD_URL, WEB } from '../platform';
 import { setFocus, useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
 import { Empty, Icon, mmss, Seg } from '../ui';
@@ -306,7 +307,7 @@ function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   if (levels === 0) return <section className="card fsight">
     <span className="empty-icon"><Icon name="cube" size={24} /></span>
     <p><b>{t('Six more measures need the 3D maps')}</b> {t('Holding the right angle, crossfires, being seen by two, the attacker time a roamer holds up, costly roams and hiding while the team fights all come from line of sight and walking distances on the maps. Build them once from your own Siege install; they stay on this computer.')}</p>
-    <button className="primary" onClick={go}>{t('Build the 3D maps')}</button>
+    {WEB ? <a className="primary btn-link" href={DOWNLOAD_URL} target="_blank" rel="noopener">{t('Get the desktop app')}</a> : <button className="primary" onClick={go}>{t('Build the 3D maps')}</button>}
   </section>;
   const done = rows.filter((r) => (r.rf.sv ?? 0) > 0).length;
   const waiting = rows.filter((r) => r.rf.sv === undefined).length;
