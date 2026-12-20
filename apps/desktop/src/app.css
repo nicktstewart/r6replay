@@ -765,3 +765,9 @@ a.btn-link:hover { border-color: var(--faint); }
 a.btn-link.primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
 .web-card { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--card); font-size: 13px; }
 .web-card a { color: var(--brand); font-weight: 600; }
+
+/* "Check now" (CheckNow.tsx): the replay folders, checked at once */
+.watchline .check-now { margin-left: 6px; }
+.check-now.compact { padding: 3px; border: 0; background: none; color: var(--soft); border-radius: 6px; }
+.check-now.compact:hover:not(:disabled) { color: var(--ink); background: var(--plate); }
+.spinning { animation: spin 900ms linear infinite; }

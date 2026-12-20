@@ -17,6 +17,7 @@ import { band, Empty, Icon, Sparkline } from '../ui';
 import { mapName } from './Matches';
 import { MatchView, typeLabel } from './Match';
 import { Setup, useSetupDone } from './Setup';
+import { CheckNow } from '../CheckNow';
 
 const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Late night session' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const VERDICT = { better: 'Getting better', worse: 'Getting worse', same: 'No clear change yet', early: 'Too early to tell' } as const;
@@ -125,5 +126,6 @@ export function WatchLine({ w }: { w: ReturnType<typeof useWatch> }) {
     <span className={`dot ${w.live ? 'run' : 'ok'}`} />
     {w.live ? t('A match is being played: it is added round by round.') : w.status === 'adding' && w.adding ? t('Adding rounds: {done}/{total}', { done: w.adding.done, total: w.adding.total }) : t('Watching your replay folders')}
     {w.lastScan ? <span className="muted"> · {t('Last checked {ago}', { ago: ago(w.lastScan / 1000) })}</span> : null}
+    <CheckNow />
   </p>;
 }

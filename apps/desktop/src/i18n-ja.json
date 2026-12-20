@@ -743,5 +743,8 @@
   "reads them in the background and adds 3D.": "ならバックグラウンドで読み込み、3D 表示も使えます。",
   "R6 Replay reads the replays Siege saves after each match, in this browser only, and tells you what to work on. Nothing is uploaded.": "R6 Replay は、Siege が試合ごとに保存するリプレイをこのブラウザーの中だけで読み込み、取り組むべきことを示します。アップロードは一切しません。",
   "Choose the folder your replays are saved in: usually Documents\\My Games\\Rainbow Six - Siege\\<id>\\MatchReplay. Your browser asks before R6 Replay can read it.": "リプレイが保存されているフォルダーを選んでください。通常は Documents\\My Games\\Rainbow Six - Siege\\<id>\\MatchReplay です。R6 Replay が読み込む前に、ブラウザーが許可を求めます。",
-  "Watch a match in 2D": "試合を 2D で見る"
+  "Watch a match in 2D": "試合を 2D で見る",
+  "Check now": "今すぐ確認",
+  "Checking…": "確認中…",
+  "Check the replay folders for new matches now": "リプレイフォルダーに新しい試合がないか今すぐ確認します"
 }

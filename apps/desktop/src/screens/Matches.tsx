@@ -157,7 +157,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
       </div>
       <button className="ghost" onClick={() => setFolders((f) => !f)} aria-expanded={folders}><Icon name="folder" size={16} />{t('Folders')} <small className="muted">{w.roots.filter((r) => r.exists).length}</small></button>
       <button className="ghost" onClick={() => void importIt()} disabled={!!busy}><Icon name="import" size={16} />{busy?.startsWith('import') ? busy.replace('import', t('Adding')) : t('Import…')}</button>
-      <button onClick={() => void scanNow()} disabled={w.status === 'scanning' || w.status === 'adding'}><Icon name="refresh" size={16} />{t('Refresh')}</button>
+      <button onClick={() => void scanNow()} disabled={w.status === 'scanning' || w.status === 'adding'} title={t('Check the replay folders for new matches now')}><Icon name="refresh" size={16} className={w.status === 'scanning' || w.status === 'adding' ? 'spinning' : undefined} />{t('Check now')}</button>
     </section>}
     {space === 'mine' && folders && <section className="card folders">
       <ul className="paths">

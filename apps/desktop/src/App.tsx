@@ -25,6 +25,7 @@ import { t } from './i18n';
 import logo from './assets/r6replaystats-logo.png';
 import { WEB } from './platform';
 import { WebAccess } from './WebAccess';
+import { CheckNow } from './CheckNow';
 
 export type Screen = 'home' | 'improve' | 'matches' | 'match' | 'coach' | 'replays' | 'settings';
 type MatchRef = { space: 'mine' | 'tier1'; key: string };
@@ -138,7 +139,7 @@ export function App() {
       <button className="search-btn" onClick={() => setPalette(true)}><Icon name="search" size={16} /><span className="grow">{t('Search')}</span><Kbd>Ctrl K</Kbd></button>
       <div className="nav-list">{SCREENS.slice(0, 5).map(([id, label, icon], i) => nav(id, label, icon, i))}</div>
       <div className="side-foot">
-        <div className={`side-status ${watch.live ? 'live' : ''}`}><i className={`dot ${watch.live || watch.status === 'adding' ? 'run' : 'ok'}`} /><span>{status}</span></div>
+        <div className={`side-status ${watch.live ? 'live' : ''}`}><i className={`dot ${watch.live || watch.status === 'adding' ? 'run' : 'ok'}`} /><span className="grow">{status}</span><CheckNow compact /></div>
         {me && <PlayerSwitch people={people} current={me} up className="me-chip"><span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span><span className="grow">{me.name}</span></PlayerSwitch>}
         {nav('settings', 'Settings', 'settings', 5)}
         {WEB ? <WebAccess /> : <Updates busy={false} />}
