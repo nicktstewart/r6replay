@@ -86,7 +86,7 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
         : install ? <span className="muted">{t('Not built yet. Found Rainbow Six Siege ({source}).', { source: t(SOURCE[install.source] ?? install.source) })}</span>
         : <span className="muted">{t('Rainbow Six Siege was not found: the 3D view uses the floor plans.')}</span>}
       {s?.last?.empty.length ? <b className="tag warn" title={s.last.empty.join(', ')}>{t('{n} maps came out empty: this game build may be newer than r6-maps', { n: s.last.empty.length })}</b> : null}
-      {!building && s?.levels.some(l => l.stale) && <b className="tag warn">{t('Built by an older version: rebuild for a much faster 3D view')}</b>}
+      {!building && s?.levels.some(l => l.stale) && <b className="tag warn">{t('Built by an older version: rebuild them')}</b>}
       {error && <b className="tag warn">{error}</b>}
       <span className="grow" />
       {install && <button className={s?.levels.length ? 'ghost' : 'primary'} disabled={building} onClick={build}

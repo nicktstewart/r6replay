@@ -55,7 +55,7 @@
   "your game": "お手元のゲーム",
   "a chosen folder": "選んだフォルダ",
   "Reads your own game files on disk (read-only; never the running game) and builds every map, about 2 minutes. Best done with the game closed. The levels stay on this computer.": "ディスク上のゲームファイルを読み取り専用で読み（起動中のゲームには触れません）、全マップを作ります（約 2 分）。ゲームを閉じてから行うのがおすすめです。データはこのパソコンにだけ保存します。",
-  "Built by an older version: rebuild for a much faster 3D view": "古いバージョンで作成済み：作り直すと 3D 表示がずっと軽くなります",
+  "Built by an older version: rebuild them": "古いバージョンで作成済み：作り直してください",
   "Holding and checking angles": "角度の待ちとクリアリング",
   "Looking where the enemy will come from, and not being caught by an angle you did not check. In pro and ranked rounds, a player who holds the angle the enemy uses wins about 6 fights in 10; held on the wrong angle, 1 or 2 in 10.": "敵が来る場所を見ていること、見ていない角度から撃たれないこと。プロとランクのラウンドでは、敵が使う角度を待っていたプレイヤーは撃ち合いの約6割に勝ち、違う角度を待っていると1〜2割です。",
   "Hold one angle, not two. When you stop, pick the one entry an enemy must use and put your crosshair on it; if you hear them elsewhere, move rather than turning your back on it. After a kill, change spot before you peek again.": "待つ角度は2つではなく1つに。止まったら、敵が必ず通る入口を1つ選んでクロスヘアを置きます。別の場所で音がしたら、その角度に背を向けるのではなく移動します。キルの後は、もう一度顔を出す前に位置を変えます。",

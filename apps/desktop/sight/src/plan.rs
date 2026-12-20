@@ -852,7 +852,7 @@ pub fn draw_simple(level: &Level, s: &Storey) -> Simple {
                 let k = j * g.w + i;
                 if cls[k] != C_NONE { continue; }
                 let (l, r, u, d) = (cls[k - 1], cls[k + 1], cls[k - g.w], cls[k + g.w]);
-                if (l == r && matches!(l, C_IN | C_OUT | C_LOW)) { cls[k] = l; } else if u == d && matches!(u, C_IN | C_OUT | C_LOW) { cls[k] = u; }
+                if l == r && matches!(l, C_IN | C_OUT | C_LOW) { cls[k] = l; } else if u == d && matches!(u, C_IN | C_OUT | C_LOW) { cls[k] = u; }
             }
         }
     }
