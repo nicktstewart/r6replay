@@ -4,6 +4,8 @@
 import { useSyncExternalStore } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
+import { invoke } from '@tauri-apps/api/core';
+import { STORE } from '../platform';
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
 
 export type Prefs = { tray: boolean; notify: boolean };
@@ -20,8 +22,12 @@ export function setPrefs(p: Partial<Prefs>) {
   if (p.notify) void requestPermission();
 }
 
-export const autostartOn = () => isEnabled().catch(() => false);
-export const setAutostart = (on: boolean) => (on ? enable() : disable());
+export const autostartOn = async () => (await STORE ? invoke<boolean>('store_autostart') : isEnabled()).catch(() => false);
+export async function setAutostart(on: boolean) {
+  if (!(await STORE)) return on ? enable() : disable();
+  // Windows can refuse (turned off in Settings → Startup apps): report it so the switch goes back
+  if ((await invoke<boolean>('store_set_autostart', { on })) !== on) throw new Error('refused');
+}
 
 let installed = false;
 /** Closing the window hides it to the tray while "keep running" is on; Quit in the tray menu ends the app. */

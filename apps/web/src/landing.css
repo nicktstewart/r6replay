@@ -92,3 +92,13 @@ footer .links a:hover { color: var(--ink); }
   .top nav a:not(.btn) { display: none; }
   section.hero { padding-top: 48px; }
 }
+
+/* privacy page */
+.doc { max-width: 720px; margin: 0 auto; padding: 48px 24px 72px; }
+.doc h1 { font-size: 40px; margin-bottom: 4px; }
+.doc h2 { font-size: 20px; margin: 32px 0 8px; }
+.doc p, .doc li { color: var(--soft); }
+.doc ul { padding-left: 20px; display: grid; gap: 6px; }
+/* until the Store page is live, the GitHub download is the main button */
+#store[hidden] + .btn { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+[hidden] { display: none !important; }

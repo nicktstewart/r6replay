@@ -36,6 +36,35 @@ release needs the installer, its `.sig` and `latest.json`, signed with the updat
 runners when a tag `v*` is pushed, into a draft release to check and publish. It needs two repository secrets:
 `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
+## Microsoft Store
+
+The Store copy is the main download: Store installs never show SmartScreen, and the Store signs the package, so
+no certificate is needed. The GitHub Releases installer stays as the second download.
+
+The Store build is the same app packaged as MSIX (`apps/desktop/packaging/msix`). Running from its package, the app
+leaves updates to the Store and starts with Windows through the package's startup task (`src-tauri/src/store.rs`).
+
+Once, in Partner Center (storedeveloper.microsoft.com, free for individuals):
+
+1. Create the app and reserve the name "R6 Replay".
+2. From Product identity, copy `Package/Identity/Name`, `Package/Identity/Publisher` and
+   `Package/Properties/PublisherDisplayName` into `apps/desktop/packaging/msix/store.json`.
+3. Privacy policy URL: `https://r6replay.com/privacy`.
+4. Fill in the listing (description, screenshots, age rating). The app declares the `runFullTrust` capability;
+   explain it as "a desktop app that reads the replay files Rainbow Six Siege saves".
+
+Each release:
+
+```powershell
+winget install Microsoft.winappcli --source winget   # once
+cd apps/desktop
+corepack pnpm msix
+```
+
+Upload `src-tauri/target/msix/R6Replay_<version>_x64.msix` in a new submission. Certification takes up to three
+business days. Once the app is live, set the Store button's link in `apps/web/index.html` (search `STORE_URL`) and
+remove its `hidden`.
+
 ## Windows SmartScreen
 
 An unsigned installer from the web shows "Windows protected your PC" until it has a reputation. The ways around

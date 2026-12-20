@@ -1,0 +1,6 @@
+{
+  "_": "Partner Center → R6 Replay → Product identity. Until the app is reserved there, these test values build a package you can install locally.",
+  "name": "R6Replay.Local",
+  "publisher": "CN=R6Replay-Local",
+  "publisherDisplayName": "R6 Replay (local build)"
+}

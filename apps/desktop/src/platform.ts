@@ -7,4 +7,9 @@ export const DEFAULT_REPLAY_FOLDERS = {
   steam: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Tom Clancy's Rainbow Six Siege\\MatchReplay",
 } as const;
 /** Where to get the desktop app. */
+import { invoke } from '@tauri-apps/api/core';
+
+/** Installed from the Microsoft Store: Windows updates it, and starting with Windows is the package's startup task. */
+export const STORE: Promise<boolean> = WEB ? Promise.resolve(false) : invoke<boolean>('store_build').catch(() => false);
+
 export const DOWNLOAD_URL = 'https://r6replay.com/#download';

@@ -6,6 +6,7 @@ mod maps;
 mod parser;
 mod replays;
 mod sight;
+mod store;
 
 use std::path::{Component, Path, PathBuf};
 use tauri::menu::{Menu, MenuItem};
@@ -143,6 +144,9 @@ pub fn run() {
             replays::store_info,
             parser::replay_parse,
             parser::parser_version,
+            store::store_build,
+            store::store_autostart,
+            store::store_set_autostart,
         ])
         .run(tauri::generate_context!())
         .expect("error while running r6replay");

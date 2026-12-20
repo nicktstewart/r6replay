@@ -78,10 +78,13 @@
     <section id="download" class="download">
       <div>
         <h2>Download</h2>
-        <p>For Windows 10 and 11 (64-bit). Free, no account, no ads.</p>
-        <a class="btn primary" href="https://github.com/nicktstewart/r6replay/releases/latest">Download the latest release</a>
-        <p class="fine">From GitHub Releases. The app keeps itself up to date.</p>
-        <p class="fine">If Windows shows "Windows protected your PC", click <b>More info</b>, then <b>Run anyway</b>. The installer is new and not yet code-signed, so Windows has not seen it before; the code it is built from is <a href="https://github.com/nicktstewart/r6replay">public on GitHub</a>, and the build runs on GitHub's own machines.</p>
+        <p>Windows 10 and 11. Free, no account, no ads.</p>
+        <div class="cta">
+          <!-- STORE_URL: set href to the app's page (apps.microsoft.com/detail/<Store ID>) and remove hidden once it is live -->
+          <a class="btn primary" id="store" href="https://apps.microsoft.com/" hidden>Get it from Microsoft Store</a>
+          <a class="btn" href="https://github.com/nicktstewart/r6replay/releases/latest">Download from GitHub</a>
+        </div>
+        <p class="fine">From GitHub, Windows may say "Windows protected your PC": click <b>More info</b>, then <b>Run anyway</b>.</p>
       </div>
       <div>
         <h3>Mac or Linux?</h3>
@@ -119,6 +122,7 @@ corepack pnpm desktop</code></pre>
       <a href="https://github.com/nicktstewart/r6replay">R6 Replay on GitHub</a>
       <a href="https://github.com/nicktstewart/r6-dissect">r6-dissect</a>
       <a href="https://r6replaystats.com">R6 Replay Stats (tournament stats)</a>
+      <a href="/privacy">Privacy</a>
     </div>
     <p>Replays are read on your device and never uploaded; this site has no analytics. Rainbow Six Siege is a trademark of Ubisoft Entertainment. R6 Replay is not affiliated with or endorsed by Ubisoft.</p>
   </footer>

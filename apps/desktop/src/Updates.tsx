@@ -3,6 +3,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { t } from './i18n';
+import { STORE } from './platform';
 
 const RECHECK_MS = 6 * 3600 * 1000;
 
@@ -20,8 +21,8 @@ export function Updates({ busy }: { busy: boolean }) {
   useEffect(() => {
     getVersion().then(setVersion, () => {});
     let stop = false;
-    // offline or no release yet: stay quiet and try again later
-    const look = () => check().then(u => { if (!stop && u) setState(s => s.kind === 'idle' ? { kind: 'available', update: u } : s); }, () => {});
+    // offline or no release yet: stay quiet and try again later; the Store build is updated by the Store
+    const look = () => STORE.then((store) => store ? null : check()).then(u => { if (!stop && u) setState(s => s.kind === 'idle' ? { kind: 'available', update: u } : s); }, () => {});
     look();
     const t = setInterval(look, RECHECK_MS);
     return () => { stop = true; clearInterval(t); };

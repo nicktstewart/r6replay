@@ -28,6 +28,6 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 4000,
-    rollupOptions: { input: { index: here('./index.html'), app: here('./app/index.html') } },
+    rollupOptions: { input: { index: here('./index.html'), privacy: here('./privacy.html'), app: here('./app/index.html') } },
   },
 });
