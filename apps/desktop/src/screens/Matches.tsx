@@ -15,6 +15,7 @@ import type { Row } from '../store/coach';
 import { rating } from '../store/home';
 import { matchResult, type Result } from '../store/match';
 import { band, Empty, Icon, Seg } from '../ui';
+import { ExportButton } from '../ExportStats';
 
 const SOURCE: Record<string, string> = { ubisoft: 'Ubisoft Connect', steam: 'Steam', added: 'added by you' };
 
@@ -180,6 +181,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
       {(q || type || map || tag) && <button className="link" onClick={() => { setQ(''); setType(''); setMap(''); setTag(''); }}>{t('Clear')}</button>}
       <span className="grow" />
       <span className="muted small">{t('{n} matches', { n: matches.length })}{disk !== null ? ` · ${Math.round(disk / 1e6)} MB` : ''}</span>
+      <ExportButton space={space} matches={matches} what={[space === 'tier1' ? 'pro' : '', type && TYPE_LABEL[type], map && mapName(map), tag, q.trim()].filter(Boolean).join(' ') || 'matches'} />
     </div>
 
     {!ix ? <p className="muted">{t('Loading…')}</p> : !matches.length ? <Empty icon="list" title={ix.matches.length ? t('No match fits these filters') : t('No matches yet')}>

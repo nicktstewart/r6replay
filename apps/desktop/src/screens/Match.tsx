@@ -15,6 +15,7 @@ import { useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
 import { band, Delta, Empty, Icon, mmss, RoundStrip } from '../ui';
 import { mapName, when } from './Matches';
+import { ExportButton } from '../ExportStats';
 
 export const typeLabel = (m: MatchEntry, space: Space = 'mine') => TYPE_LABEL[typeGroup(m, space)] ?? 'Other';
 
@@ -80,6 +81,7 @@ export function MatchView({ ctx, space, matchKey, compact }: { ctx: Ctx; space: 
           <button className="primary" onClick={() => watch()}><Icon name="film" size={16} />{t('Watch the match')}</button>
           {compact && <button className="ghost" onClick={() => ctx.go('match', { match: { space, key: match.key } })}><Icon name="users" size={16} />{t('Scoreboard and full debrief')}</button>}
           <button className="ghost" onClick={() => ctx.go('coach', { match: { space, key: match.key } })}><Icon name="chart" size={16} />{t('Every number')}</button>
+          {!compact && <ExportButton space={space} matches={[match]} what={`${mapName(match.map)} ${match.time.slice(0, 10)}`} />}
         </div>
       </div>
       {report && <div className="hero-rating" title={t('One number for the match: kills, survival, rounds with impact, opening duels, trades, objective play and clutches. About 1.0 is average.')}>

@@ -10,6 +10,8 @@ Free, open-source tools for Rainbow Six Siege match replays (`.rec`). Website: [
   screens (`apps/web`). You add your replay folder yourself (Chrome and Edge keep reading it while the tab is open),
   and rounds open in 2D only: 3D needs the levels the desktop app builds from your own install. Nothing is uploaded;
   matches stay in the browser.
+- **Stats export** in both apps: the stats of any set of matches as an Excel workbook or CSV files, core stats (the
+  ones SiegeGG shows) and advanced stats apart, ready to combine in Excel or Google Sheets ([STATS.md](docs/STATS.md)).
 
 Replays are read on your computer and never sent anywhere. The parser is
 [r6-dissect](https://github.com/nicktstewart/r6-dissect) (MIT); 3D levels come from
@@ -24,7 +26,7 @@ Replays are read on your computer and never sent anywhere. The parser is
 | `apps/desktop/sight/` | `r6-sight`: line of sight and walkable space on a 3D level |
 | `apps/desktop/src-tauri/` | the Rust backend: replay folders, the store on disk, 3D level builds, r6-dissect's parser program as a sidecar |
 | `apps/web/` | r6replay.com: the landing page and the web app (`/app/`), which is `apps/desktop/src` with a browser backend (`src/backend`) in place of Tauri. Hosting: [docs/HOSTING.md](docs/HOSTING.md) |
-| `docs/` | [PLAYSTYLE.md](docs/PLAYSTYLE.md) (store, watcher, metrics, rules), [COACHING.md](docs/COACHING.md) (focus loop, gunfights, line of sight) |
+| `docs/` | [PLAYSTYLE.md](docs/PLAYSTYLE.md) (store, watcher, metrics, rules), [COACHING.md](docs/COACHING.md) (focus loop, gunfights, line of sight), [STATS.md](docs/STATS.md) (the stats export: columns, core and advanced, combining exports) |
 
 ## Build
 

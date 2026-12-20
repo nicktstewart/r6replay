@@ -1,0 +1,15 @@
+/* the stats export dialog (ExportStats.tsx), on the palette's backdrop and card */
+.export-dialog { width: min(560px, 92vw); padding: 18px 20px 16px; display: grid; gap: 10px; }
+.export-dialog p { margin: 0; }
+.export-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.export-head h2 { margin: 0; font-size: 18px; }
+.export-opts { border: 0; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; }
+.export-opts legend { padding: 0; margin-bottom: 6px; }
+.export-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--rule-2); border-radius: var(--r-sm); cursor: pointer; }
+.export-opt.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 7%, transparent); }
+.export-opt span { display: grid; gap: 2px; }
+.export-opt input, .export-check input { flex: 0 0 auto; width: 16px; min-width: 0; height: 16px; padding: 0; margin: 3px 0 0; accent-color: var(--brand); }
+.export-opt span, .export-check span { flex: 1; }
+.export-check { display: flex; gap: 10px; align-items: flex-start; padding: 4px 2px; cursor: pointer; }
+.export-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.export-foot > span { flex: 1; }
