@@ -1,0 +1,53 @@
+# The round viewer
+
+The Replays screen shows rounds in 2D and, in the desktop app, in 3D. r6-dissect is used only as the parser: the
+viewer reads its round exports (JSON, with movement) and draws everything itself (`apps/desktop/src/viewer`). The
+code is ported from r6-dissect's own viewer (MIT, see [NOTICE.md](../NOTICE.md)); the panels are the app's.
+
+## Files
+
+| File | What |
+| --- | --- |
+| `model.ts` | a round export to players, samples, health and posture over time, events, gadgets, drones, shots, effects, sounds; match summaries |
+| `floors.ts` | floor plans: r6-dissect's calibration (`public/r6-dissect/calibration.json`), plans drawn from the user's 3D level (`maps_plans`, desktop), published plans (siegemaps), or a 5 m grid |
+| `session.ts` | the open rounds, the round shown and playback, outside React so the screen finds the same moment when the user comes back |
+| `draw2d.ts`, `Map2D.tsx` | the 2D map on a canvas, with hover tips |
+| `three/` | the 3D view (desktop only, loaded on first use): `View3D.ts` the scene and cameras, `level.ts` the user's level and rays against it, `cuts.ts` the round's destruction cut into the level by a shader |
+| `Viewer.tsx`, `panels.tsx`, `viewer.css` | the screen: round strip, scoreboard, floors, layers, kill feed, player card, drone panel, match stats, timeline |
+
+Rounds arrive from the library (`store/viewer.ts` `openInViewer`) or as files dropped on the viewer (`.json`
+exports, `.rec` replays parsed with `store/parser.ts`, match folders).
+
+## 2D
+
+Players with trails, aim lines (dashed on a drone or camera, a tick for leaning), stance by size, health rings,
+reloads, downed and dead markers; kill lines, shots, explosions and breaches, sounds, pings, gadgets and drones,
+reinforcements and barricades, bullet holes, blood, the defuser, and a heatmap of the round (the followed player
+only when one is followed). The layers are kept between visits. On the desktop the floor plan button switches
+between the clean and detailed plans drawn from the user's level and the published plan.
+
+## 3D (desktop app)
+
+The round on the floor plans laid flat at each floor's height, or in the level built from the user's own game
+(`maps_level`; it never leaves the computer), with the round's holes and blasts cut into soft walls, hatches and
+floors.
+
+- **Free**, like the game's replay camera: drag to look, `W` `A` `S` `D` to move, wheel or `Q` `E` down and up, `Alt`
+  slower, `Shift` and `Ctrl` a floor up and down, double-click a spot to glide there, `F` to frame the round.
+- **Follow**: behind the followed player's shoulder, looking along their aim; drag to swing, wheel for distance.
+- **Eyes**: the followed player's own view.
+- **Drone**: over the drone (whatever lies between the camera and the drone is cut away) or through its camera (`C`
+  switches); `Up` and `Down` flip through the drones out; the panel says whose drone it is, when it was out and who
+  is in its line of sight. **End of prep** goes to the start of the action phase.
+- **Top**: straight down.
+- `V` cycles cameras. **See through** shows players behind walls as outlines. With a level, **Floor plan** lays the
+  plan under it. **Map model…** loads a `.glb` from disk (kept in the window's storage for that map).
+
+## Keys
+
+`Space` play, `←` `→` 1 s, `,` `.` 0.1 s, `[` `]` the round before or after, `1`–`9` a floor, `Esc` stop following.
+Click a player (map or scoreboard) to follow them; double-click the 2D map to fit it.
+
+## Web app
+
+2D only: no 3D switch, no levels, and three.js is not loaded. Plans are the published ones.

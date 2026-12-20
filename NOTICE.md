@@ -8,7 +8,7 @@ It builds on these open-source projects, each under its own licence:
 
 | Project | Used for | Licence |
 | --- | --- | --- |
-| [r6-dissect](https://github.com/nicktstewart/r6-dissect), a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect) by Benjamin Ryan and contributors | the replay parser (WebAssembly) and the 2D and 3D round viewer, copied in at build time | MIT |
+| [r6-dissect](https://github.com/nicktstewart/r6-dissect), a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect) by Benjamin Ryan and contributors | the replay parser (WebAssembly and its command-line program); the 2D and 3D round viewer in `apps/desktop/src/viewer` is ported from its viewer (Copyright (c) 2026 Nick Stewart, MIT: `apps/desktop/src/viewer/LICENSE`) | MIT |
 | [r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) | replay format findings used by r6-dissect | MIT |
 | [r6-maps](https://github.com/nicktstewart/r6-maps) | building 3D levels from the user's own install | see its repository |
 | [3DHeat-Ext-R6](https://github.com/Holdi601/3DHeat-Ext-R6) by Holdi601 | the archive and level layouts r6-maps follows | MIT |

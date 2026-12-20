@@ -23,10 +23,11 @@ Replays are read on your computer and never sent anywhere. The parser is
 | --- | --- |
 | `apps/desktop/` | Tauri 2 + React desktop app |
 | `apps/desktop/src/store/` | the match store, replay watcher, players, metrics, coaching rules, focus areas, gunfights, rating |
+| `apps/desktop/src/viewer/` | the round viewer: rounds from r6-dissect's JSON drawn in 2D and (desktop) 3D, with three.js ([VIEWER.md](docs/VIEWER.md)) |
 | `apps/desktop/sight/` | `r6-sight`: line of sight and walkable space on a 3D level |
 | `apps/desktop/src-tauri/` | the Rust backend: replay folders, the store on disk, 3D level builds, r6-dissect's parser program as a sidecar |
 | `apps/web/` | r6replay.com: the landing page and the web app (`/app/`), which is `apps/desktop/src` with a browser backend (`src/backend`) in place of Tauri. Hosting: [docs/HOSTING.md](docs/HOSTING.md) |
-| `docs/` | [PLAYSTYLE.md](docs/PLAYSTYLE.md) (store, watcher, metrics, rules), [COACHING.md](docs/COACHING.md) (focus loop, gunfights, line of sight), [STATS.md](docs/STATS.md) (the stats export: columns, core and advanced, combining exports) |
+| `docs/` | [PLAYSTYLE.md](docs/PLAYSTYLE.md) (store, watcher, metrics, rules), [COACHING.md](docs/COACHING.md) (focus loop, gunfights, line of sight), [STATS.md](docs/STATS.md) (the stats export: columns, core and advanced, combining exports), [VIEWER.md](docs/VIEWER.md) (the round viewer) |
 
 ## Build
 

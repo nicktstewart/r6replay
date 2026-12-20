@@ -16,11 +16,11 @@ replay folders while it is open, and it turns the user's own replays into indivi
   - `mine`: the user's replays, found in the watched folders or imported.
   - `tier1`: the pro matches of the Tier 1 pack.
   - Analytics read the spaces the user picks; pro numbers appear only as their own comparison column.
-- Each round records its parser: the first 12 hex digits of the SHA-256 of `viewer/r6-dissect.wasm`.
+- Each round records its parser: the first 12 hex digits of the SHA-256 of `r6-dissect/r6-dissect.wasm`.
   - A round from an older parser is parsed again from its `.rec`, if that file is still there: at once when opened,
     and otherwise in the background between matches.
   - Rounds whose facts are older than `FACTS_VERSION` get new facts from their stored export.
-- Parsing runs in the app window, with the viewer's WebAssembly build in two workers (`store/parser.ts`). A
+- Parsing runs in the app window, with r6-dissect's WebAssembly build in two workers (`store/parser.ts`). A
   10-player round takes about 1 s natively, a few seconds in WebAssembly.
 
 ## Watching the replay folders

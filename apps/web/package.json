@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "viewer": "node ../desktop/scripts/copy-parser.mjs --out public/app/r6-dissect && node ../desktop/scripts/copy-viewer.mjs --out public/app/viewer --web",
+    "viewer": "node ../desktop/scripts/copy-parser.mjs --out public/app/r6-dissect",
     "dev": "pnpm viewer && vite",
     "build": "pnpm viewer && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
