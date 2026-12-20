@@ -22,12 +22,6 @@ const CAMERA_TITLES: Record<Camera, string> = {
   drone: "A drone: from just behind it, or through its own camera (C switches). Up and Down (or the arrows in the panel) flip through the drones out at this moment. Drag to look around, wheel for distance, double-click to reset",
   top: 'Straight down: drag to pan, wheel to zoom',
 };
-const PLAN_LABEL = { clean: 'Clean', drawn: 'Detailed', published: 'Published' } as const;
-const PLAN_TITLE = {
-  clean: 'Clean floor plan drawn from your 3D level. Click for the detailed one.',
-  drawn: 'Detailed floor plan drawn from your 3D level. Click for the published one.',
-  published: 'Published floor plan. Click for the clean one.',
-} as const;
 
 export function Viewer() {
   useViewer();
@@ -86,7 +80,6 @@ export function Viewer() {
       {S && <div className="rv-bar rv-bar-left">
         <div className="seg rv-floors" role="group" aria-label={t('Floors')}>{S.floors.map((f, i) =>
           <button key={i} aria-pressed={i === viewer.floor} title={t('Floor {n} (key {k})', { n: f.name, k: i + 1 })} onClick={() => { viewer.setFollow(null); viewer.setFloor(i); }}>{f.name === 'All floors' ? t('All floors') : f.name}</button>)}</div>
-        {!WEB && S.planSource !== 'grid' && <button className="rv-btn" title={t(PLAN_TITLE[S.planSource])} onClick={() => void viewer.cyclePlan()}>{t(PLAN_LABEL[S.planSource])}</button>}
         <Pop label={t('Round')}><RoundInfo S={S} /></Pop>
         <Pop label={t('Layers')}><LayersMenu is3d={is3d} /></Pop>
       </div>}

@@ -16,8 +16,9 @@ export function loadCalibration(): Promise<Calibration | null> {
 
 export type PlanPick = 'clean' | 'drawn' | 'published';
 const PLAN_KEY = 'r6replay.viewer.plan';
+/** One kind of plan for now: the detailed one drawn from the user's level (the published plan where none is built). */
 export function planPick(): PlanPick {
-  try { const v = localStorage.getItem(PLAN_KEY); return v === 'drawn' || v === 'published' ? v : 'clean'; } catch { return 'clean'; }
+  return 'drawn';
 }
 export function setPlanPick(p: PlanPick) { try { localStorage.setItem(PLAN_KEY, p); } catch { /* private mode */ } }
 export const NEXT_PLAN: Record<PlanPick, PlanPick> = { clean: 'drawn', drawn: 'published', published: 'clean' };
