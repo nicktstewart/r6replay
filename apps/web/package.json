@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-        "dev": "node ../desktop/scripts/copy-parser.mjs --out public/app/r6-dissect && vite",
+    "dev": "node ../desktop/scripts/copy-parser.mjs --out public/app/r6-dissect && vite",
     "build": "node ../desktop/scripts/copy-parser.mjs --out public/app/r6-dissect && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
