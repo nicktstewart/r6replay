@@ -40,12 +40,28 @@ function freeName(base: string): string {
   return name;
 }
 
-/** Lets the user choose a folder. Returns its name, the root of the paths under it; null when cancelled. */
-export async function chooseFolder(): Promise<string | null> {
+// Chrome and Edge never let a site keep a folder under Program Files (or Windows, or AppData): the picker refuses
+// it. Those folders, the game's defaults included, are read through the one-time folder upload instead.
+const blocked = (path: string) => /^[a-z]:\\(program files|windows)|\\appdata\\/i.test(path);
+const LAST = 'r6replay.web.lastFolder';
+/** The folder the user last chose (a path, when they chose it by its button), remembered in this browser. */
+export function lastFolder(): string | null { try { return localStorage.getItem(LAST); } catch { return null; } }
+
+/**
+ * Lets the user choose a folder. With `path` (the game's default folder, or the last one): the path is copied, so
+ * it can be pasted into the dialog's address bar; browsers cannot open their dialogs at a path. Returns the
+ * folder's name, the root of the paths under it; null when cancelled.
+ */
+export async function chooseFolder(opts: { path?: string } = {}): Promise<string | null> {
   await load();
-  if (canKeep) {
+  const path = opts.path;
+  if (path) {
+    void navigator.clipboard?.writeText(path).catch(() => {});
+    try { localStorage.setItem(LAST, path); } catch { /* private mode */ }
+  }
+  if (canKeep && !(path && blocked(path))) {
     let h: DirHandle;
-    try { h = await picker!({ id: 'r6replay-replays', mode: 'read', startIn: 'documents' }); } catch { return null; }
+    try { h = await picker!({ id: 'r6replay-replays', mode: 'read' }); } catch { return null; }
     for (const s of saved.values()) if (await s.handle.isSameEntry(h).catch(() => false)) return s.name;
     const entry: Saved = { name: freeName(h.name), handle: h, watched: false };
     saved.set(entry.name, entry);
@@ -62,14 +78,19 @@ export async function chooseFolder(): Promise<string | null> {
       const list = [...(input.files ?? [])].filter((f) => /\.rec$/i.test(f.name));
       if (!list.length) { resolve(null); return; }
       const rel = (f: File) => (f as File & { webkitRelativePath: string }).webkitRelativePath || f.name;
-      const name = freeName(rel(list[0]).split('/')[0] || 'Replays');
+      const base = rel(list[0]).split('/')[0] || 'Replays';
+      // the same folder chosen again keeps its name, so its rounds keep their paths and are not read twice
+      const name = session.has(base) || !saved.has(base) ? base : freeName(base);
       const files = new Map(list.map((f) => [rel(f).split('/').slice(1).join('/') || f.name, f] as const));
-      session.set(name, { name, files, watched: false });
+      session.set(name, { name, files, watched: session.get(name)?.watched ?? false });
       resolve(name);
     });
     input.click();
   });
 }
+
+/** Whether a folder was chosen in this visit (the one-time kind is gone after a reload). */
+export const hasSessionFolder = () => session.size > 0;
 
 export async function roots(): Promise<{ source: string; path: string; exists: boolean }[]> {
   await load();

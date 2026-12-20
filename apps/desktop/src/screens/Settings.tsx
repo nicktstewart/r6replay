@@ -1,13 +1,13 @@
 // Settings for players: replay folders, running in the background, language and theme, 3D maps, and about.
 import { useEffect, useState } from 'react';
-import { open } from '@tauri-apps/plugin-dialog';
 import { getVersion } from '@tauri-apps/api/app';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { Ctx } from '../App';
 import { t } from '../i18n';
 import { LangPicker } from '../LangPicker';
 import { autostartOn, setAutostart, setPrefs, usePrefs } from '../store/background';
-import { addReplayFolder, removeReplayFolder, storeInfo } from '../store/io';
+import { removeReplayFolder, storeInfo } from '../store/io';
+import { FolderButtons } from '../FolderButtons';
 import { scanNow, useWatch } from '../store/watcher';
 import { saveTheme, storedTheme, type Theme } from '../theme';
 import { DOWNLOAD_URL, WEB } from '../platform';
@@ -42,10 +42,6 @@ export function SettingsScreen({ ctx }: { ctx: Ctx }) {
   const [version, setVersion] = useState('');
   const [size, setSize] = useState<number | null>(null);
   useEffect(() => { void getVersion().then(setVersion); void storeInfo().then((s) => setSize(s.spaces.reduce((a, b) => a + b.bytes, 0))).catch(() => {}); }, []);
-  async function addFolder() {
-    const p = await open({ directory: true, title: t('A replay folder to watch') });
-    if (typeof p === 'string') { await addReplayFolder(p); await scanNow(); }
-  }
   return <div className="page settings">
     <header className="page-head"><div><h1>{t('Settings')}</h1></div></header>
 
@@ -56,7 +52,7 @@ export function SettingsScreen({ ctx }: { ctx: Ctx }) {
           {r.source === 'added' && <button className="link danger" onClick={() => void removeReplayFolder(r.path).then(() => scanNow())}>{t('Stop watching')}</button>}</li>)}
         {!w.roots.length && <li className="muted">{t('No game install found yet. Add the folder your replays are saved in.')}</li>}
       </ul>
-      <button className="ghost" onClick={() => void addFolder()}>{t('Watch another folder…')}</button>
+      <FolderButtons />
       <p className="muted small">{t('Only finished replay files are read. The app never touches the running game.')}</p>
     </section>
 

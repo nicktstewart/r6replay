@@ -48,7 +48,7 @@ export async function invoke<T>(cmd: string, args?: unknown, opts?: { headers?: 
     case 'replay_scan': return r(await folders.scan(a.paths as string[] | null));
     case 'replay_read': return r(await folders.read(String(a.path)));
     // web only: folders the browser wants allowed again
-    case 'web_access': return r({ pending: await folders.needsPermission(), canKeep: folders.canKeep });
+    case 'web_access': return r({ pending: await folders.needsPermission(), canKeep: folders.canKeep, last: folders.lastFolder(), loaded: folders.hasSessionFolder() || (await folders.roots()).some((x) => x.exists) });
     case 'web_allow': return r(await folders.allowAll());
     // 3D levels and line of sight: desktop only
     case 'maps_status': return r({ installs: [], levels: [], last: null, web: true });

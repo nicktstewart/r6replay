@@ -771,3 +771,9 @@ a.btn-link.primary:hover { background: var(--brand-hover); border-color: var(--b
 .check-now.compact { padding: 3px; border: 0; background: none; color: var(--soft); border-radius: 6px; }
 .check-now.compact:hover:not(:disabled) { color: var(--ink); background: var(--plate); }
 .spinning { animation: spin 900ms linear infinite; }
+
+/* choosing the replay folder (FolderButtons.tsx) */
+.folder-buttons { display: grid; gap: 10px; }
+.folder-buttons .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.folder-buttons details p { margin: 6px 0 0; }
+.folder-buttons summary { cursor: pointer; }

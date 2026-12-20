@@ -1,19 +1,16 @@
 // First launch: where the replays are, which accounts are the player's, and whether the app keeps running in the
 // background. Shown on Home until finished; existing users who already marked themselves skip it.
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import { open } from '@tauri-apps/plugin-dialog';
 import type { Ctx } from '../App';
 import { t } from '../i18n';
-import { addReplayFolder } from '../store/io';
 import { useIndex } from '../store/library';
 import { mergePeople, savePerson, useProfiles } from '../store/profiles';
-import { scanNow, useWatch } from '../store/watcher';
+import { useWatch } from '../store/watcher';
 import { BackgroundOptions, WebNote } from './Settings';
 import { WEB } from '../platform';
+import { FolderButtons } from '../FolderButtons';
 
 const KEY = 'r6replay.setup';
-// the web app: whether this browser can keep a folder and read it again (the File System Access API)
-const canKeep = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 const subs = new Set<() => void>();
 const read = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
 export function finishSetup() { try { localStorage.setItem(KEY, '1'); } catch { /* private mode */ } subs.forEach((f) => f()); }
@@ -43,10 +40,6 @@ export function Setup({ ctx }: { ctx: Ctx }) {
   const folders = w.roots.filter((r) => r.exists);
   const scanning = w.status === 'scanning' || w.status === 'adding' || w.status === 'starting';
 
-  async function addFolder() {
-    const p = await open({ directory: true, title: t('The folder your replays are saved in (MatchReplay)') });
-    if (typeof p === 'string') { await addReplayFolder(p); await scanNow(); }
-  }
   async function finish() {
     const [first, ...rest] = chosen;
     const me = people.find((p) => p.id === first);
@@ -69,11 +62,10 @@ export function Setup({ ctx }: { ctx: Ctx }) {
       <li className="card">
         <h2>{t('Your replay folder')}</h2>
         {folders.length ? <ul className="paths">{folders.map((r) => <li key={r.path}><code>{r.path}</code></li>)}</ul>
-          : <p>{t(WEB ? 'Choose the folder your replays are saved in: usually Documents\\My Games\\Rainbow Six - Siege\\<id>\\MatchReplay. Your browser asks before R6 Replay can read it.' : 'No Siege install found. Add the folder your replays are saved in: usually Documents\\My Games\\Rainbow Six - Siege\\<id>\\MatchReplay.')}</p>}
-        {WEB && !canKeep && <p className="muted small">{t('This browser hands over a folder once: choose it again on your next visit to read new matches. Chrome and Edge can keep reading it.')}</p>}
+          : <p>{t(WEB ? 'Where is Siege installed? The replays are in its MatchReplay folder.' : 'No Siege install found. Choose where the game is installed: the replays are in its MatchReplay folder.')}</p>}
         <p className="muted small">{scanning ? (w.adding ? t('Reading your matches: {done}/{total} rounds', { done: w.adding.done, total: w.adding.total }) : t('Looking for replays…'))
           : t('{n} matches found.', { n: mine?.matches.length ?? 0 })} {t('Turn on “Match Replay” in Siege’s settings (Options → General) if it is off.')}</p>
-        <button className="ghost" onClick={() => void addFolder()}>{t('Add a folder…')}</button>
+        <FolderButtons />
       </li>
 
       <li className="card">
