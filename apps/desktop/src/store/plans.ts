@@ -8,7 +8,7 @@ let cal: Promise<Cal | null> | null = null;
 const cache = new Map<string, Promise<string | null>>();
 
 async function floorsOf(map: string) {
-  cal ??= fetch('viewer/calibration.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  cal ??= fetch('r6-dissect/calibration.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const f = (await cal)?.maps?.[map]?.floors;
   return f ? f.map(({ name, z }) => ({ name, z })) : null;
 }

@@ -1,10 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAsync } from '../api';
 import type { Ctx } from '../App';
 import { t } from '../i18n';
-import { deliver, dismissLoading, onOpenRequest, openInViewer, useLoading } from '../store/viewer';
+import { dismissLoading, onOpenRequest, openInViewer, takeRequest, useLoading } from '../store/viewer';
+import { clearPlanCache } from '../viewer/floors';
+import { useViewer, viewer } from '../viewer/session';
+import { view3d } from '../viewer/Stage3D';
+import { Viewer } from '../viewer/Viewer';
 import { useIndex } from '../store/library';
 import { Icon } from '../ui';
 import { mapName, score, when } from './Matches';
@@ -21,26 +25,39 @@ type MapsStatus = {
 
 const SOURCE: Record<string, string> = { ubisoft: 'Ubisoft Connect', steam: 'Steam', chosen: 'a chosen folder' };
 
+// the match last opened from the library, while the viewer still shows it (viewer.opens when it was opened)
+let opened: { title: string; at: number } | null = null;
+
 /**
- * Replays: the r6-dissect round viewer (public/viewer, copied by scripts/copy-viewer.mjs), 2D and 3D. With 3D maps
- * built from the user's own game install (r6-maps, src-tauri/src/maps.rs), the 3D view draws the real level.
+ * Replays: the round viewer (src/viewer), 2D and, in the desktop app, 3D. r6-dissect only parses the rounds; the app
+ * draws them. With 3D maps built from the user's own game install (r6-maps, src-tauri/src/maps.rs), the 3D view draws
+ * the real level.
  */
 export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
-  const [picking, setPicking] = useState(true);
+  const [picking, setPicking] = useState(!viewer.S);
   const status = useAsync(() => invoke<MapsStatus>('maps_status'), []);
   const [progress, setProgress] = useState<{ msg: string; done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const frame = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
     const off = listen<{ msg: string; done: number; total: number }>('maps-progress', e => setProgress(e.payload));
     return () => { off.then(f => f()); };
   }, []);
-  // a match opened from My matches (or Playstyle) arrives here; the viewer takes it once it has loaded
-  const [opened, setOpened] = useState<string | null>(null);
-  useEffect(() => onOpenRequest(() => { const title = deliver(frame.current); if (title) setOpened(title); }), []);
-  const loaded = () => { const title = deliver(frame.current); if (title) setOpened(title); };
+  // a match opened from My matches (or Playstyle, Coach, a match page) arrives here and opens in the viewer
+  useViewer();
+  useEffect(() => {
+    const take = () => {
+      const req = takeRequest();
+      if (!req) return;
+      setPicking(false);
+      viewer.open(req.rounds.map((r) => ({ name: r.name, read: async () => r.json })), { select: req.select, at: req.at });
+      opened = { title: req.title, at: viewer.opens };
+    };
+    take();
+    return onOpenRequest(take);
+  }, []);
   const loading = useLoading();
+  const title = opened && opened.at === viewer.opens ? opened.title : null;
 
   const s = status.value;
   const building = !!progress || !!s?.building;
@@ -50,7 +67,9 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
     setProgress({ msg: t('Starting…'), done: 0, total: 0 });
     try {
       await invoke('maps_build');
-      (frame.current?.contentWindow as unknown as { R6V3D?: { refreshLevel?: () => void } })?.R6V3D?.refreshLevel?.();
+      clearPlanCache();
+      void viewer.reloadFloors();
+      view3d.current?.refreshLevel();
     } catch (e) { setError(String(e)); }
     setProgress(null);
     status.reload();
@@ -58,7 +77,7 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
   const mb = s ? Math.round(s.levels.reduce((a, l) => a + l.bytes, 0) / 1e6) : 0;
 
   return <div className="report-wrap">
-    {WEB ? <p className="maps-note muted">{opened ? <><b>{opened}</b> · </> : null}{t('The web app shows rounds in 2D.')} <a href={DOWNLOAD_URL} target="_blank" rel="noopener">{t('The desktop app')}</a> {t('adds 3D, built from your own game install.')}</p> : <>
+    {WEB ? <p className="maps-note muted">{title ? <><b>{title}</b> · </> : null}{t('The web app shows rounds in 2D.')} <a href={DOWNLOAD_URL} target="_blank" rel="noopener">{t('The desktop app')}</a> {t('adds 3D, built from your own game install.')}</p> : <>
     <div className="report-bar">
       <b>{t('3D maps')}</b>
       {!s ? <span className="muted">…</span>
@@ -75,11 +94,11 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
         {s?.levels.length ? t('Rebuild 3D maps') : t('Build 3D maps')}
       </button>}
     </div>
-    <p className="maps-note muted">{opened ? <><b>{opened}</b> · {t('from the library: opens at once, without reading the replay files again.')} </> : null}{t("3D maps are built from your own copy of the game and stay on this computer. They are Ubisoft's: do not share them.")}</p>
+    <p className="maps-note muted">{title ? <><b>{title}</b> · {t('from the library: opens at once, without reading the replay files again.')} </> : null}{t("3D maps are built from your own copy of the game and stay on this computer. They are Ubisoft's: do not share them.")}</p>
     </>}
     <div className="frame-wrap">
-      <iframe ref={frame} className="report-frame" src="viewer/index.html" title={t('Round viewer')} onLoad={loaded} />
-      {picking && !opened && !loading && <Pick onPick={(space, key, title) => { setPicking(false); void openInViewer(space, key, title, () => ctx.go('replays')); }} onClose={() => setPicking(false)} />}
+      <Viewer />
+      {picking && !viewer.S && !loading && <Pick onPick={(space, key, title) => { setPicking(false); void openInViewer(space, key, title, () => ctx.go('replays')); }} onClose={() => setPicking(false)} />}
       {loading && <div className="frame-loading">
         {loading.error
           ? <div className="box"><b>{loading.title}</b><span className="warn">{loading.error}</span><button className="ghost" onClick={dismissLoading}>{t('Close')}</button></div>

@@ -1,0 +1,1337 @@
+// The round viewer's 3D view (desktop app only): the round's players, shots, explosions, drones, reinforcements and
+// barricades in 3D, on the floor plans laid flat at each floor's height, or in the level the user built from their
+// own game install (r6-maps; it never leaves the computer), with the round's holes and blasts cut into its walls.
+// Cameras: free (as the game's replay camera), follow, eyes, drone (over the drone or through its camera) and top.
+// Ported from r6-dissect's viewer/viewer3d.js (MIT, nicktstewart; see NOTICE.md). three.js is MIT.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { floorOf, floorSize } from '../floors';
+import {
+  colorOf, EFFECT_SECONDS, firstAfter, gadgetPos, sampleAt, SHOT_SECONDS, statusAt,
+  type At, type Floor, type Gadget, type Player, type RoundState,
+} from '../model';
+import type { Layers } from '../session';
+
+import { CAMERAS, type Camera, type DroneInfo, type DroneMode, type Host, type Ui3D } from './api';
+import { buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
+import {
+  buildGrid, isHatch, isSlab, levelFloors, levelMaterial, markRaised, panelSurfaces, partOf, PLATE_LIFT, playerFloorZ, walkGrid,
+  type Grid, type Panel,
+} from './level';
+
+
+const DRONE_EYE = 0.12; // the drone camera over the drone's recorded position, metres
+const DRONE_FOV = 78, VIEW_FOV = 55, OVER_FOV = 65;
+const EYE = { stand: 1.62, crouch: 1.05, prone: 0.35 };
+const FORTIFY_SIZE: Record<string, [number, number, number]> = { // metres: width, height, thickness (entities.md: anchors)
+  reinforcement: [1.15, 2.5, 0.4], // thicker than the panel so it shows on both faces of the wall
+  'hatch reinforcement': [1.2, 1.2, 0.3],
+  barricade: [1.2, 2.2, 0.04],
+  'hatch cover': [1.2, 1.2, 0.04],
+};
+const COLORS = { reinforcement: 0x4a86d4, barricade: 0xc0503c, hole: 0x111111, floorHole: 0x000000 };
+const DRONE_MODE_KEY = 'r6replay.viewer.droneMode', XRAY_KEY = 'r6replay.viewer.xray', PLAN_UNDER_KEY = 'r6replay.viewer.planUnder';
+const HEAD = 1.6;
+const FLY_SPEED = 6, FLY_SLOW = 1.5; // m/s
+const FLY = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']);
+const WALL_CELL = 0.12; // metres
+
+
+type Figure = {
+  group: THREE.Group; body: THREE.Mesh; head: THREE.Mesh; nose: THREE.Mesh; facing: THREE.Group; aim: THREE.Line; ring: THREE.Mesh;
+  mark: THREE.Mesh; corpse: THREE.Mesh; label: HTMLDivElement; outline: THREE.ShaderMaterial; p: Player; away?: boolean;
+};
+type FloorMesh = THREE.Object3D & { material: { opacity: number }; walls?: THREE.InstancedMesh | null };
+type Info = { s: At; dead: boolean; eye: THREE.Vector3; followed: boolean };
+
+const stored = (key: string, def: string) => { try { return localStorage.getItem(key) ?? def; } catch { return def; } };
+const keep = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* private mode */ } };
+
+export class View3D {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(55, 1, 0.05, 2000);
+  private controls: OrbitControls;
+  private clip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e6); // cuts everything above the shown floor
+  private clipPlanes = [this.clip];
+  private roundGroup = new THREE.Group(); // floors, holes, fortifications: rebuilt per round
+  private dynGroup = new THREE.Group(); // players, shots, effects: updated per frame
+  private mapGroup = new THREE.Group(); // the level
+  private U: CutUniforms = makeCutUniforms();
+  private dirty = true;
+  private raf = 0;
+  private lastTick = performance.now();
+  private disposed = false;
+
+  camKind: Camera = 'orbit';
+  droneMode: DroneMode = stored(DRONE_MODE_KEY, 'over') === 'pov' ? 'pov' : 'over';
+  xray = stored(XRAY_KEY, '1') !== '0';
+  planUnder = stored(PLAN_UNDER_KEY, '0') === '1';
+  private built = false;
+  private builtRound: RoundState | null = null;
+  private builtRev = -1;
+  private floorZ: number[] = []; // floor surface height per floor
+  private levelFloorZ: number[] | null = null;
+  private floorMeshes: FloorMesh[] = [];
+  private holes: { mesh: THREE.Mesh; t: number }[] = [];
+  private fortify: { mesh: THREE.Mesh; g: Gadget }[] = [];
+  private players = new Map<string, Figure>();
+  private shots: THREE.LineSegments | null = null;
+  private shotMax = 512;
+  private effects: { mesh: THREE.Mesh; e: RoundState['effects'][number] }[] = [];
+  private mapName = '';
+  private model: { name: string; scene: THREE.Object3D } | null = null;
+  private framed = false;
+  private followInfo: Info | null = null;
+  private chaseO = { yaw: 0, pitch: 0, dist: 4.5 }; // follow camera: the user's swing around the aim, and distance
+  private camPos = new THREE.Vector3(); // follow, eyes and drone cameras, eased
+  private camTarget = new THREE.Vector3();
+  private camInit = false;
+  private aimHit: { dist: number; point: THREE.Vector3 } | null = null; // where the followed player's aim meets the level
+  private aimedAlong: number | null = null;
+  private focus: { target: THREE.Vector3; pos: THREE.Vector3 } | null = null; // double-click: the free camera glides there
+  private panels: Panel[] = []; // the level's breakable wall and floor panels (r6-maps)
+  private objects = new Set<string>(); // ids of the level's breakable furniture and decor (r6-maps)
+  private inputs: Record<string, Input> = {}; // the game's destruction inputs by id (r6-maps)
+  private clipZ = 1e6;
+  private drones: { g: Gadget; group: THREE.Group }[] = [];
+  private drone: Gadget | null = null; // the drone the drone camera looks through
+  private droneLook = { yaw: 0, pitch: 0 }; // "pov": the user's look around from the drone's facing, radians
+  // "over" sits just behind and above the drone and swings around it (as Follow does for a player)
+  private droneOrbit = { yaw: 0, pitch: 0.5, dist: 1.6 };
+  private droneSight: { pos: THREE.Vector3; dir: THREE.Vector3 } | null = null;
+  private followName: string | null = null;
+  private lastFloor = -1;
+  private grid: Grid | null = null;
+  private rayCache = new Map<string, { at: number; o: THREE.Vector3; d: THREE.Vector3; dist: number | null }>();
+  private look = { yaw: 0, pitch: -0.3 }; // the free camera's heading and pitch (radians)
+  private held = new Set<string>();
+  private downAt: { x: number; y: number; lx: number; ly: number } | null = null;
+  private ray = new THREE.Raycaster();
+  private droneRing: THREE.Mesh;
+  private hitMarker: THREE.Mesh;
+  private lastSeen: string[] | null = null;
+  private lastUi = '';
+  private resizeObs: ResizeObserver;
+  private levelToken = 0;
+
+  constructor(private canvas: HTMLCanvasElement, private labels: HTMLDivElement, private host: Host) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.localClippingEnabled = true;
+    this.renderer.setClearColor(0x0b1118);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x404850, 2.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+    sun.position.set(0.4, -0.6, 1);
+    this.scene.add(sun);
+    const fill = new THREE.DirectionalLight(0xdfe8ff, 0.55); // from the other side, so walls facing away still read
+    fill.position.set(-0.6, 0.8, 0.35);
+    this.scene.add(fill);
+    this.camera.up.set(0, 0, 1);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true; // glides to a stop
+    this.controls.dampingFactor = 0.15;
+    this.controls.screenSpacePanning = false; // right-drag pans along the ground
+    this.controls.zoomToCursor = true; // the wheel zooms towards what is under the pointer
+    this.controls.minDistance = 0.5;
+    this.controls.maxDistance = 900;
+    this.controls.addEventListener('change', () => { this.dirty = true; });
+    this.scene.add(this.roundGroup, this.dynGroup, this.mapGroup);
+
+    this.droneRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.85 }));
+    this.droneRing.renderOrder = 21;
+    this.droneRing.visible = false;
+    this.scene.add(this.droneRing);
+    this.hitMarker = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.9 }));
+    this.hitMarker.renderOrder = 22;
+    this.hitMarker.visible = false;
+    this.scene.add(this.hitMarker);
+
+    canvas.addEventListener('pointerdown', this.onDown);
+    canvas.addEventListener('pointermove', this.onMove);
+    canvas.addEventListener('pointerup', this.onUp);
+    canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    canvas.addEventListener('dblclick', this.onDbl);
+    addEventListener('keydown', this.onKey);
+    addEventListener('keyup', this.onKeyUp);
+    addEventListener('blur', this.onBlur);
+    this.resizeObs = new ResizeObserver(() => this.resize());
+    this.resizeObs.observe(canvas.parentElement ?? canvas);
+    this.setCamera('orbit');
+    this.resize();
+    this.raf = requestAnimationFrame(this.tick);
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.resizeObs.disconnect();
+    const c = this.canvas;
+    c.removeEventListener('pointerdown', this.onDown);
+    c.removeEventListener('pointermove', this.onMove);
+    c.removeEventListener('pointerup', this.onUp);
+    c.removeEventListener('wheel', this.onWheel);
+    c.removeEventListener('dblclick', this.onDbl);
+    removeEventListener('keydown', this.onKey);
+    removeEventListener('keyup', this.onKeyUp);
+    removeEventListener('blur', this.onBlur);
+    this.controls.dispose();
+    clear(this.roundGroup); clear(this.dynGroup); clear(this.mapGroup);
+    this.U.uCuts.value.dispose();
+    this.renderer.dispose();
+    this.labels.innerHTML = '';
+  }
+
+  // ---------- the toolbar's state ----------
+
+  private emitUi(drone: DroneInfo | null) {
+    const S = this.host.state().S;
+    const u: Ui3D = { camera: this.camKind, droneMode: this.droneMode, xray: this.xray, planUnder: this.planUnder, hasModel: !!this.model, drone, prep: !!S && S.tMin < 0 };
+    const key = JSON.stringify(u);
+    if (key !== this.lastUi) { this.lastUi = key; this.host.ui(u); }
+  }
+
+  setXray(on: boolean) { this.xray = on; keep(XRAY_KEY, on ? '1' : '0'); this.frame(); }
+  setPlanUnder(on: boolean) { this.planUnder = on; keep(PLAN_UNDER_KEY, on ? '1' : '0'); this.applyFloors(); this.dirty = true; this.frame(); }
+
+  setCamera(c: Camera) {
+    const H = this.host.state();
+    const S = H.S;
+    if ((c === 'follow' || c === 'eyes') && !H.follow && S) {
+      const first = S.players.find((p) => sampleAt(p, H.t));
+      if (first) this.host.setFollow(first.name);
+    }
+    if (c === 'drone' && !this.drone) this.drone = this.firstDrone();
+    const was = this.camKind;
+    this.camKind = c;
+    this.camera.fov = c !== 'drone' ? VIEW_FOV : this.droneMode === 'pov' ? DRONE_FOV : OVER_FOV;
+    this.camera.updateProjectionMatrix();
+    const controls = this.controls;
+    controls.enabled = c === 'top'; // the free camera flies on its own (look, fly)
+    controls.enableRotate = c !== 'top';
+    controls.mouseButtons.LEFT = c === 'top' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    this.focus = null;
+    if ((was === 'follow' || was === 'eyes') && controls.enabled) {
+      // carry on from where the follow camera was looking
+      controls.target.copy(this.camTarget);
+      if (controls.target.distanceTo(this.camera.position) < 2) controls.target.copy(this.camera.position).add(this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(4));
+    }
+    if (c === 'orbit') this.lookAlong(controls.target.clone().sub(this.camera.position));
+    if (c === 'top') {
+      const t = controls.target;
+      this.camera.position.set(t.x, t.y - 0.01, t.z + Math.max(25, this.camera.position.distanceTo(t)));
+    }
+    if (c === 'follow' || c === 'eyes' || c === 'drone') {
+      this.chaseO.yaw = 0; this.chaseO.pitch = 0;
+      this.droneLook.yaw = 0; this.droneLook.pitch = 0;
+      Object.assign(this.droneOrbit, { yaw: 0, pitch: 0.5 });
+      this.camInit = false;
+    }
+    this.frame();
+  }
+
+  setDroneMode(m: DroneMode) {
+    this.droneMode = m;
+    keep(DRONE_MODE_KEY, m);
+    this.droneLook.yaw = 0; this.droneLook.pitch = 0;
+    if (this.camKind === 'drone') this.setCamera('drone'); // the field of view, and a fresh start
+    else this.frame();
+  }
+
+  /** Frames the whole round from above (the free camera). */
+  frameAll() { if (this.camKind !== 'orbit') this.setCamera('orbit'); this.frameRound(); }
+
+  // ---------- keys ----------
+
+  // V cycles cameras, F frames the round. The free camera moves as the game's replay camera does: W A S D across the
+  // ground where it faces, Q and E (or the wheel) down and up, Alt slower, Shift and Ctrl a floor up and down.
+  private onKey = (e: KeyboardEvent) => {
+    const el = e.target as HTMLElement | null;
+    if (el?.closest?.('input, select, textarea') || e.metaKey) return;
+    if (e.key === 'Alt') { this.held.add('Alt'); e.preventDefault(); return; }
+    if ((e.key === 'Shift' || e.key === 'Control') && !e.repeat && this.camKind === 'orbit') { this.floorStep(e.key === 'Shift' ? 1 : -1); e.preventDefault(); return; }
+    if (e.ctrlKey || e.altKey) return;
+    if (e.code === 'KeyV') this.setCamera(CAMERAS[(CAMERAS.indexOf(this.camKind) + 1) % CAMERAS.length]);
+    if (e.code === 'KeyF') this.frameAll();
+    if (this.camKind === 'drone' && e.code === 'KeyC') this.setDroneMode(this.droneMode === 'pov' ? 'over' : 'pov');
+    if (this.camKind === 'drone' && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) { this.stepDrone(e.code === 'ArrowDown' ? 1 : -1); e.preventDefault(); }
+    if (FLY.has(e.code)) {
+      if (this.camKind !== 'orbit') this.setCamera('orbit');
+      this.held.add(e.code);
+      e.preventDefault();
+    }
+  };
+  private onKeyUp = (e: KeyboardEvent) => { this.held.delete(e.code); if (e.key === 'Alt') this.held.delete('Alt'); };
+  private onBlur = () => this.held.clear();
+
+  private lookAlong(d: THREE.Vector3) {
+    if (d.lengthSq() < 1e-8) return;
+    this.look.yaw = Math.atan2(d.y, d.x);
+    this.look.pitch = THREE.MathUtils.clamp(Math.atan2(d.z, Math.hypot(d.x, d.y)), -1.55, 1.55);
+    this.aimFree();
+  }
+  private aimFree() {
+    const { yaw, pitch } = this.look;
+    const d = new THREE.Vector3(Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch));
+    this.camera.up.set(0, 0, 1);
+    this.controls.target.copy(this.camera.position).addScaledVector(d, 4); // others read where the camera looks from the target
+    this.camera.lookAt(this.controls.target);
+    this.dirty = true;
+  }
+
+  /** Shift and Ctrl: the floor above or below, with the camera at a player's head height on it (as in the game). */
+  private floorStep(dir: number) {
+    const H = this.host.state();
+    const i = H.floor + dir;
+    if (!H.S || i < 0 || i >= H.S.floors.length) return;
+    this.camera.position.z = this.standZ(i) + HEAD;
+    this.aimFree();
+    this.host.setFollow(null);
+    this.host.setFloor(i);
+  }
+  /** The height players stand at on a floor, checked against the level when there is one. */
+  private standZ(i: number) { return this.levelFloorZ?.[i] ?? this.floorZ[i] ?? 0; }
+
+  private fly(dt: number) {
+    const held = this.held;
+    if (this.camKind !== 'orbit' || ![...held].some((k) => FLY.has(k))) return false;
+    const fwd = new THREE.Vector3(Math.cos(this.look.yaw), Math.sin(this.look.yaw), 0);
+    const right = new THREE.Vector3(fwd.y, -fwd.x, 0);
+    const m = new THREE.Vector3();
+    if (held.has('KeyW')) m.add(fwd);
+    if (held.has('KeyS')) m.sub(fwd);
+    if (held.has('KeyD')) m.add(right);
+    if (held.has('KeyA')) m.sub(right);
+    if (held.has('KeyE')) m.z += 1;
+    if (held.has('KeyQ')) m.z -= 1;
+    if (!m.lengthSq()) return false;
+    m.normalize().multiplyScalar((held.has('Alt') ? FLY_SLOW : FLY_SPEED) * dt);
+    this.camera.position.add(m);
+    this.aimFree();
+    this.focus = null;
+    return true;
+  }
+
+  resize() {
+    const r = (this.canvas.parentElement ?? this.canvas).getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1)); // sharper costs a lot of fill on big screens
+    this.renderer.setSize(r.width, r.height, false);
+    this.canvas.style.width = `${r.width}px`;
+    this.canvas.style.height = `${r.height}px`;
+    this.camera.aspect = r.width / Math.max(1, r.height);
+    this.camera.updateProjectionMatrix();
+    this.dirty = true;
+  }
+
+  // ---------- a round ----------
+
+  private buildRound(S: RoundState) {
+    this.built = true;
+    this.builtRound = S;
+    clear(this.roundGroup);
+    clear(this.dynGroup);
+    this.labels.innerHTML = '';
+    this.players.clear();
+    this.holes = [];
+    this.fortify = [];
+    this.effects = [];
+    this.drones = [];
+    this.lastFloor = -1;
+    if (this.drone && !S.gadgets.includes(this.drone)) this.drone = null; // another round
+    const r = S.round;
+    const clippingPlanes = this.clipPlanes;
+
+    this.floorZ = playerFloorZ(S);
+
+    // floor plans as flat layers
+    this.floorMeshes = S.floors.map((f, i) => this.floorMesh(f, i));
+
+    // holes the replay's hits opened (docs/format/destruction.md): a dark panel on the wall, from when it opened
+    const holeGeo = new THREE.PlaneGeometry(1, 1);
+    for (const hl of r.holes || []) {
+      if (!hl.origin || !hl.u || !hl.v || !hl.opened) continue;
+      const floorish = hl.surface === 'floor' || hl.surface === 'ceiling';
+      const mat = new THREE.MeshBasicMaterial({ color: floorish ? COLORS.floorHole : COLORS.hole, side: THREE.DoubleSide, transparent: true, opacity: 0.5, clippingPlanes, polygonOffset: true, polygonOffsetFactor: -2 });
+      const mesh = new THREE.Mesh(holeGeo, mat);
+      const u = new THREE.Vector3(hl.u.x, hl.u.y, hl.u.z).multiplyScalar(Math.max(0.12, hl.width || 0.3));
+      const v = new THREE.Vector3(hl.v.x, hl.v.y, hl.v.z).multiplyScalar(Math.max(0.12, hl.height || 0.3));
+      const n = new THREE.Vector3(hl.normal.x, hl.normal.y, hl.normal.z);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.makeBasis(u, v, n).setPosition(hl.origin.x, hl.origin.y, hl.origin.z);
+      mesh.visible = false;
+      this.roundGroup.add(mesh);
+      this.holes.push({ mesh, t: hl.opened.time });
+    }
+
+    for (const g of S.gadgets) {
+      if (!g.drone) continue;
+      const group = makeDrone(colorOf(S, g.owner), clippingPlanes);
+      group.visible = false;
+      this.roundGroup.add(group);
+      this.drones.push({ g, group });
+    }
+
+    // reinforcements and barricades: oriented panels (anchors measured on Y11S4 exports: reinforcements at the
+    // floor, barricades at the top of the opening; the object's own axes are Y up)
+    for (const g of S.gadgets) {
+      if (!g.fortify || !g.rotation) continue;
+      const size = FORTIFY_SIZE[g.type];
+      if (!size) continue;
+      const [w, h0, d] = size;
+      const isBarricade = g.type === 'barricade' || g.type === 'hatch cover';
+      const q = new THREE.Quaternion(g.rotation[0], g.rotation[1], g.rotation[2], g.rotation[3]);
+      if (g.type === 'barricade') {
+        const fz = this.floorZ[floorOf(S, g.pos.z - 1.2)] ?? g.pos.z - 2.2;
+        const above = g.pos.z - fz;
+        const h = above > 2.35 ? 1.45 : Math.max(1, Math.min(2.4, above)); // windows sit higher than doors
+        const gg = new THREE.BoxGeometry(w, h, d);
+        gg.translate(0, -h / 2, 0);
+        this.addFortify(gg, q, g, COLORS.barricade, 0.75);
+      } else {
+        const geo = new THREE.BoxGeometry(w, h0, d);
+        geo.translate(0, isBarricade ? -h0 / 2 : h0 / 2, 0);
+        this.addFortify(geo, q, g, isBarricade ? COLORS.barricade : COLORS.reinforcement, 0.92);
+      }
+    }
+
+    // players
+    for (const p of S.players) {
+      const fig = this.makeFigure(p);
+      this.dynGroup.add(fig.group);
+      this.players.set(p.name, fig);
+    }
+
+    // shots: one buffer of line segments, filled per frame
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(this.shotMax * 6), 3));
+    sg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(this.shotMax * 6), 3));
+    sg.setDrawRange(0, 0);
+    this.shots = new THREE.LineSegments(sg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }));
+    this.shots.frustumCulled = false;
+    this.dynGroup.add(this.shots);
+
+    // explosions and breaches
+    const fx = new THREE.SphereGeometry(1, 16, 12);
+    for (const e of S.effects) {
+      const mesh = new THREE.Mesh(fx, new THREE.MeshBasicMaterial({ color: e.kind === 'breach' ? 0xffd166 : 0xff6b3d, transparent: true, opacity: 0.5, depthWrite: false }));
+      mesh.position.set(e.pos.x, e.pos.y, e.pos.z);
+      mesh.visible = false;
+      this.dynGroup.add(mesh);
+      this.effects.push({ mesh, e });
+    }
+
+    // a new map: frame it and load its level
+    if (this.mapName !== S.mapName) {
+      this.mapName = S.mapName;
+      this.framed = false;
+      this.setModel(null);
+      void this.loadLevel(S.mapName);
+    } else if (this.model && this.grid) {
+      this.levelFloorZ = levelFloors(S, this.grid, this.floorZ);
+    }
+    if (!this.framed) this.frameRound();
+    this.applyFloors();
+    this.fitFortify();
+    this.rebuildCuts();
+  }
+
+  private floorMesh(f: Floor, i: number): FloorMesh {
+    const m = f.matrix, o = f.offset;
+    const det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+    const [w, h] = floorSize(f);
+    const toWorld = (u: number, v: number): [number, number] => {
+      const a = u - o[0], b = v - o[1];
+      return [(m[1][1] * a - m[0][1] * b) / det, (-m[1][0] * a + m[0][0] * b) / det];
+    };
+    const z = this.floorZ[i] - 0.03;
+    const corners = [toWorld(0, h), toWorld(w, h), toWorld(w, 0), toWorld(0, 0)];
+    if (!w || !h || !corners.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) { // the floor plan did not load
+      const empty = new THREE.Group() as unknown as FloorMesh; empty.material = { opacity: 1 }; this.roundGroup.add(empty); return empty;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap(([x, y]) => [x, y, z]), 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    let mat: THREE.MeshBasicMaterial;
+    if (f.img) {
+      const tex = new THREE.Texture(f.img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+    } else {
+      mat = new THREE.MeshBasicMaterial({ color: 0x1b2420, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+    }
+    const mesh = new THREE.Mesh(g, mat) as unknown as FloorMesh & THREE.Mesh;
+    mesh.renderOrder = -1;
+    this.roundGroup.add(mesh);
+    if (f.img) {
+      const next = this.floorZ[i + 1];
+      const height = Math.max(2.4, Math.min(3.2, next !== undefined ? next - this.floorZ[i] - 0.1 : 3));
+      mesh.walls = buildWalls(f, f.img, toWorld, this.floorZ[i], height, this.clipPlanes);
+      if (mesh.walls) this.roundGroup.add(mesh.walls);
+    }
+    if (f.grid) {
+      const grid = new THREE.GridHelper(400, 80, 0x3a414b, 0x2a3038);
+      grid.rotation.x = Math.PI / 2;
+      grid.position.set(...toWorld(w / 2, h / 2), z + 0.01);
+      this.roundGroup.add(grid);
+    }
+    return mesh;
+  }
+
+  private addFortify(geo: THREE.BufferGeometry, q: THREE.Quaternion, g: Gadget, color: number, opacity: number) {
+    const mat = new THREE.MeshLambertMaterial({ color, transparent: opacity < 1, opacity, clippingPlanes: this.clipPlanes });
+    if (g.type === 'reinforcement' || g.type === 'hatch reinforcement') cutMaterial(mat, 1, this.U); // blasts open them
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.quaternion.copy(q);
+    mesh.position.set(g.pos.x, g.pos.y, g.pos.z);
+    mesh.visible = false;
+    mesh.userData.own = { geo, q: q.clone(), pos: mesh.position.clone() };
+    this.roundGroup.add(mesh);
+    this.fortify.push({ mesh, g });
+  }
+
+  /** Sizes each reinforcement to the wall panel (or hatch) of the level it sits on: the replay gives only its anchor,
+   * and panels differ (1.6 to 2.4 m wide, 3 m tall). Without a level, the replay's own shape is kept. */
+  private fitFortify() {
+    for (const f of this.fortify) {
+      const g = f.g, own = f.mesh.userData.own as { geo: THREE.BufferGeometry; q: THREE.Quaternion; pos: THREE.Vector3 } | undefined;
+      const kind = g.type === 'reinforcement' ? 'wall' : g.type === 'hatch reinforcement' ? 'floor' : null;
+      if (!kind || !own) continue;
+      let best: { pn: Panel; out: number } | null = null;
+      const gp = [g.pos.x, g.pos.y, g.pos.z];
+      for (const pn of this.panels) {
+        if (kind === 'wall' ? pn.shape !== 'wall' : !isHatch(pn)) continue;
+        const out = [0, 1, 2].reduce((a, k) => a + Math.max(pn.min[k] - gp[k], 0, gp[k] - pn.max[k]) ** 2, 0);
+        if (out < 0.3 * 0.3 && (!best || out < best.out)) best = { pn, out };
+      }
+      if (f.mesh.geometry !== own.geo) f.mesh.geometry.dispose();
+      if (!best) {
+        f.mesh.geometry = own.geo; f.mesh.quaternion.copy(own.q); f.mesh.position.copy(own.pos);
+        continue;
+      }
+      const { min, max } = best.pn;
+      const e = [0, 1, 2].map((k) => max[k] - min[k]);
+      const thin = e[0] < e[1] ? 0 : 1; // the wall's thickness axis
+      const size = kind === 'wall' ? e.map((v, k) => (k === thin ? v + 0.1 : v + 0.02)) : [e[0] + 0.02, e[1] + 0.02, Math.max(0.12, e[2] + 0.1)];
+      f.mesh.geometry = new THREE.BoxGeometry(size[0], size[1], size[2]);
+      f.mesh.quaternion.identity();
+      f.mesh.position.set((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+    }
+  }
+
+  private frameRound() {
+    const S = this.host.state().S;
+    if (!S) return;
+    const box = new THREE.Box3();
+    for (const p of S.players) for (let k = 0; k < p.samples.length; k += 10) { const q = p.samples[k]; box.expandByPoint(new THREE.Vector3(q.x, q.y, q.z)); }
+    if (box.isEmpty()) return;
+    const c = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const r = Math.max(20, Math.hypot(size.x, size.y) * 0.75);
+    this.controls.target.copy(c);
+    this.camera.position.set(c.x - r * 0.35, c.y - r * 0.75, c.z + r * 0.8);
+    if (this.camKind === 'orbit') this.lookAlong(c.clone().sub(this.camera.position));
+    else this.controls.update();
+    this.framed = true;
+    this.dirty = true;
+  }
+
+  // ---------- figures and drones ----------
+
+  private makeFigure(p: Player): Figure {
+    const clippingPlanes = this.clipPlanes;
+    const color = new THREE.Color(p.color);
+    const group = new THREE.Group();
+    // the figure is cut away above the shown floor like the level; its outline (ghost) is not, and shows through
+    const bodyMat = new THREE.MeshLambertMaterial({ color, clippingPlanes });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1, 4, 10), bodyMat);
+    body.rotation.x = Math.PI / 2; // capsule axis along z
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), bodyMat);
+    const outline = ghostMaterial(color);
+    for (const part of [body, head]) {
+      const g = new THREE.Mesh(part.geometry, outline);
+      g.renderOrder = 20;
+      part.add(g);
+    }
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.35, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, clippingPlanes }));
+    nose.rotation.z = -Math.PI / 2; // points along +x
+    const aimGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]);
+    const aim = new THREE.Line(aimGeo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 }));
+    aim.frustumCulled = false;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 6, 24), new THREE.MeshBasicMaterial({ color, clippingPlanes }));
+    ring.visible = false;
+    const mark = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.04, 6, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
+    mark.renderOrder = 21;
+    mark.visible = false; // the player the followed player is aiming at
+    const ghostMat = new THREE.MeshLambertMaterial({ color: 0x5b636e, transparent: true, opacity: 0.6, clippingPlanes });
+    const corpse = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 1, 4, 8), ghostMat);
+    corpse.rotation.z = Math.PI / 2;
+    corpse.visible = false;
+    const facing = new THREE.Group(); // turns with yaw
+    facing.add(nose);
+    group.add(body, head, facing, aim, ring, mark, corpse);
+    const label = document.createElement('div');
+    label.className = `rv-lbl3d side-${p.side}`;
+    label.textContent = p.name;
+    this.labels.appendChild(label);
+    return { group, body, head, nose, facing, aim, ring, mark, corpse, label, outline, p };
+  }
+
+  private updateFigure(S: RoundState, fig: Figure, t: number, o: Layers, clipZ: number, follow: string | null): Info | null {
+    const p = fig.p;
+    const s = sampleAt(p, t);
+    const g = fig.group;
+    if (!s || s.gone) { g.visible = false; fig.label.hidden = true; return null; }
+    g.visible = true;
+    const st = statusAt(p, t);
+    const dead = !!s.dead || st.dead;
+    const above = s.z > clipZ + 0.2; // on a floor that is cut away: only the outline shows
+    const xray = this.xray && this.camKind !== 'drone'; // the drone camera shows only what it could see
+    fig.outline.visible = xray && !dead;
+    for (const part of [fig.body, fig.head]) part.children[0].visible = xray && !dead;
+    fig.away = above || floorOf(S, s.z + 0.3) !== this.host.state().floor;
+    g.position.set(s.x, s.y, s.z);
+    const followed = follow === p.name;
+    const prone = s.stance < -0.5 || st.downed;
+    const h = dead ? 0 : prone ? 0.5 : eyeHeight(s.stance) + 0.2;
+    fig.body.visible = fig.head.visible = fig.facing.visible = !dead;
+    fig.corpse.visible = dead;
+    fig.aim.visible = !dead && o.aim && !above && !(followed && this.camKind === 'eyes');
+    if (dead) {
+      fig.corpse.position.set(0, 0, 0.2);
+      fig.corpse.rotation.set(0, 0, ((s.yaw || 0) * Math.PI) / 180 - Math.PI / 2);
+    } else if (prone) {
+      const yaw = ((s.yaw || 0) * Math.PI) / 180;
+      fig.body.rotation.set(0, 0, yaw - Math.PI / 2); // the capsule's axis (y) along the facing
+      fig.body.scale.set(1, 1, 1);
+      fig.body.position.set(-Math.cos(yaw) * 0.2, -Math.sin(yaw) * 0.2, 0.3);
+      fig.head.position.set(Math.cos(yaw) * 0.75, Math.sin(yaw) * 0.75, 0.35);
+    } else {
+      fig.body.rotation.set(Math.PI / 2, 0, 0);
+      const H = Math.max(0.5, h - 0.25); // the body below the head; the capsule is 1.56 m tall unscaled
+      fig.body.scale.set(1, H / 1.56, 1);
+      fig.body.position.set(0, 0, H / 2);
+      fig.head.position.set(0, 0, h - 0.05);
+    }
+    fig.facing.rotation.z = ((s.yaw || 0) * Math.PI) / 180;
+    fig.facing.position.set(0, 0, Math.max(0.3, h - 0.45));
+    fig.nose.position.set(0.38, 0, 0);
+    fig.nose.visible = true; // chase() hides it, and fades the body, when its camera is pressed against this player
+    const bm = fig.body.material as THREE.MeshLambertMaterial;
+    if (bm.opacity !== 1) { bm.opacity = 1; bm.transparent = false; }
+    fig.ring.visible = st.downed && !dead;
+    fig.ring.position.set(0, 0, 0.05);
+    const eye = new THREE.Vector3(0, 0, prone ? 0.35 : h - 0.12);
+    if (fig.aim.visible) {
+      const len = followed ? (this.aimHit ? this.aimHit.dist : 12) : 4; // the followed player's aim runs to what it meets
+      const d = aimDir(s).multiplyScalar(len);
+      const pos = fig.aim.geometry.attributes.position as THREE.BufferAttribute;
+      pos.setXYZ(0, eye.x, eye.y, eye.z);
+      pos.setXYZ(1, eye.x + d.x, eye.y + d.y, eye.z + d.z);
+      pos.needsUpdate = true;
+    }
+    const scale = followed ? 1.2 : 1;
+    fig.body.scale.x = scale;
+    fig.body.scale.z = scale;
+    return { s, dead, eye: eye.add(g.position), followed };
+  }
+
+  // ---------- the drone camera ----------
+
+  /** The round's drones out at time t (placed, not yet destroyed or picked up), in the order they came out. */
+  private dronesOut(t: number): Gadget[] {
+    const S = this.host.state().S;
+    return S ? S.gadgets.filter((g) => g.drone && t >= g.start && t <= g.end).sort((a, b) => a.start - b.start) : [];
+  }
+  /** The followed player's drone if one is out, else the first out (or the round's first). */
+  private firstDrone(): Gadget | null {
+    const H = this.host.state();
+    if (!H.S) return null;
+    const out = this.dronesOut(H.t);
+    const all = H.S.gadgets.filter((g) => g.drone);
+    return out.find((g) => g.owner === H.follow) || out[0] || all[0] || null;
+  }
+  stepDrone(dir: number) {
+    const H = this.host.state();
+    if (!H.S) return;
+    const list = this.dronesOut(H.t);
+    const pool = list.length ? list : H.S.gadgets.filter((g) => g.drone).sort((a, b) => a.start - b.start);
+    if (!pool.length) return;
+    const i = this.drone ? pool.indexOf(this.drone) : -1;
+    this.drone = pool[i < 0 ? (dir > 0 ? 0 : pool.length - 1) : (i + dir + pool.length) % pool.length];
+    this.droneLook.yaw = 0; this.droneLook.pitch = 0;
+    Object.assign(this.droneOrbit, { yaw: 0, pitch: 0.5 });
+    this.camInit = false;
+    if (this.camKind !== 'drone') this.setCamera('drone');
+    else this.frame();
+  }
+
+  private droneEye(g: Gadget, t: number) {
+    const p = gadgetPos(g, Math.min(Math.max(t, g.start), g.end));
+    const pov = this.droneMode === 'pov';
+    const yaw = ((p.yaw ?? 0) * Math.PI) / 180 + (pov ? this.droneLook.yaw : 0);
+    const pitch = pov ? this.droneLook.pitch : 0;
+    return {
+      pos: new THREE.Vector3(p.x, p.y, p.z + DRONE_EYE),
+      dir: new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch)),
+    };
+  }
+
+  /** Puts the camera on the chosen drone, looking where it faces. */
+  private droneCam(dt: number) {
+    const g = this.drone;
+    const U = this.U;
+    U.uPeekOn.value = 0;
+    if (this.camKind !== 'drone' || !g) return false;
+    const sight = this.droneEye(g, this.host.state().t);
+    this.droneSight = sight;
+    let pos = sight.pos, target = sight.pos.clone().addScaledVector(sight.dir, 6);
+    if (this.droneMode === 'over') {
+      // behind and above the drone at the user's swing, looking past it the way it faces. The camera goes through
+      // furniture and walls freely: the peek leaves out whatever lies between it and the drone
+      const O = this.droneOrbit;
+      const yaw = Math.atan2(sight.dir.y, sight.dir.x) + O.yaw, dist = O.dist;
+      const back = new THREE.Vector3(-Math.cos(yaw) * Math.cos(O.pitch), -Math.sin(yaw) * Math.cos(O.pitch), Math.sin(O.pitch));
+      const pivot = sight.pos.clone();
+      pos = pivot.clone().addScaledVector(back, dist);
+      target = pivot.clone().addScaledVector(new THREE.Vector3(Math.cos(yaw), Math.sin(yaw), 0), Math.min(0.6, dist * 0.3)).setZ(pivot.z - dist * 0.12); // the drone a little over the middle, clear of the panel
+    }
+    if (!this.camInit) { this.camPos.copy(pos); this.camTarget.copy(target); this.camInit = true; }
+    const k = 1 - Math.exp(-dt * 30);
+    this.camPos.lerp(pos, k);
+    this.camTarget.lerp(target, k);
+    this.camera.position.copy(this.camPos);
+    this.camera.up.set(0, 0, 1);
+    this.camera.lookAt(this.camTarget);
+    this.controls.target.copy(this.camTarget); // the free camera carries on from here
+    if (this.droneMode === 'over') {
+      U.uPeekOn.value = 1;
+      U.uPeekA.value.copy(this.camPos);
+      U.uPeekB.value.copy(sight.pos);
+      U.uPeekFloor.value = sight.pos.z - DRONE_EYE + 0.04;
+    }
+    return this.camPos.distanceToSquared(pos) > 1e-6 || this.camTarget.distanceToSquared(target) > 1e-6;
+  }
+
+  private droneInfo(seen: string[] | null): DroneInfo | null {
+    if (this.camKind !== 'drone') return null;
+    const H = this.host.state();
+    const S = H.S, g = this.drone;
+    if (!S || !g) return { index: -1, count: 0, out: false, owner: '', type: '', floor: '', when: 'out', start: 0, end: 0, removed: false, sees: null };
+    if (seen) this.lastSeen = seen;
+    const t = H.t;
+    const out = this.dronesOut(t);
+    const i = out.indexOf(g);
+    const all = S.gadgets.filter((x) => x.drone);
+    const at = gadgetPos(g, Math.min(Math.max(t, g.start), g.end));
+    const when = t < g.start ? 'before' : t > g.end ? 'after' : 'out';
+    return {
+      index: i >= 0 ? i : all.indexOf(g), count: i >= 0 ? out.length : all.length, out: i >= 0, owner: g.owner, type: g.type,
+      floor: (S.floors[floorOf(S, at.z + 0.3)] || { name: '' }).name, when, start: g.start, end: g.end, removed: g.removed,
+      sees: when === 'out' ? this.lastSeen : null,
+    };
+  }
+
+  // ---------- per frame ----------
+
+  /** With a level, only the top-down camera cuts away the floors over the shown one. The free, follow and eyes
+   * cameras can be placed where other floors are not in the way, so they draw the whole building, ceilings and
+   * skylights included. Without a level the floor plans' walls are always cut at the shown floor. */
+  private levelClip() {
+    if (!this.model) return this.clipZ;
+    return this.camKind === 'top' ? this.clipZ : 1e6;
+  }
+
+  private shownFloorClip(S: RoundState, i: number) {
+    const f = S.floors[i];
+    if (!f) return 1e6;
+    const base = this.floorZ[i] ?? 0;
+    const next = this.floorZ[i + 1];
+    // under the ceiling's beams and joists (a cut through them leaves dark stripes), over everyone's heads; without a
+    // level, the floor plan's own walls are 2.4 to 3.2 m tall
+    if (!this.model) return next !== undefined ? next - 0.15 : base + 3.2;
+    return Math.min(next !== undefined ? next - 0.15 : Infinity, base + 2.35);
+  }
+
+  private applyFloors() {
+    const floor = this.host.state().floor;
+    const showPlan = !this.model || this.planUnder;
+    this.floorMeshes.forEach((m, i) => {
+      if (m.walls) m.walls.visible = !this.model && i <= floor;
+      m.visible = showPlan && (this.model ? i === floor : i <= floor);
+      m.material.opacity = i === floor ? (this.model ? 0.5 : 1) : 0.18;
+      m.position.z = this.model ? -0.12 : 0; // under the level's own floor, not fighting it
+    });
+  }
+
+  /** Brings the scene to the session's round, time, floor and layers. Called on every change of the session. */
+  frame() {
+    if (this.disposed) return;
+    const H = this.host.state();
+    const S = H.S;
+    if (!S) return;
+    if (!this.built || this.builtRound !== S || this.builtRev !== H.rev) { this.builtRev = H.rev; this.buildRound(S); }
+    const t = H.t;
+    const o = H.layers;
+    const clipZ = this.shownFloorClip(S, H.floor);
+    this.clipZ = clipZ;
+    this.clip.constant = clipZ;
+    if (this.lastFloor !== H.floor) { this.lastFloor = H.floor; this.applyFloors(); }
+
+    for (const h of this.holes) h.mesh.visible = !this.model && t >= h.t;
+    this.U.uTime.value = t;
+    for (const f of this.fortify) f.mesh.visible = t >= f.g.start && t <= f.g.end; // panels are the structure in 3D: always on
+
+    let followInfo: Info | null = null;
+    for (const fig of this.players.values()) {
+      const info = this.updateFigure(S, fig, t, o, clipZ, H.follow);
+      if (info && info.followed) followInfo = info;
+    }
+    this.followInfo = followInfo && !followInfo.dead ? followInfo : null;
+    this.aimTarget(followInfo, H.follow, o);
+
+    // shots in the last moments, longer ones for the followed player
+    const shots = this.shots!;
+    const pos = shots.geometry.attributes.position as THREE.BufferAttribute, col = shots.geometry.attributes.color as THREE.BufferAttribute;
+    let n = 0;
+    if (o.shots) {
+      const c = new THREE.Color();
+      for (let i = firstAfter(S.shots, t - SHOT_SECONDS * 2); i < S.shots.length && S.shots[i].t <= t && n < this.shotMax; i++) {
+        const q = S.shots[i];
+        if (q.o.z > clipZ + 0.5) continue;
+        c.set(colorOf(S, q.player));
+        const r = q.r || 40;
+        pos.setXYZ(2 * n, q.o.x, q.o.y, q.o.z);
+        pos.setXYZ(2 * n + 1, q.o.x + q.d.x * r, q.o.y + q.d.y * r, q.o.z + q.d.z * r);
+        col.setXYZ(2 * n, 1, 1, 0.85);
+        col.setXYZ(2 * n + 1, c.r, c.g, c.b);
+        n++;
+      }
+    }
+    shots.geometry.setDrawRange(0, n * 2);
+    pos.needsUpdate = col.needsUpdate = true;
+
+    for (const fx of this.effects) {
+      const dt = t - fx.e.t;
+      const on = o.effects && dt >= 0 && dt < EFFECT_SECONDS && fx.e.pos.z <= clipZ + 1;
+      fx.mesh.visible = on;
+      if (on) {
+        const k = dt / EFFECT_SECONDS;
+        fx.mesh.scale.setScalar((fx.e.kind === 'breach' ? 1.6 : 3) * (0.3 + k));
+        (fx.mesh.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k);
+      }
+    }
+
+    for (const d of this.drones) {
+      const g = d.g;
+      const through = this.camKind === 'drone' && this.drone === g && this.droneMode === 'pov';
+      const on = !through && t >= g.start && t <= g.end && (o.gadgets || this.camKind === 'drone');
+      d.group.visible = on;
+      if (!on) continue;
+      const p = gadgetPos(g, t);
+      d.group.position.set(p.x, p.y, p.z);
+      d.group.rotation.z = ((p.yaw ?? 0) * Math.PI) / 180;
+    }
+    // the chosen drone, ringed so it is easy to find from over it
+    const chosen = this.camKind === 'drone' && this.droneMode === 'over' && this.drones.find((d) => d.g === this.drone);
+    this.droneRing.visible = !!chosen && chosen.group.visible;
+    if (chosen && this.droneRing.visible) this.droneRing.position.copy(chosen.group.position).setZ(chosen.group.position.z + 0.01);
+    this.emitUi(this.droneInfo(null));
+
+    if (this.followName !== H.follow && this.camKind !== 'drone') { this.followName = H.follow; this.camInit = false; }
+    this.dirty = true; // tick() draws it, and moves the follow camera
+  }
+
+  /** Where the followed player's aim meets the level, and which player (if any) is in their sights. */
+  private aimTarget(f: Info | null, follow: string | null, o: Layers) {
+    for (const fig of this.players.values()) fig.mark.visible = false;
+    if (!f || f.dead) { this.aimHit = null; this.hitMarker.visible = false; this.aimedAlong = null; return; }
+    const d = aimDir(f.s);
+    const dist = this.rayLevel(f.eye, d, 80, 'aim');
+    this.aimHit = dist === null ? null : { dist, point: f.eye.clone().addScaledVector(d, dist) };
+    // in the eyes camera a hit a step away would fill the view
+    this.hitMarker.visible = !!this.aimHit && o.aim && !(this.camKind === 'eyes' && this.aimHit.dist < 2);
+    if (this.aimHit) this.hitMarker.position.copy(this.aimHit.point);
+    // a player within 0.6 m of the aim line, nearer than the wall it meets
+    let best: { fig: Figure; along: number } | null = null;
+    const toward = new THREE.Vector3();
+    for (const fig of this.players.values()) {
+      if (fig.p.name === follow || !fig.group.visible || fig.corpse.visible) continue;
+      toward.copy(fig.group.position).setZ(fig.group.position.z + 1.2).sub(f.eye);
+      const along = toward.dot(d);
+      if (along <= 0 || (this.aimHit && along > this.aimHit.dist + 0.5)) continue;
+      const off = Math.sqrt(Math.max(0, toward.lengthSq() - along * along));
+      if (off < 0.6 && (!best || along < best.along)) best = { fig, along };
+    }
+    if (best) { best.fig.mark.visible = true; best.fig.mark.position.set(0, 0, 0.08); }
+    this.aimedAlong = best ? best.along : null;
+  }
+
+  /** Eases the follow and eyes cameras towards where they should be: behind the player's shoulder, looking along
+   * their aim at a point between them and what they aim at (follow), or at their eyes (eyes). */
+  private chase(dt: number) {
+    const f = this.followInfo;
+    if (!f || (this.camKind !== 'follow' && this.camKind !== 'eyes')) return false;
+    const d = aimDir(f.s);
+    const pos = new THREE.Vector3(), target = new THREE.Vector3();
+    const eyes = this.camKind === 'eyes';
+    if (eyes) {
+      pos.copy(f.eye);
+      target.copy(f.eye).addScaledVector(d, 10);
+    } else {
+      const C = this.chaseO;
+      const yaw = Math.atan2(d.y, d.x) + C.yaw;
+      const pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(d.z, -1, 1)) * 0.8 + C.pitch, -1.35, 1.35);
+      const back = new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch)).negate();
+      const right = new THREE.Vector3(Math.sin(yaw), -Math.cos(yaw), 0);
+      const pivot = f.eye.clone().addScaledVector(right, 0.35).add(new THREE.Vector3(0, 0, 0.3)); // over the right shoulder
+      // aiming at someone: pull back so both are in view
+      let dist = this.aimedAlong ? Math.max(C.dist, Math.min(14, this.aimedAlong * 0.45)) : C.dist;
+      const wall = this.rayLevel(pivot, back, dist + 0.3, 'cam'); // keep the camera on the player's side of walls
+      if (wall !== null) dist = Math.max(0.5, wall - 0.25);
+      pos.copy(pivot).addScaledVector(back, dist);
+      const ahead = this.aimedAlong ?? (this.aimHit ? Math.min(this.aimHit.dist, 18) : 10);
+      target.copy(f.eye).addScaledVector(d, Math.max(2.5, ahead * (this.aimedAlong ? 0.5 : 0.55)));
+    }
+    if (!this.camInit) { this.camPos.copy(pos); this.camTarget.copy(target); this.camInit = true; }
+    this.camPos.lerp(pos, 1 - Math.exp(-dt * (eyes ? 30 : 7)));
+    this.camTarget.lerp(target, 1 - Math.exp(-dt * (eyes ? 30 : 9)));
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camTarget);
+    // with the camera pressed up against the player (a tight room), see through them
+    const fig = this.players.get(this.host.state().follow ?? '');
+    if (fig) {
+      const near = !eyes && this.camera.position.distanceTo(f.eye) < 1.5;
+      const bm = fig.body.material as THREE.MeshLambertMaterial;
+      bm.transparent = near;
+      bm.opacity = near ? 0.25 : 1;
+      fig.nose.visible = !near && !eyes;
+    }
+    return this.camPos.distanceToSquared(pos) > 1e-5 || this.camTarget.distanceToSquared(target) > 1e-5;
+  }
+
+  /** Glides the free camera to a double-clicked spot. */
+  private focusStep(dt: number) {
+    const F = this.focus;
+    if (!F) return false;
+    const k = 1 - Math.exp(-dt * 8);
+    this.camera.position.lerp(F.pos, k);
+    this.lookAlong(F.target.clone().sub(this.camera.position));
+    if (this.camera.position.distanceToSquared(F.pos) < 1e-4) this.focus = null;
+    return true;
+  }
+
+  // Frames are drawn only when something changed or the camera is moving.
+  private tick = (now: number) => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.tick);
+    const dt = Math.min(0.1, Math.max(0, (now - this.lastTick) / 1000));
+    this.lastTick = now;
+    if (!this.built) return;
+    let moving = this.fly(dt);
+    moving = this.focusStep(dt) || moving;
+    moving = this.chase(dt) || moving;
+    moving = this.droneCam(dt) || moving;
+    if (this.controls.enabled && this.controls.update()) moving = true;
+    if (this.dirty || moving) {
+      this.dirty = false;
+      // inside the shown floor (follow, eyes, or flying through a room) the ceiling and skylights stay: only a camera
+      // above the floor needs the levels over it cut away
+      this.clip.constant = this.levelClip();
+      this.renderer.render(this.scene, this.camera);
+      this.emitUi(this.droneInfo(this.placeLabels()));
+    }
+  };
+
+  private placeLabels(): string[] | null {
+    const H = this.host.state();
+    const S = H.S;
+    if (!S) return null;
+    const o = H.layers;
+    const r = this.canvas.getBoundingClientRect();
+    const drone = this.camKind === 'drone' && !!this.drone;
+    const seen: string[] | null = drone ? [] : null;
+    const tmp = new THREE.Vector3();
+    for (const fig of this.players.values()) {
+      const show = (o.names || drone) && fig.group.visible && !(this.camKind === 'eyes' && H.follow === fig.p.name);
+      if (!show) { fig.label.hidden = true; continue; }
+      if (drone && !this.inSight(fig)) { fig.label.hidden = true; continue; }
+      if (seen && !fig.corpse.visible) seen.push(fig.p.name);
+      tmp.copy(fig.group.position);
+      tmp.z += 2.1;
+      tmp.project(this.camera);
+      if (tmp.z > 1 || Math.abs(tmp.x) > 1.1 || Math.abs(tmp.y) > 1.1) { fig.label.hidden = true; continue; }
+      if (drone && !o.names) { fig.label.hidden = true; continue; }
+      fig.label.hidden = false;
+      fig.label.style.transform = `translate(${((tmp.x + 1) / 2) * r.width}px, ${((1 - tmp.y) / 2) * r.height}px) translate(-50%, -100%)`;
+      fig.label.classList.toggle('dead', fig.corpse.visible);
+      fig.label.classList.toggle('followed', H.follow === fig.p.name);
+      fig.label.classList.toggle('away', !!fig.away);
+      fig.label.classList.toggle('aimed', fig.mark.visible);
+      const fl = fig.away ? (S.floors[floorOf(S, fig.group.position.z + 0.3)] || { name: '' }).name : '';
+      if ((fig.label.dataset.floor ?? '') !== fl) { if (fl) fig.label.dataset.floor = fl; else delete fig.label.dataset.floor; }
+    }
+    return seen;
+  }
+
+  /** The drone camera sees some of this player: their head or chest with nothing of the level in between. */
+  private inSight(fig: Figure) {
+    const D = this.droneSight;
+    if (!D) return false;
+    const from = D.pos, to = new THREE.Vector3(), dir = new THREE.Vector3();
+    for (const part of [fig.head, fig.body, fig.corpse]) {
+      if (!part.visible) continue;
+      part.getWorldPosition(to);
+      dir.copy(to).sub(from);
+      const dist = dir.length();
+      if (dist < 0.01) return true;
+      dir.divideScalar(dist);
+      if (dir.dot(D.dir) < Math.cos(((DRONE_FOV / 2 + 15) * Math.PI) / 180)) continue; // behind or beside the drone's camera
+      const hit = this.rayLevel(from, dir, dist, null);
+      if (hit === null || hit > dist - 0.3) return true;
+    }
+    return false;
+  }
+
+  // ---------- the pointer: look, swing, follow, focus ----------
+
+  private ndc(e: MouseEvent) {
+    const r = this.canvas.getBoundingClientRect();
+    return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+  private onDown = (e: PointerEvent) => { this.downAt = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY }; };
+  private onMove = (e: PointerEvent) => {
+    const D = this.downAt;
+    if (!D || !e.buttons) return;
+    const dx = e.clientX - D.lx, dy = e.clientY - D.ly;
+    D.lx = e.clientX; D.ly = e.clientY;
+    if (this.camKind === 'orbit') { // look around, as in the game
+      this.look.yaw -= dx * 0.004;
+      this.look.pitch = THREE.MathUtils.clamp(this.look.pitch - dy * 0.004, -1.55, 1.55);
+      this.focus = null;
+      this.aimFree();
+    } else if (this.camKind === 'drone') {
+      if (this.droneMode === 'over') {
+        this.droneOrbit.yaw -= dx * 0.006;
+        this.droneOrbit.pitch = THREE.MathUtils.clamp(this.droneOrbit.pitch + dy * 0.005, -0.15, 1.45);
+      } else {
+        this.droneLook.yaw -= dx * 0.004;
+        this.droneLook.pitch = THREE.MathUtils.clamp(this.droneLook.pitch - dy * 0.004, -1.2, 1.2);
+      }
+      this.dirty = true;
+    } else if (this.camKind === 'follow') {
+      this.chaseO.yaw -= dx * 0.006;
+      this.chaseO.pitch = THREE.MathUtils.clamp(this.chaseO.pitch + dy * 0.005, -1.2, 1.2);
+    }
+  };
+  private onWheel = (e: WheelEvent) => {
+    if (this.camKind === 'orbit') { // the camera down and up, as in the game
+      e.preventDefault();
+      this.camera.position.z -= Math.sign(e.deltaY) * (this.held.has('Alt') ? 0.1 : 0.4);
+      this.focus = null;
+      this.aimFree();
+      return;
+    }
+    if (this.camKind === 'drone' && this.droneMode === 'over') {
+      e.preventDefault();
+      this.droneOrbit.dist = THREE.MathUtils.clamp(this.droneOrbit.dist * Math.exp(e.deltaY * 0.0012), 0.5, 15);
+      this.dirty = true;
+      return;
+    }
+    if (this.camKind !== 'follow') return;
+    e.preventDefault();
+    this.chaseO.dist = THREE.MathUtils.clamp(this.chaseO.dist * Math.exp(e.deltaY * 0.0012), 1.2, 40);
+  };
+  private onUp = (e: PointerEvent) => {
+    const D = this.downAt;
+    this.downAt = null;
+    if (!D || Math.hypot(e.clientX - D.x, e.clientY - D.y) > 4) return;
+    // a click: follow the player under the pointer
+    this.ray.setFromCamera(this.ndc(e), this.camera);
+    let best: { d: number; name: string } | null = null;
+    for (const fig of this.players.values()) {
+      if (!fig.group.visible) continue;
+      const c = fig.group.position.clone().add(new THREE.Vector3(0, 0, 0.9));
+      const d = this.ray.ray.distanceToPoint(c);
+      if (d < 0.9 && (!best || d < best.d)) best = { d, name: fig.p.name };
+    }
+    if (best) { const f = this.host.state().follow; this.host.setFollow(f === best.name ? null : best.name); }
+  };
+  private onDbl = (e: MouseEvent) => {
+    if (this.camKind === 'follow') { this.chaseO.yaw = 0; this.chaseO.pitch = 0; this.chaseO.dist = 4.5; return; }
+    if (this.camKind === 'drone') { this.droneLook.yaw = 0; this.droneLook.pitch = 0; Object.assign(this.droneOrbit, { yaw: 0, pitch: 0.5, dist: 1.6 }); this.dirty = true; return; }
+    if (this.camKind === 'eyes') return;
+    this.ray.setFromCamera(this.ndc(e), this.camera);
+    const R = this.ray.ray;
+    let dist = this.rayLevel(R.origin, R.direction, 1500, null);
+    if (dist === null) { // no level: the shown floor's plane
+      const z = this.floorZ[this.host.state().floor] ?? 0;
+      const tz = (z - R.origin.z) / R.direction.z;
+      dist = tz > 0 ? tz : null;
+    }
+    if (dist === null) { this.frameRound(); return; }
+    const target = R.origin.clone().addScaledVector(R.direction, dist);
+    const offset = this.camera.position.clone().sub(target);
+    offset.setLength(Math.min(offset.length(), 4)); // stop a few metres short, still looking at it
+    this.focus = { target, pos: target.clone().add(offset) };
+  };
+
+  // ---------- the level ----------
+
+  /** Loads the level of the map (desktop: built from the user's game; else one picked from disk earlier). */
+  private async loadLevel(map: string) {
+    const token = ++this.levelToken;
+    try {
+      const buf = await this.host.level(map);
+      if (token !== this.levelToken || this.mapName !== map || this.disposed) return;
+      if (buf && buf.byteLength) await this.parseModel(buf, map);
+      else {
+        const stored = await storedModel(map);
+        if (stored && token === this.levelToken && this.mapName === map) await this.parseModel(stored, 'stored');
+      }
+    } catch (e) {
+      this.host.status(`${(e as Error).message || e}`);
+    }
+  }
+  /** Loads the level again (after the 3D maps were rebuilt). */
+  refreshLevel() {
+    if (!this.mapName) return;
+    this.setModel(null);
+    void this.loadLevel(this.mapName);
+  }
+  /** A level picked from disk (.glb): shown now and kept in this window's storage for later rounds on the map. */
+  async loadModelFile(file: File) {
+    const map = this.mapName;
+    if (!map) return;
+    const buf = await file.arrayBuffer();
+    await this.parseModel(buf, file.name);
+    try { await storeModel(map, buf); } catch { /* storage full: still shown */ }
+  }
+
+  private parseModel(buf: ArrayBuffer, name: string): Promise<void> {
+    return new Promise((resolve) => {
+      new GLTFLoader().parse(buf, '', (gltf) => {
+        if (this.disposed) { resolve(); return; }
+        const root = gltf.scene;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const json = (gltf.parser as any)?.json ?? {};
+        const gen = json.asset?.generator || '';
+        if (/heat3d/iu.test(gen)) {
+          // heat3d-r6-maps writes the replay's (x, y, z) as (x, z, y): swap back
+          root.matrixAutoUpdate = false;
+          root.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+        } else {
+          // r6-maps writes ordinary glTF (Y up): the replay's (x, y, z) as (x, z, -y)
+          root.rotation.x = Math.PI / 2;
+        }
+        const mats = new Map<string, THREE.Material>(); // one material per part, flat shaded (the levels carry no normals)
+        let hatches = false;
+        root.traverse((o) => { if (/breakablehatch/u.test(`${o.name}`.toLowerCase().replace(/[^a-z]/gu, ''))) hatches = true; });
+        const hide: THREE.Object3D[] = [];
+        root.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          const part = partOf(o, hatches);
+          if (part === 'decor') { hide.push(o); return; } // paintings, posters, mirrors: they only hide the walls
+          // Destructible floors are steel joists on an untextured plate; the boards over them, where players stand,
+          // are made by the game like a soft wall's plaster. The plate's top lifted 8 cm stands for them (Kafe 3F:
+          // plate 8.71 m, joist tops 8.75 m, feet 8.80 m). glTF is Y up, so up is +y here.
+          if (part === 'plate' && /ground/u.test(o.name.toLowerCase())) m.geometry.translate(0, PLATE_LIFT, 0);
+          if (!mats.has(part)) mats.set(part, levelMaterial(part, this.clipPlanes, this.U));
+          m.material = mats.get(part)!;
+          if (part === 'window') o.renderOrder = 5; // glass after the solid level
+        });
+        for (const o of hide) o.removeFromParent();
+        const ex = json.asset?.extras || {};
+        this.panels = (ex.r6maps && ex.r6maps.panels) || [];
+        this.objects = new Set(((ex.r6maps && ex.r6maps.objects) || []).map(String));
+        this.inputs = (ex.r6maps && ex.r6maps.inputs) || {};
+        root.updateMatrixWorld(true);
+        markRaised(this.panels, buildGrid(root));
+        const slabs = this.panels.filter(isSlab).slice(0, 128);
+        slabs.forEach((pn, i) => { this.U.uSlabs.value[2 * i].set(pn.min[0], pn.min[1], pn.min[2], 0); this.U.uSlabs.value[2 * i + 1].set(pn.max[0], pn.max[1], pn.max[2], 0); });
+        this.U.uSlabCount.value = slabs.length;
+        const level = new THREE.Group();
+        level.add(root, panelSurfaces(this.panels, this.clipPlanes, this.U));
+        level.updateMatrixWorld(true);
+        level.traverse((o) => { o.matrixAutoUpdate = false; });
+        this.grid = buildGrid(level);
+        const S = this.host.state().S;
+        this.levelFloorZ = S ? levelFloors(S, this.grid, this.floorZ) : null;
+        this.setModel({ name, scene: level });
+        resolve();
+      }, (err) => { this.host.status(`${(err as unknown as Error).message || err}`); resolve(); });
+    });
+  }
+
+  private setModel(m: { name: string; scene: THREE.Object3D } | null) {
+    clear(this.mapGroup);
+    if (!m) { this.grid = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.inputs = {}; this.U.uSlabCount.value = 0; }
+    this.model = m;
+    if (m) this.mapGroup.add(m.scene);
+    this.applyFloors();
+    this.fitFortify();
+    this.rebuildCuts();
+    this.dirty = true;
+    this.emitUi(this.droneInfo(null));
+  }
+
+  private rebuildCuts() {
+    const S = this.builtRound;
+    if (!S) return;
+    buildCuts({ S, hasModel: !!this.model, panels: this.panels, objects: this.objects, inputs: this.inputs, fortify: this.fortify.map((f) => f.g) }, this.U);
+    this.dirty = true;
+  }
+
+  /** Distance along a unit ray to the first level triangle below the cut (null: none within far). Calls with a
+   * `cache` name are reused for 60 ms, which is plenty for camera and aim checks during playback. */
+  private rayLevel(o: THREE.Vector3, d: THREE.Vector3, far: number, cache: string | null): number | null {
+    if (!this.grid) return null;
+    const now = performance.now();
+    if (cache) {
+      const c = this.rayCache.get(cache);
+      if (c && now - c.at < 60 && c.o.distanceToSquared(o) < 0.01 && c.d.dot(d) > 0.9995) return c.dist;
+    }
+    const dist = walkGrid(o, d, far, this.grid, this.levelClip());
+    if (cache) this.rayCache.set(cache, { at: now, o: o.clone(), d: d.clone(), dist });
+    return dist;
+  }
+}
+
+// ---------- helpers ----------
+
+function clear(group: THREE.Object3D) {
+  for (const o of [...group.children]) {
+    group.remove(o);
+    o.traverse((x) => {
+      const m = x as THREE.Mesh;
+      if (m.geometry) m.geometry.dispose();
+      if (m.material) for (const mat of ([] as THREE.Material[]).concat(m.material)) { if (!mat || !mat.dispose) continue; const mm = mat as THREE.MeshBasicMaterial; if (mm.map) mm.map.dispose(); mat.dispose(); }
+    });
+  }
+}
+
+/** A small disc in its owner's colour on two wheels, with a nose where its camera faces (+X). */
+function makeDrone(color: string, clippingPlanes: THREE.Plane[]) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(color), clippingPlanes });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x22262b, clippingPlanes });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.07, 16), mat);
+  body.rotation.x = Math.PI / 2; // axis along z
+  body.position.z = 0.02;
+  for (const side of [-1, 1]) {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.03, 16), dark);
+    wheel.position.set(0, side * 0.12, 0.0);
+    group.add(wheel);
+  }
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, clippingPlanes }));
+  nose.rotation.z = -Math.PI / 2;
+  nose.position.set(0.12, 0, 0.03);
+  group.add(body, nose);
+  return group;
+}
+
+/** A see-through outline, strongest at the silhouette's edge, drawn over walls and floors. */
+function ghostMaterial(color: THREE.Color) {
+  return new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(color) }, strength: { value: 1 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV;
+      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 color; uniform float strength; varying vec3 vN; varying vec3 vV;
+      void main() { float rim = 1.0 - abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(color, strength * (0.1 + 0.9 * pow(rim, 1.5))); }`,
+    transparent: true, depthTest: false, depthWrite: false,
+  });
+}
+
+function eyeHeight(stance: number) {
+  return stance < -0.5 ? EYE.prone : stance < 0.5 ? EYE.crouch + (EYE.stand - EYE.crouch) * Math.max(0, stance) : EYE.stand;
+}
+
+function aimDir(s: At) {
+  const yaw = (s.aimYaw * Math.PI) / 180, pitch = ((s.aimPitch || 0) * Math.PI) / 180;
+  return new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch));
+}
+
+/** Extrudes the floor plan's wall lines (its darkest pixels) into blocks: a model of the building made only from the
+ * floor plan. Runs of dark cells merge into rectangles. */
+function buildWalls(f: Floor, img: HTMLImageElement, toWorld: (u: number, v: number) => [number, number], z0: number, height: number, clippingPlanes: THREE.Plane[]) {
+  const m = f.matrix;
+  const ppm = Math.hypot(m[0][0], m[1][0]);
+  if (!ppm) return null;
+  const cell = ppm * WALL_CELL; // image px per cell
+  const cw = Math.ceil(img.width / cell), ch = Math.ceil(img.height / cell);
+  const c = document.createElement('canvas');
+  c.width = cw; c.height = ch;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.imageSmoothingEnabled = true;
+  g.drawImage(img, 0, 0, cw, ch);
+  let data: Uint8ClampedArray;
+  try { data = g.getImageData(0, 0, cw, ch).data; } catch { return null; } // an image without CORS
+  const dark = new Uint8Array(cw * ch);
+  for (let k = 0; k < cw * ch; k++) {
+    const r = data[4 * k], gg = data[4 * k + 1], b = data[4 * k + 2], a = data[4 * k + 3];
+    dark[k] = a > 128 && r < 70 && gg < 70 && b < 70 ? 1 : 0;
+  }
+  // rectangles: runs along x, then stack identical runs along y
+  const rects: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const open = new Map<string, { x0: number; x1: number; y0: number; y1: number }>(); // "x0,x1" -> rect still growing
+  for (let y = 0; y < ch; y++) {
+    const seen = new Set<string>();
+    let x = 0;
+    while (x < cw) {
+      if (!dark[y * cw + x]) { x++; continue; }
+      const x0 = x;
+      while (x < cw && dark[y * cw + x]) x++;
+      const key = `${x0},${x}`;
+      seen.add(key);
+      const r = open.get(key);
+      if (r) r.y1 = y + 1; else open.set(key, { x0, x1: x, y0: y, y1: y + 1 });
+    }
+    for (const [key, r] of open) if (!seen.has(key)) { rects.push(r); open.delete(key); }
+  }
+  rects.push(...open.values());
+  const keepRects = rects.filter((r) => (r.x1 - r.x0) * (r.y1 - r.y0) >= 2); // drop single specks (text, icons)
+  if (!keepRects.length) return null;
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  geo.translate(0.5, 0.5, 0.5);
+  const mat = new THREE.MeshLambertMaterial({ color: 0x59616c, clippingPlanes });
+  const mesh = new THREE.InstancedMesh(geo, mat, keepRects.length);
+  const [ox, oy] = toWorld(0, 0);
+  const [ax, ay] = toWorld(cell, 0);
+  const [bx, by] = toWorld(0, cell);
+  const ex = new THREE.Vector3(ax - ox, ay - oy, 0), ey = new THREE.Vector3(bx - ox, by - oy, 0);
+  const mtx = new THREE.Matrix4(), ez = new THREE.Vector3(0, 0, height);
+  keepRects.forEach((r, k) => {
+    const u = ex.clone().multiplyScalar(r.x1 - r.x0), v = ey.clone().multiplyScalar(r.y1 - r.y0);
+    mtx.makeBasis(u, v, ez).setPosition(ox + ex.x * r.x0 + ey.x * r.y0, oy + ex.y * r.x0 + ey.y * r.y0, z0 - 0.02);
+    mesh.setMatrixAt(k, mtx);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  return mesh;
+}
+
+// ---------- levels picked from disk, kept in this window (IndexedDB) ----------
+
+const DB = 'r6replay-levels';
+function db(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('levels');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function storeModel(map: string, buf: ArrayBuffer) {
+  const d = await db();
+  await new Promise<void>((res, rej) => { const tx = d.transaction('levels', 'readwrite'); tx.objectStore('levels').put(buf, map); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+}
+async function storedModel(map: string): Promise<ArrayBuffer | null> {
+  try {
+    const d = await db();
+    return await new Promise((res) => { const req = d.transaction('levels').objectStore('levels').get(map); req.onsuccess = () => res((req.result as ArrayBuffer) || null); req.onerror = () => res(null); });
+  } catch { return null; }
+}

@@ -25,7 +25,8 @@ export async function invoke<T>(cmd: string, args?: unknown, opts?: { headers?: 
     case 'replay_add_folder': case 'replay_remove_folder': return [] as T;
     case 'maps_status': return { installs: [], levels: [{ map: 'Bank', bytes: 0 }], last: null } as T;
     case 'sight_version': return 1 as T;
-    case 'maps_level': return new Uint8Array(0) as T;
+    // the level built by the app, read from the app data folder (levels/<Map>.glb; dev only, never copied anywhere)
+    case 'maps_level': return (await get(`/__preview/levels/${String(a.map).replace(/Y\d+$/u, '').replace(/([a-z])([A-Z])/gu, '$1-$2')}.glb`)) as T;
     case 'maps_plans': {
       const r = await fetch('/__plans/plans.json');
       if (!r.ok) return null as T;
@@ -43,6 +44,3 @@ export async function invoke<T>(cmd: string, args?: unknown, opts?: { headers?: 
     default: throw new Error(`preview: ${cmd} is not available in the browser`);
   }
 }
-
-// the viewer frame finds the backend through window.__TAURI_INTERNALS__ (public/viewer/desktop.js)
-(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ ??= { invoke };

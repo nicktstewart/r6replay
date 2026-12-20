@@ -1,0 +1,443 @@
+// The round viewer's model of a round: from a round export (r6-dissect's JSON, with movement) to players, their
+// samples and status over time, the round's events, gadgets, drones, shots, effects and sounds. r6-dissect only
+// parses; everything from here on is R6 Replay's own drawing.
+// Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
+/* The export is wide and changes with r6-dissect's format (docs/format in r6-dissect): read it loosely. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Raw = any;
+
+/** Team colours on the map and in the 3D view (the app's dark-theme --att and --def, readable on the dark plans). */
+export const TEAM_COLORS: Record<string, string> = { Attack: '#f0843f', Defense: '#7299ff' };
+export const NEUTRAL = '#8a93a0';
+export const ROUND_SECONDS = 180; // the action phase in ranked and pro rounds (the replay does not say)
+export const TRAIL_SECONDS = 5;
+export const KILL_LINE_SECONDS = 4;
+export const PING_SECONDS = 6;
+export const SHOT_SECONDS = 0.25;
+export const EFFECT_SECONDS = 1.5;
+export const SOUND_SECONDS = 0.6;
+export const GAITS = ['idle', 'slow', 'walk', 'run', 'sprint', 'airborne'];
+export const STATE_LABELS: Record<string, string> = {
+  phone: 'on drone/cam', downed: 'downed', dead: 'dead', rappel: 'rappel', vault: 'vaulting',
+  ladder: 'ladder', interact: 'interacting', revive: 'reviving',
+};
+export const WIN_LABELS: Record<string, string> = {
+  KilledOpponents: 'eliminated the other team', Time: 'ran out the clock', DefusedBomb: 'the defuser went off',
+  DisabledDefuser: 'disabled the defuser',
+};
+export const GADGET_ACTIONS = new Set(['throw', 'deploy', 'drone', 'ability', 'reinforce']);
+export const ACTION_LABELS: Record<string, string> = { throw: 'threw', deploy: 'deployed', drone: 'launched', ability: 'used', reinforce: 'reinforced' };
+export const SOUND_COLORS: Record<string, string> = { actor: '#e6e6e6', weapon: '#ff5a4f', hit_feedback: '#ffb03b', gadget_ambient: '#b48cff', actor_voice: '#7fd6ff' };
+const FORTIFY_TYPES = new Set(['reinforcement', 'barricade', 'hatch cover', 'hatch reinforcement']);
+export const HAND_ACTIONS = new Set(['throw', 'deploy', 'drone', 'ability', 'reinforce', 'plant', 'pickup']);
+export const VIEW_ACTIONS = new Set(['observe', 'spectate']);
+
+export const UNNAMED = '(unnamed)';
+export const nm = (n: string | null | undefined) => (n === '' ? UNNAMED : n || '');
+export const cleanName = (s: string | null | undefined) => (s || '').replace(/\u200b/gu, '').trim();
+export const typeName = (u: Raw): string => (u.type && (u.type.name || u.type)) || '';
+export type Side = 'att' | 'def' | 'x';
+export const sideOf = (team: string | null | undefined): Side => (team === 'Attack' ? 'att' : team === 'Defense' ? 'def' : 'x');
+
+export type Sample = { tick: number; time: number; x: number; y: number; z: number; yaw: number; aimYaw: number; aimPitch?: number; stance?: number; life?: number };
+export type At = { x: number; y: number; z: number; yaw: number; aimYaw: number; aimPitch: number; stance: number; dead?: boolean; gone?: boolean; life?: number };
+export type Posture = { t: number; state: string; gait: number; lean: number; ads: boolean };
+export type Action = { action: string; item: string; t0: number; t1: number; steps: { step: unknown; t: number }[]; source: string };
+export type Player = {
+  name: string; team: string; side: Side; color: string; op: string; loadout: Raw;
+  samples: Sample[]; death: Raw; deathTime: number | null; deadWindows: { t0: number; t1: number }[]; lives: number; maxHP: number;
+  health: { t: number; hp: number; max: number; state: string }[];
+  damage: { t: number; amount: number; source: string; weapon: string; headshot: boolean }[];
+  postures: Posture[];
+  reloads: { t0: number; t1: number; weapon: string; refilled: unknown }[];
+  board: Raw; actions: Action[]; shotTimes: number[];
+};
+export type Ev = {
+  kind: 'kill' | 'down' | 'revive' | 'gadget' | 'defuser'; t: number; actor: string; target?: string; weapon?: string; headshot?: boolean;
+  credited?: string; from?: string; sub?: string; item?: string; position?: Raw; hitZone?: string; hitSide?: string; hitDamage?: string;
+};
+export type Gadget = {
+  type: string; owner: string; start: number; end: number; removed: boolean; pos: { x: number; y: number; z: number; yaw: number };
+  rotation: number[] | null; samples: { t: number; x: number; y: number; z: number; yaw: number }[] | null; fortify: boolean; drone: boolean; floor?: number;
+};
+export type Pos = { x: number; y: number; z: number };
+export type Ping = { t: number; kind: string; player: string; pos: Pos; floor?: number };
+export type Decal = { t: number; type: string; pos: Pos; surface: string; floor?: number };
+export type Shot = { t: number; player: string; o: Pos; d: Pos; r: number; weapon: string; floor?: number };
+export type Effect = { t: number; name: string; kind: string; player: string; pos: Pos; floor?: number };
+export type Blast = { t: number; gadget: string; destroys: string; pos: Pos; surface: string };
+export type Sound = { t: number; cat: string; player: string; pos: Pos; material: string; weapon: string; floor?: number };
+
+/** A floor plan, placed by calibration: world (x, y) to image px through matrix and offset. */
+export type Floor = {
+  name: string; z: [number | null, number | null]; matrix: number[][]; offset: number[];
+  file?: string; url?: string; img?: HTMLImageElement | null; grid?: number; width?: number; height?: number;
+  vector?: Raw; paths?: Raw;
+};
+
+export type RoundState = {
+  round: Raw; name: string; players: Player[]; byName: Map<string, Player>; events: Ev[];
+  pings: Ping[]; spotted: { t: number; target: string }[]; decals: Decal[]; gadgets: Gadget[];
+  shots: Shot[]; effects: Effect[]; blasts: Blast[]; sounds: Sound[];
+  tMin: number; tMax: number; mapName: string;
+  floors: Floor[]; planSource: 'clean' | 'drawn' | 'published' | 'grid';
+  heat: { key: string; canvas: HTMLCanvasElement } | null;
+};
+
+export function teamRole(round: Raw, teamIndex: number): string {
+  const team = (round.teams || [])[teamIndex];
+  return team && team.role ? team.role : teamIndex === 0 ? 'Attack' : 'Defense';
+}
+
+/** tick -> round time (seconds; negative in prep), from every movement sample and timed record. */
+export function buildTickClock(round: Raw): (tick: number) => number {
+  const pairs = new Map<number, number>();
+  for (const m of round.movement || []) for (const s of m.samples) pairs.set(s.tick, s.time);
+  // records with both a tick and a round time cover what the tracks do not (Team Deathmatch after first deaths)
+  for (const list of [round.timeline, round.pings, round.decals]) for (const e of list || []) if (e.tick > 0 && Number.isFinite(e.time) && !pairs.has(e.tick)) pairs.set(e.tick, e.time);
+  const ticks = [...pairs.keys()].sort((a, b) => a - b);
+  return (tick) => {
+    if (!ticks.length) return 0;
+    let lo = 0, hi = ticks.length - 1;
+    if (tick <= ticks[0]) return pairs.get(ticks[0])!;
+    if (tick >= ticks[hi]) return pairs.get(ticks[hi])!;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ticks[mid] <= tick) lo = mid; else hi = mid; }
+    const a = ticks[lo], b = ticks[hi], ta = pairs.get(a)!, tb = pairs.get(b)!;
+    return ta + ((tick - a) / (b - a)) * (tb - ta);
+  };
+}
+
+/** The last element of arr (sorted by .t) with t <= time, or null. */
+export function stepAt<T extends { t: number }>(arr: T[], time: number): T | null {
+  if (!arr || !arr.length || arr[0].t > time) return null;
+  let lo = 0, hi = arr.length - 1;
+  if (arr[hi].t <= time) return arr[hi];
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (arr[mid].t <= time) lo = mid; else hi = mid; }
+  return arr[lo];
+}
+
+/** The index of the first item of a time-sorted list at or after t. */
+export function firstAfter(list: { t: number }[], t: number): number {
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].t < t) lo = m + 1; else hi = m; }
+  return lo;
+}
+
+function buildPlayers(round: Raw, tickTime: (t: number) => number): Player[] {
+  const headerPlayers: Raw[] = round.players || [];
+  const deaths = new Map<string, Raw>((round.deaths || []).map((d: Raw) => [d.username || '', d]));
+  const health = new Map<string, Raw>((round.health || []).map((h: Raw) => [h.username || '', h]));
+  const board = new Map<string, Raw>((round.scoreboard || []).map((s: Raw) => [s.username || '', s]));
+  const players: Player[] = round.movement.map((m: Raw): Player => {
+    const hp = headerPlayers.find((p) => (p.username || '') === (m.username || '') && !p.replacedBy) || {};
+    const team: string = hp.role || teamRole(round, m.teamIndex);
+    // Team Deathmatch tracks list lives (docs/format/entities.md): a respawned body sends one position
+    // where it is created, then nothing until the player deploys, so samples before deployTick are skipped.
+    const lives = (m.lives || []).map((l: Raw) => ({ life: l.life as number, deploy: (l.deployTick || 0) as number, death: (l.deathTick || 0) as number }));
+    const lifeOf = new Map<number, { life: number; deploy: number; death: number }>(lives.map((l: { life: number; deploy: number; death: number }) => [l.life, l]));
+    const samples: Sample[] = m.samples.filter((q: Sample) => { const l = q.life && lifeOf.get(q.life); return !l || l.life === 1 || q.tick >= l.deploy; })
+      .sort((a: Sample, b: Sample) => a.time - b.time);
+    // dead from each death until the next life's first position
+    const deadWindows = lives.filter((l: { death: number }) => l.death).map((l: { life: number; death: number }) => {
+      const next = samples.find((q) => q.life === l.life + 1);
+      return { t0: tickTime(l.death), t1: next ? next.time : Infinity };
+    });
+    const h = health.get(m.username || '');
+    const d = deaths.get(m.username || '');
+    return {
+      name: nm(m.username || ''),
+      team,
+      side: sideOf(team),
+      color: TEAM_COLORS[team] || NEUTRAL,
+      op: hp.operator ? hp.operator.name : '',
+      loadout: hp.loadout || null,
+      samples,
+      death: d || null,
+      deathTime: lives.length ? null : d ? tickTime(d.tick) : null,
+      deadWindows,
+      lives: lives.length,
+      maxHP: h ? h.max : 0,
+      health: h ? (h.timeline || []).map((x: Raw) => ({ t: tickTime(x.tick), hp: x.health, max: x.max, state: x.state })).sort((a: { t: number }, b: { t: number }) => a.t - b.t) : [],
+      damage: h ? (h.events || []).filter((e: Raw) => e.type === 'damage').map((e: Raw) => ({ t: tickTime(e.tick), amount: e.amount, source: e.source, weapon: e.weaponName, headshot: e.headshot })) : [],
+      postures: (m.postures || []).map((p: Raw) => ({ t: p.time, state: p.state || '', gait: p.gait || 0, lean: p.lean || 0, ads: !!p.ads })).sort((a: Posture, b: Posture) => a.t - b.t),
+      reloads: (round.reloads || []).filter((r: Raw) => (r.username || '') === (m.username || ''))
+        .map((r: Raw) => ({ t0: r.start.time, t1: r.end ? r.end.time : Infinity, weapon: r.weaponName || r.slot, refilled: r.refilled })),
+      board: board.get(m.username || '') || null,
+      actions: [], shotTimes: [],
+    };
+  });
+  players.sort((a, b) => (a.team === b.team ? a.name.localeCompare(b.name) : a.team === 'Attack' ? -1 : 1));
+  return players;
+}
+
+/** The round's feed: kills (kill feed), deaths without a kill row, downs and revives (timeline), gadget uses, and
+ * completed plants and disables. */
+function buildEvents(round: Raw, tickTime: (t: number) => number): Ev[] {
+  const ev: Ev[] = [];
+  for (const u of round.matchFeedback || []) {
+    if (typeName(u) !== 'Kill') continue;
+    ev.push({
+      kind: 'kill', t: tickTime(u.tick), actor: nm(u.username ?? ''), target: nm(u.target ?? ''), weapon: u.weaponName || '',
+      headshot: !!u.headshot, credited: u.creditedTo || '', from: u.from || '',
+    });
+  }
+  for (const d of round.deaths || []) {
+    if (ev.some((e) => e.kind === 'kill' && e.target === nm(d.username ?? ''))) continue;
+    ev.push({ kind: 'kill', t: tickTime(d.tick), actor: '', target: nm(d.username ?? ''), weapon: '', headshot: !!d.hitHead });
+  }
+  for (const e of round.timeline || []) {
+    if (e.type === 'down' || e.type === 'revive') ev.push({ kind: e.type, t: tickTime(e.tick), actor: e.actor || '', target: e.target || '' });
+  }
+  for (const a of round.actions || []) {
+    if (!GADGET_ACTIONS.has(a.action) || !a.start) continue;
+    ev.push({ kind: 'gadget', sub: a.action, t: a.start.time, actor: nm(a.username ?? ''), item: a.action === 'reinforce' ? '' : a.item || (a.itemId ? `item ${a.itemId}` : '') });
+  }
+  for (const a of round.defuserActions || []) {
+    if (!a.completed) continue;
+    ev.push({ kind: 'defuser', sub: a.kind, t: a.end.time, actor: a.player || '', position: a.position });
+  }
+  // the death record's hit details go on the kill
+  for (const e of ev) {
+    if (e.kind !== 'kill') continue;
+    const d = (round.deaths || []).find((x: Raw) => nm(x.username ?? '') === e.target);
+    if (d) { e.hitZone = d.hitHead ? 'head' : d.hitZone != null ? 'body' : ''; e.hitSide = d.hitSide || ''; e.hitDamage = d.hitDamage || ''; }
+  }
+  return ev.sort((a, b) => a.t - b.t);
+}
+
+/** The facing of a placed object's rotation (quaternion x, y, z, w), degrees counterclockwise from +X. Its forward
+ * is the object's own +Y, as for characters (drones drive along it). */
+export function yawOf(q: number[] | null | undefined): number | null {
+  if (!q) return null;
+  const [x, y, z, w] = q;
+  const fx = 2 * (x * y - w * z), fy = 1 - 2 * (x * x + z * z);
+  return Math.hypot(fx, fy) < 1e-6 ? null : (Math.atan2(fy, fx) * 180) / Math.PI;
+}
+
+/** A drone sample without a rotation keeps the facing before it. Exports made before r6-dissect carried the facing
+ * forward write 0 there (an exact 0 from a real rotation is rare enough to read the same way). */
+function fillYaw(samples: { yaw: number }[], placed: number | null) {
+  const first = samples.find((s) => s.yaw !== 0);
+  let yaw = first ? first.yaw : placed ?? 0;
+  for (const s of samples) { if (s.yaw !== 0) yaw = s.yaw; else s.yaw = yaw; }
+}
+
+function buildGadgets(round: Raw): Gadget[] {
+  const out: Gadget[] = [];
+  for (const e of round.entities || []) {
+    if (!e.type || e.type === 'dropped weapon') continue;
+    const start = (e.placed || e.spawned || {}).time;
+    // lastSeen is only the last position update (a static object sends one): an object stays until removed
+    const endT = (e.removed || {}).time;
+    if (start == null) continue;
+    const drone = /drone/iu.test(e.type);
+    const samples = (e.samples || []).filter((s: Raw) => Number.isFinite(s.x)).map((s: Raw) => ({ t: s.time, x: s.x, y: s.y, z: s.z, yaw: s.yaw || 0 }))
+      .sort((a: { t: number }, b: { t: number }) => a.t - b.t);
+    const moving = samples.length > 2 && samples.some((s: Pos) => Math.hypot(s.x - samples[0].x, s.y - samples[0].y) > 0.5);
+    const placedYaw = yawOf(e.rotation);
+    if (drone) fillYaw(samples, placedYaw);
+    const p = e.position || (samples[0] ? samples[0] : null);
+    if (!p) continue;
+    const last = samples[samples.length - 1];
+    out.push({
+      type: e.type, owner: e.owner || e.ownerGuess || '', start, end: endT == null ? Infinity : endT,
+      removed: !!e.removed, pos: { x: p.x, y: p.y, z: p.z, yaw: last ? last.yaw : placedYaw ?? 0 }, rotation: e.rotation || null,
+      // drones keep their path even when they only turn on the spot: the drone camera looks where they face
+      samples: moving || (drone && samples.length > 1) ? samples : null, fortify: FORTIFY_TYPES.has(e.type), drone,
+    });
+  }
+  return out;
+}
+
+/** Builds the model of a round export. Floors are added by floors.ts (they depend on the map and the computer). */
+export function buildRound(round: Raw, name: string): RoundState {
+  if (!round.movement || !round.movement.length) throw new Error('no movement in this export: export with r6-dissect -m round.rec');
+  const tickTime = buildTickClock(round);
+  const players = buildPlayers(round, tickTime);
+  const events = buildEvents(round, tickTime);
+  const shots: Shot[] = (round.shots || []).filter((q: Raw) => q.origin && q.direction)
+    .map((q: Raw) => ({ t: q.time, player: nm(q.username ?? ''), o: q.origin, d: q.direction, r: Math.min(q.range || 50, 80), weapon: q.weaponName || '' }))
+    .sort((a: Shot, b: Shot) => a.t - b.t);
+  const S: RoundState = {
+    round, name, players, byName: new Map(players.map((p) => [p.name, p])), events,
+    pings: (round.pings || []).filter((p: Raw) => p.position && (p.kind === 'yellow' || p.kind === 'smart'))
+      .map((p: Raw) => ({ t: p.time, kind: p.kind, player: p.player || '', pos: p.position })),
+    spotted: (round.pings || []).filter((p: Raw) => p.kind === 'spotted' && !p.cleared && p.target).map((p: Raw) => ({ t: p.time, target: p.target })),
+    decals: (round.decals || []).filter((d: Raw) => d.type === 'bullet' || d.type === 'blood' || d.type === 'bloodTrail')
+      .map((d: Raw) => ({ t: d.time, type: d.type, pos: d.position, surface: d.surface || '' })).sort((a: Decal, b: Decal) => a.t - b.t),
+    gadgets: buildGadgets(round),
+    shots,
+    effects: (round.effects || []).filter((e: Raw) => e.position && (e.kind === 'explosion' || e.kind === 'breach'))
+      .map((e: Raw) => ({ t: tickTime(e.tick), name: e.name || e.class, kind: e.kind, player: e.player || '', pos: e.position }))
+      .sort((a: Effect, b: Effect) => a.t - b.t),
+    // blasts: explosives and breaching tools going off, with what they can destroy (docs/format/destruction.md)
+    blasts: (round.blasts || []).filter((e: Raw) => e.position && e.destroys && e.destroys !== 'none')
+      .map((e: Raw) => ({ t: tickTime(e.tick), gadget: e.gadget || e.class, destroys: e.destroys, pos: e.position, surface: e.surface || '' }))
+      .sort((a: Blast, b: Blast) => a.t - b.t),
+    // sounds are arrays: [tick, end, category, id, player, x, y, z, material, weapon, event] (docs/format/sounds.md)
+    sounds: (round.sounds || []).filter((a: Raw) => a[5] != null && SOUND_COLORS[a[2]])
+      .map((a: Raw) => ({ t: tickTime(a[0]), cat: a[2], player: a[4] || '', pos: { x: a[5], y: a[6], z: a[7] }, material: a[8] || '', weapon: a[9] || '' }))
+      .sort((a: Sound, b: Sound) => a.t - b.t),
+    tMin: 0, tMax: 1, mapName: round.map?.name ?? '', floors: [], planSource: 'grid', heat: null,
+  };
+  for (const p of players) {
+    p.actions = (round.actions || []).filter((a: Raw) => nm(a.username ?? '') === p.name && a.start)
+      .map((a: Raw) => ({ action: a.action, item: a.item || '', t0: a.start.time, t1: a.end ? a.end.time : Infinity, steps: (a.steps || []).map((x: Raw) => ({ step: x.step, t: x.time })), source: a.source || '' }));
+    p.shotTimes = shots.filter((q) => q.player === p.name).map((q) => q.t);
+  }
+  const all = players.filter((p) => p.samples.length).flatMap((p) => [p.samples[0].time, p.samples[p.samples.length - 1].time]);
+  S.tMin = Math.min(...all);
+  S.tMax = Math.max(...all, ...events.map((e) => e.t)); // Team Deathmatch kills run past the tracks
+  return S;
+}
+
+// ---------- a player at a time ----------
+
+export function lerpAngle(a: number, b: number, f: number) {
+  const d = ((b - a + 540) % 360) - 180;
+  return a + d * f;
+}
+
+function deadWindowAt(p: Player, t: number) {
+  return p.deadWindows.length ? p.deadWindows.find((w) => t >= w.t0 && t < w.t1) || null : null;
+}
+
+export function isDead(p: Player, t: number) {
+  return (p.deathTime !== null && t >= p.deathTime) || !!deadWindowAt(p, t);
+}
+
+/** Where a player is at time t (interpolated), null before their first sample. */
+export function sampleAt(p: Player, t: number): At | null {
+  const s = p.samples;
+  if (!s.length || t < s[0].time) return null;
+  const full = (q: Sample, extra: Partial<At>): At => ({ ...q, aimPitch: q.aimPitch || 0, stance: q.stance ?? 1, ...extra });
+  const w = deadWindowAt(p, t);
+  if (w) { // between a death and the next life: the body where it fell
+    const before = s.filter((q) => q.time <= w.t0 + 0.05);
+    return before.length ? full(before[before.length - 1], { dead: true }) : null;
+  }
+  const end = p.deathTime !== null ? p.deathTime : s[s.length - 1].time;
+  if (t > end + 0.05 && p.deathTime === null) return full(s[s.length - 1], { gone: true });
+  let lo = 0, hi = s.length - 1;
+  if (t >= s[hi].time) return full(s[hi], { dead: p.deathTime !== null && t >= p.deathTime });
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s[mid].time <= t) lo = mid; else hi = mid; }
+  const a = s[lo], b = s[hi];
+  const f = b.time > a.time ? (t - a.time) / (b.time - a.time) : 0;
+  return {
+    x: a.x + (b.x - a.x) * f,
+    y: a.y + (b.y - a.y) * f,
+    z: a.z + (b.z - a.z) * f,
+    yaw: lerpAngle(a.yaw, b.yaw, f),
+    aimYaw: lerpAngle(a.aimYaw, b.aimYaw, f),
+    aimPitch: (a.aimPitch || 0) + ((b.aimPitch || 0) - (a.aimPitch || 0)) * f,
+    stance: (a.stance ?? 1) + ((b.stance ?? 1) - (a.stance ?? 1)) * f,
+    dead: p.deathTime !== null && t >= p.deathTime,
+  };
+}
+
+export type Status = { hp: number; max: number; downed: boolean; dead: boolean; posture: Posture; reload: Player['reloads'][number] | null };
+
+/** A player's health and posture at time t. */
+export function statusAt(p: Player, t: number): Status {
+  const h = stepAt(p.health, t);
+  const po = stepAt(p.postures, t) || { t: 0, state: '', gait: 0, lean: 0, ads: false };
+  const reload = p.reloads.find((r) => r.t0 <= t && t < r.t1) || null;
+  const dead = isDead(p, t);
+  const hp = dead ? 0 : h ? h.hp : p.maxHP;
+  const max = (h && h.max) || p.maxHP || 100;
+  const downed = !dead && ((h && h.state === 'downed') || po.state === 'downed');
+  return { hp, max, downed, dead, posture: po, reload };
+}
+
+/** Where a gadget is at time t, with its facing (yaw, degrees) for drones. */
+export function gadgetPos(g: Gadget, t: number): { x: number; y: number; z: number; yaw: number } {
+  if (!g.samples) return g.pos;
+  const s = g.samples;
+  if (t <= s[0].t) return s[0];
+  if (t >= s[s.length - 1].t) return s[s.length - 1];
+  let lo = 0, hi = s.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s[mid].t <= t) lo = mid; else hi = mid; }
+  const a = s[lo], b = s[hi], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
+  const turn = ((((b.yaw ?? 0) - (a.yaw ?? 0)) % 360) + 540) % 360 - 180;
+  return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f, yaw: (a.yaw ?? 0) + turn * f };
+}
+
+export function colorOf(S: RoundState, name: string) {
+  const p = S.byName.get(name);
+  return p ? p.color : NEUTRAL;
+}
+export function sideOfName(S: RoundState, name: string): Side {
+  const p = S.byName.get(name);
+  return p ? p.side : 'x';
+}
+
+/** What the player is doing with an item at t (the latest action that has started and not ended). */
+export function actionAt(p: Player, t: number, kinds?: Set<string>): Action | null {
+  let best: Action | null = null;
+  for (const a of p.actions) {
+    if (a.t0 > t) break;
+    if (t <= a.t1 && (!kinds || kinds.has(a.action))) best = a;
+  }
+  return best;
+}
+
+export function killsBy(S: RoundState, name: string, t: number) {
+  const p = S.byName.get(name);
+  return S.events.filter((e) => e.kind === 'kill' && e.actor === name && e.t <= t &&
+    (!p || !S.byName.get(e.target ?? '') || S.byName.get(e.target ?? '')!.team !== p.team)).length;
+}
+
+/** Kills, deaths and the rest per player, for the round strip and the match stats; kept so that a round's full JSON
+ * is parsed again only when it is shown. */
+export type Summary = {
+  site: string; teams: { name: string; score: number; start: number; won: boolean; role: string; how: string }[];
+  winnerRole: string | null; how: string | null; matchID: string; number: number | null; map: string; mode: string;
+  matchType: string; inferred: boolean; firstBlood: string;
+  players: { name: string; team: number; op: string; kills: number; hs: number; deaths: number; assists: number; entryKill: boolean; entryDeath: boolean; kost: boolean }[];
+};
+
+export function summarize(round: Raw): Summary {
+  const teams = (round.teams || []).map((t: Raw) => ({ name: cleanName(t.name), score: t.score, start: t.startingScore, won: t.won, role: t.role, how: t.winCondition }));
+  const winner = teams.find((t: Raw) => t.won);
+  const present: Raw[] = (round.players || []).filter((p: Raw) => !p.replacedBy);
+  const kills = (round.matchFeedback || []).filter((u: Raw) => typeName(u) === 'Kill')
+    .map((u: Raw) => ({ k: nm(u.username ?? ''), v: nm(u.target ?? ''), hs: !!u.headshot, s: u.seconds || 0, tick: u.tick || 0 }))
+    .sort((a: Raw, b: Raw) => a.tick - b.tick) as { k: string; v: string; hs: boolean; s: number; tick: number }[];
+  const team = new Map<string, number>(present.map((p) => [nm(p.username ?? ''), p.teamIndex]));
+  const dead = new Set<string>((round.deaths || []).map((d: Raw) => nm(d.username ?? '')));
+  for (const k of kills) dead.add(k.v);
+  const planters = new Set((round.defuserActions || []).filter((a: Raw) => a.kind === 'plant' && a.completed).map((a: Raw) => nm(a.player ?? '')));
+  const board = new Map<string, Raw>((round.scoreboard || []).map((b: Raw) => [nm(b.username ?? ''), b]));
+  const enemyKills = kills.filter((k) => team.has(k.k) && team.has(k.v) && team.get(k.k) !== team.get(k.v));
+  const first = enemyKills[0];
+  const players = present.map((p) => {
+    const name = nm(p.username ?? '');
+    const mine = enemyKills.filter((k) => k.k === name);
+    const died = dead.has(name);
+    const death = kills.find((k) => k.v === name);
+    // traded: a teammate killed the killer within 5 s (frame seconds; Y11S2+)
+    const traded = !!death && death.s > 0 && enemyKills.some((k) => k.v === death.k && team.get(k.k) === p.teamIndex && k.s >= death.s && k.s - death.s <= 5);
+    const b = board.get(name);
+    const assists = b ? Math.max(0, b.end.assists - b.start.assists) : 0;
+    return {
+      name, team: p.teamIndex, op: p.operator ? p.operator.name : '', kills: mine.length, hs: mine.filter((k) => k.hs).length,
+      deaths: died ? 1 : 0, assists, entryKill: !!first && first.k === name, entryDeath: !!first && first.v === name,
+      kost: mine.length > 0 || assists > 0 || !died || traded || planters.has(name),
+    };
+  });
+  return {
+    site: cleanName(round.site), teams, winnerRole: winner ? winner.role : null, how: winner ? winner.how : null,
+    matchID: round.matchID || '', number: round.roundNumber ?? null, map: round.map ? round.map.name : '', mode: round.gamemode ? round.gamemode.name : '',
+    matchType: round.matchType ? round.matchType.name : '', inferred: !!round.resultInferred, players,
+    firstBlood: first ? `${first.k} ▸ ${first.v}` : '',
+  };
+}
+
+// ---------- time labels ----------
+
+export function fmt(sec: number) {
+  const s = Math.max(0, sec);
+  return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+}
+/** A round time for lists: "P 0:12.3" in prep. */
+export const fmtT = (t: number) => (t < 0 ? `P ${fmt(-t)}` : fmt(t));

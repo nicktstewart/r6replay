@@ -1,0 +1,494 @@
+// The 2D map: every player on the floor plan, with trails, aim lines, kill lines, shots, explosions, sounds, pings,
+// gadgets and drones, decals and the defuser, drawn on a canvas. Hover targets are collected per draw for the
+// tooltip (Map2D.tsx).
+// Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
+import { t } from '../i18n';
+import { floorOf, floorSize } from './floors';
+import {
+  actionAt, colorOf, EFFECT_SECONDS, firstAfter, fmtT, gadgetPos, GAITS, HAND_ACTIONS, KILL_LINE_SECONDS, PING_SECONDS, sampleAt,
+  SHOT_SECONDS, SOUND_COLORS, SOUND_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, VIEW_ACTIONS,
+  type Action, type At, type Floor, type Player, type RoundState, type Status,
+} from './model';
+import type { Layers } from './session';
+
+/** Text for tooltips and the feed: plain strings, player names ({n}, in their team's colour) and muted parts ({m}). */
+export type Rich = (string | { n: string } | { m: string })[];
+export type Hit = { x: number; y: number; r: number; tip: Rich[]; player?: string };
+
+export type View = { scale: number; x: number; y: number };
+export type DrawInput = { S: RoundState; t: number; floor: number; follow: string | null; layers: Layers; view: View };
+
+// ---------- geometry ----------
+
+export function worldToImage(floor: Floor, x: number, y: number): [number, number] {
+  const m = floor.matrix, o = floor.offset;
+  return [m[0][0] * x + m[0][1] * y + o[0], m[1][0] * x + m[1][1] * y + o[1]];
+}
+
+/** Yaw is degrees counterclockwise from +X; push the direction through the floor's linear transform. */
+function screenAngle(floor: Floor, deg: number) {
+  const r = (deg * Math.PI) / 180, m = floor.matrix;
+  const dx = Math.cos(r), dy = Math.sin(r);
+  return Math.atan2(m[1][0] * dx + m[1][1] * dy, m[0][0] * dx + m[0][1] * dy);
+}
+
+/** Fits the floor in a w × h box (CSS px). */
+export function fitView(floor: Floor | undefined, w: number, h: number): View | null {
+  if (!floor || !(floor.img || floor.grid || floor.vector)) return null;
+  const [fw, fh] = floorSize(floor);
+  if (!fw || !fh) return null;
+  const s = Math.min(w / fw, h / fh) * 0.95;
+  return { scale: s, x: (w - fw * s) / 2, y: (h - fh * s) / 2 };
+}
+
+// ---------- the clean plan ----------
+
+// The clean plan as shapes (r6-sight's Simple::vector, in its pixel grid), drawn crisp at any zoom: white walls,
+// grey low cover, windows, yellow dashed soft walls, steps, and hatches as a dashed square with a marked centre.
+const WALL_M = 0.24; // a wall's drawn width, in metres
+// R6 Replay's own plan colours: the app's green-black, chalk walls, sand for what can be opened up
+const VEC = { bg: '#0f1413', wall: '#e4e9e3', half: '#8d9893', window: '#7fb2cf', obj: '#27302e', objEdge: '#56625e', step: '#6f7c77', soft: '#c9a26b' };
+type Paths = { wall: Path2D; wallLines: Path2D; lowLines: Path2D; low: Path2D; window: Path2D; windowLines: Path2D; step: Path2D; objects: Path2D; soft: { x0: number; y0: number; x1: number; y1: number }[] };
+function vectorPaths(f: Floor): Paths {
+  if (f.paths) return f.paths as Paths;
+  const v = f.vector;
+  const fill = (list: number[][] | undefined) => { const p = new Path2D(); for (const [x, y, w, h] of list || []) p.rect(x, y, w, h); return p; };
+  const line = (list: number[][] | undefined) => { const p = new Path2D(); for (const [x0, y0, x1, y1] of list || []) { p.moveTo(x0, y0); p.lineTo(x1, y1); } return p; };
+  const objects = new Path2D();
+  for (const q of (v.objects || []) as number[][][]) { objects.moveTo(q[0][0], q[0][1]); for (let i = 1; i < q.length; i++) objects.lineTo(q[i][0], q[i][1]); objects.closePath(); }
+  // soft walls: a band along the panel's long side
+  const soft = ((v.soft || []) as number[][]).map(([x, y, w, h]) => w >= h ? { x0: x, y0: y + h / 2, x1: x + w, y1: y + h / 2 } : { x0: x + w / 2, y0: y, x1: x + w / 2, y1: y + h });
+  const paths: Paths = { wall: fill(v.wall), wallLines: line(v.wallLines), lowLines: line(v.lowLines), low: fill(v.low),
+    window: fill(v.window), windowLines: line(v.windowLines), step: fill(v.step), objects, soft };
+  f.paths = paths;
+  return paths;
+}
+
+function drawVector(ctx: CanvasRenderingContext2D, f: Floor, px: number) {
+  const P = vectorPaths(f);
+  const ppm = f.matrix ? Math.abs(f.matrix[0][0]) : 16;
+  const W = WALL_M * ppm;
+  ctx.fillStyle = VEC.bg;
+  ctx.fillRect(0, 0, f.width ?? 0, f.height ?? 0);
+  ctx.save();
+  // furniture: blocks with a fine edge
+  ctx.fillStyle = VEC.obj; ctx.fill(P.objects); ctx.fill(P.low);
+  ctx.strokeStyle = VEC.objEdge; ctx.lineWidth = Math.max(px, 0.03 * ppm); ctx.stroke(P.objects);
+  ctx.fillStyle = VEC.step; ctx.fill(P.step);
+  // half walls: thinner and grey; windows: a thin blue line; walls: one width, square ends so corners close
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = VEC.half; ctx.lineWidth = 0.6 * W; ctx.stroke(P.lowLines);
+  ctx.strokeStyle = VEC.window; ctx.lineWidth = 0.4 * W; ctx.stroke(P.windowLines);
+  ctx.fillStyle = VEC.window; ctx.fill(P.window);
+  ctx.lineCap = 'square';
+  ctx.strokeStyle = VEC.wall; ctx.lineWidth = W; ctx.stroke(P.wallLines);
+  ctx.fillStyle = VEC.wall; ctx.fill(P.wall);
+  // soft walls: an outlined band with diagonal stripes (breakable)
+  ctx.lineCap = 'butt';
+  for (const s of P.soft) {
+    const len = Math.hypot(s.x1 - s.x0, s.y1 - s.y0);
+    if (len < 1) continue;
+    const ux = (s.x1 - s.x0) / len, uy = (s.y1 - s.y0) / len, nx = -uy * W / 2, ny = ux * W / 2;
+    ctx.beginPath();
+    ctx.moveTo(s.x0 + nx, s.y0 + ny); ctx.lineTo(s.x1 + nx, s.y1 + ny); ctx.lineTo(s.x1 - nx, s.y1 - ny); ctx.lineTo(s.x0 - nx, s.y0 - ny); ctx.closePath();
+    ctx.fillStyle = VEC.bg; ctx.fill();
+    ctx.strokeStyle = VEC.soft; ctx.lineWidth = Math.max(px, 0.035 * ppm); ctx.stroke();
+    ctx.save(); ctx.clip();
+    ctx.beginPath();
+    for (let q = -W; q < len + W; q += 0.28 * ppm) {
+      ctx.moveTo(s.x0 + ux * q + nx, s.y0 + uy * q + ny); ctx.lineTo(s.x0 + ux * (q + W) - nx, s.y0 + uy * (q + W) - ny);
+    }
+    ctx.stroke(); ctx.restore();
+  }
+  // hatches: the opening's outline and a cross through it
+  ctx.strokeStyle = VEC.soft; ctx.lineWidth = Math.max(1.5 * px, 0.06 * ppm);
+  for (const [x, y, w, h] of (f.vector.hatch || []) as number[][]) {
+    ctx.strokeRect(x, y, w, h);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y + h); ctx.moveTo(x + w, y); ctx.lineTo(x, y + h); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawGrid(ctx: CanvasRenderingContext2D, floor: Floor, px: number) {
+  const w = floor.width ?? 0, h = floor.height ?? 0, g = floor.grid ?? 100;
+  ctx.fillStyle = '#121918';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(228,233,227,0.08)';
+  ctx.lineWidth = px;
+  ctx.beginPath();
+  for (let x = 0; x <= w; x += g) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+  for (let y = 0; y <= h; y += g) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+  ctx.stroke();
+}
+
+// ---------- what players are doing ----------
+
+const VERBS: Record<string, string> = { throw: 'throwing', deploy: 'deploying', drone: 'droning', ability: 'using', reinforce: 'reinforcing', plant: 'planting', pickup: 'picking up' };
+export function actionText(a: Action | null, at: number): string {
+  if (!a) return '';
+  if (a.action === 'observe') return t('watching through a drone or camera');
+  if (a.action === 'spectate') return t('spectating a teammate');
+  const step = a.steps.filter((x) => x.t <= at).pop();
+  const verb = VERBS[a.action] ? t(VERBS[a.action]) : a.action;
+  return `${verb}${a.item && a.action !== 'reinforce' ? ` ${a.item}` : ''}${step && typeof step.step === 'string' ? ` (${step.step.replace('_', ' ')})` : ''}`;
+}
+export function doingAt(p: Player, at: number, dead: boolean): string {
+  return actionText(actionAt(p, at, VIEW_ACTIONS) || (dead ? null : actionAt(p, at, HAND_ACTIONS)), at);
+}
+
+function playerTip(S: RoundState, p: Player, st: Status, s: At, at: number): Rich[] {
+  const lines: Rich[] = [[{ n: p.name }, p.op ? ` · ${p.op}` : '']];
+  if (s.dead) {
+    const k = S.events.filter((e) => e.kind === 'kill' && e.target === p.name && e.t <= at + 0.5).pop();
+    lines.push(k && k.actor ? [{ m: `${t('killed by')} ` }, { n: k.actor }, { m: `${k.weapon ? ` · ${k.weapon}` : ''}${k.headshot ? ` · ${t('headshot')}` : ''}` }] : [{ m: t('dead') }]);
+  } else {
+    lines.push([{ m: `${Math.round(st.hp)} / ${st.max} HP${st.downed ? ` · ${t('downed')}` : ''}` }]);
+    const po = st.posture;
+    const doing = [STATE_LABELS[po.state] ? t(STATE_LABELS[po.state]) : po.state, po.gait ? t(GAITS[po.gait]) : '', po.ads ? t('aiming') : '', po.lean ? t('leaning') : '',
+      st.reload ? t('reloading {weapon}', { weapon: st.reload.weapon }) : ''].filter(Boolean);
+    if (doing.length) lines.push([{ m: doing.join(' · ') }]);
+  }
+  const act = doingAt(p, at, !!s.dead);
+  if (act) lines.push([{ m: act }]);
+  return lines;
+}
+
+// ---------- the map ----------
+
+/** Draws the round at time t; returns the hover targets, in image px. */
+export function drawMap(ctx: CanvasRenderingContext2D, dpr: number, w: number, h: number, inp: DrawInput): Hit[] {
+  const { S, floor: fi, layers: o, view: v } = inp;
+  const at = inp.t;
+  const hits: Hit[] = [];
+  const hit = (x: number, y: number, r: number, tip: Rich[], player?: string) => hits.push({ x, y, r, tip, player });
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, w * dpr, h * dpr);
+  const floor = S.floors[fi];
+  if (!floor) return hits;
+  ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.x, dpr * v.y);
+  if (floor.img) ctx.drawImage(floor.img, 0, 0);
+  const px = 1 / v.scale; // one screen pixel in image units
+  if (floor.vector) drawVector(ctx, floor, px);
+  if (floor.grid) drawGrid(ctx, floor, px);
+  const color = (n: string) => colorOf(S, n);
+
+  // the heatmap: where players stood over the whole round on this floor (the followed player only when one is
+  // followed), from a cached offscreen canvas
+  if (o.heatmap) {
+    const key = `${fi}|${inp.follow || ''}`;
+    if (!S.heat || S.heat.key !== key) S.heat = { key, canvas: buildHeatmap(S, floor, fi, inp.follow) };
+    ctx.globalAlpha = 0.85;
+    ctx.drawImage(S.heat.canvas, 0, 0);
+    ctx.globalAlpha = 1;
+  }
+
+  // decals: bullet holes and blood
+  if (o.bullets || o.blood) {
+    for (const d of S.decals) {
+      if (d.t > at) break;
+      if (d.floor !== fi) continue;
+      const blood = d.type !== 'bullet';
+      if (blood ? !o.blood : !o.bullets) continue;
+      const [x, y] = worldToImage(floor, d.pos.x, d.pos.y);
+      if (blood) {
+        ctx.fillStyle = d.type === 'bloodTrail' ? 'rgba(150,20,20,.45)' : 'rgba(190,25,25,.7)';
+        ctx.beginPath(); ctx.arc(x, y, (d.type === 'bloodTrail' ? 2.5 : 3.5) * px, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(40,40,40,.55)';
+        ctx.fillRect(x - px, y - px, 2 * px, 2 * px);
+      }
+    }
+  }
+
+  // gadgets, drones, reinforcements and barricades
+  if (o.gadgets || o.fortify) {
+    for (const g of S.gadgets) {
+      if (at < g.start || at > g.end) continue;
+      if (g.fortify ? !o.fortify : !o.gadgets) continue;
+      const pos = gadgetPos(g, at);
+      if (floorOf(S, pos.z) !== fi) continue;
+      const [x, y] = worldToImage(floor, pos.x, pos.y);
+      const c = color(g.owner);
+      ctx.lineWidth = 1.5 * px;
+      if (g.fortify) {
+        ctx.fillStyle = 'rgba(120,130,140,.55)';
+        ctx.fillRect(x - 3 * px, y - 3 * px, 6 * px, 6 * px);
+      } else if (g.drone) {
+        ctx.strokeStyle = c; ctx.fillStyle = 'rgba(0,0,0,.35)';
+        ctx.beginPath(); ctx.arc(x, y, 4 * px, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x - 2 * px, y); ctx.lineTo(x + 2 * px, y); ctx.moveTo(x, y - 2 * px); ctx.lineTo(x, y + 2 * px); ctx.stroke();
+      } else {
+        const d = 4 * px;
+        ctx.fillStyle = c; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+        ctx.beginPath(); ctx.moveTo(x, y - d); ctx.lineTo(x + d, y); ctx.lineTo(x, y + d); ctx.lineTo(x - d, y); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+      }
+      hit(x, y, 6 * px, [[g.type, ...(g.owner ? [' · ', { n: g.owner }] : [])],
+        [{ m: `${t('placed {t}', { t: fmtT(g.start) })}${g.end !== Infinity ? ` · ${g.removed ? t('removed {t}', { t: fmtT(g.end) }) : t('last seen {t}', { t: fmtT(g.end) })}` : ''}` }]]);
+    }
+  }
+
+  // the defuser: where it was planted or disabled, or tried
+  for (const a of S.round.defuserActions || []) {
+    if (!a.position || at < a.start.time) continue;
+    if (floorOf(S, a.position.z) !== fi) continue;
+    const [x, y] = worldToImage(floor, a.position.x, a.position.y);
+    ctx.fillStyle = a.kind === 'plant' ? '#cc9933' : '#33aa99';
+    ctx.globalAlpha = a.completed ? 1 : 0.5;
+    ctx.fillRect(x - 7 * px, y - 7 * px, 14 * px, 14 * px);
+    ctx.globalAlpha = 1;
+    const what = a.kind === 'plant' ? (a.completed ? t('Plant completed') : t('Plant attempt')) : (a.completed ? t('Disable completed') : t('Disable attempt'));
+    hit(x, y, 9 * px, [[what, ...(a.player ? [' · ', { n: a.player }] : [])], [{ m: `${fmtT(a.start.time)} – ${fmtT(a.end.time)}` }]]);
+  }
+
+  // sounds: a ripple where each footstep, gunshot, hit or voice line was heard
+  if (o.sounds) {
+    for (let i = firstAfter(S.sounds, at - SOUND_SECONDS); i < S.sounds.length; i++) {
+      const q = S.sounds[i];
+      if (q.t > at) break;
+      if (q.floor !== fi) continue;
+      const age = (at - q.t) / SOUND_SECONDS;
+      const [x, y] = worldToImage(floor, q.pos.x, q.pos.y);
+      ctx.globalAlpha = 0.8 * (1 - age);
+      ctx.strokeStyle = SOUND_COLORS[q.cat]; ctx.lineWidth = 1.2 * px;
+      ctx.beginPath(); ctx.arc(x, y, (3 + age * (q.cat === 'weapon' ? 26 : 12)) * px, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // explosions and breaches from the FX channel, as an expanding burst
+  if (o.effects) {
+    const ppm = Math.hypot(floor.matrix ? floor.matrix[0][0] : 20, floor.matrix ? floor.matrix[1][0] : 0) || 20;
+    for (let i = firstAfter(S.effects, at - EFFECT_SECONDS); i < S.effects.length; i++) {
+      const e = S.effects[i];
+      if (e.t > at) break;
+      if (e.floor !== fi) continue;
+      const age = (at - e.t) / EFFECT_SECONDS;
+      const [x, y] = worldToImage(floor, e.pos.x, e.pos.y);
+      const r = (0.5 + 2.5 * Math.sqrt(age)) * ppm;
+      ctx.globalAlpha = 0.55 * (1 - age);
+      ctx.fillStyle = e.kind === 'breach' ? '#ffcf4a' : '#ff6a2b';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1 - age; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * px; ctx.stroke();
+      ctx.globalAlpha = 1;
+      hit(x, y, Math.max(r, 8 * px), [[e.name, ' ', { m: e.kind === 'breach' ? t('breach') : t('explosion') }, ...(e.player ? [' · ', { n: e.player }] : [])], [{ m: fmtT(e.t) }]]);
+    }
+  }
+
+  // kill lines: killer to victim, fading over a few seconds
+  if (o.killLines) {
+    for (const e of S.events) {
+      if (e.kind !== 'kill' || !e.actor) continue;
+      const age = at - e.t;
+      if (age < 0 || age > KILL_LINE_SECONDS) continue;
+      const k = S.byName.get(e.actor), vic = S.byName.get(e.target ?? '');
+      if (!k || !vic) continue;
+      const a = sampleAt(k, e.t - 0.01), b = sampleAt(vic, e.t - 0.01);
+      if (!a || !b) continue;
+      if (floorOf(S, a.z) !== fi && floorOf(S, b.z) !== fi) continue;
+      const [x1, y1] = worldToImage(floor, a.x, a.y), [x2, y2] = worldToImage(floor, b.x, b.y);
+      ctx.globalAlpha = 1 - age / KILL_LINE_SECONDS;
+      ctx.strokeStyle = k.color;
+      ctx.lineWidth = 2.5 * px;
+      ctx.setLineDash([6 * px, 4 * px]);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // shots: each shot's trace for a moment, from the muzzle along its direction to its range
+  if (o.shots) {
+    for (let i = firstAfter(S.shots, at - SHOT_SECONDS); i < S.shots.length; i++) {
+      const q = S.shots[i];
+      if (q.t > at) break;
+      if (q.floor !== fi) continue;
+      const p = S.byName.get(q.player);
+      const [x1, y1] = worldToImage(floor, q.o.x, q.o.y);
+      const [x2, y2] = worldToImage(floor, q.o.x + q.d.x * q.r, q.o.y + q.d.y * q.r);
+      const g = ctx.createLinearGradient(x1, y1, x2, y2);
+      g.addColorStop(0, p ? p.color : '#ffd27a'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.globalAlpha = 1 - (at - q.t) / SHOT_SECONDS;
+      ctx.strokeStyle = g; ctx.lineWidth = 1.6 * px;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // pings: a pin, with a ripple as it is placed
+  if (o.pings) {
+    for (const p of S.pings) {
+      const age = at - p.t;
+      if (age < 0 || age > PING_SECONDS || p.floor !== fi) continue;
+      const [x, y] = worldToImage(floor, p.pos.x, p.pos.y);
+      const fade = 1 - age / PING_SECONDS;
+      ctx.globalAlpha = 0.35 + 0.65 * fade;
+      ctx.fillStyle = '#f5c518'; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 1.2 * px;
+      const r = 5 * px;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - r * 0.8, y - r * 1.6);
+      ctx.arc(x, y - r * 2, r, Math.PI * 0.8, Math.PI * 0.2);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (p.kind === 'smart') { ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(x, y - r * 2, r * 0.4, 0, Math.PI * 2); ctx.fill(); }
+      if (age < 1) {
+        ctx.strokeStyle = '#f5c518'; ctx.globalAlpha = 1 - age;
+        ctx.beginPath(); ctx.arc(x, y, (4 + age * 14) * px, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      hit(x, y - r * 2, 7 * px, [[p.kind === 'smart' ? t('Smart ping') : t('Ping'), ' · ', { n: p.player }], [{ m: fmtT(p.t) }]]);
+    }
+  }
+
+  drawPlayers(ctx, S, floor, fi, px, o, at, inp.follow, hit);
+  return hits;
+}
+
+function drawPlayers(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, fi: number, px: number, o: Layers, at: number, follow: string | null,
+  hit: (x: number, y: number, r: number, tip: Rich[], player?: string) => void) {
+  for (const p of S.players) {
+    const s = sampleAt(p, at);
+    if (!s || s.gone) continue;
+    const onFloor = floorOf(S, s.z) === fi;
+    if (!onFloor && !o.others) continue;
+    const alpha = onFloor ? 1 : 0.25;
+    const st = statusAt(p, at);
+
+    if (o.trails && !s.dead) {
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = 0.5 * alpha;
+      ctx.lineWidth = 2 * px;
+      ctx.beginPath();
+      let started = false, life: number | undefined = undefined;
+      for (const q of p.samples) {
+        if (q.time < at - TRAIL_SECONDS) continue;
+        if (q.time > at) break;
+        if (q.life !== life) { started = false; life = q.life; }
+        if (floorOf(S, q.z) !== fi) { started = false; continue; }
+        const [x, y] = worldToImage(floor, q.x, q.y);
+        if (started) ctx.lineTo(x, y); else { ctx.moveTo(x, y); started = true; }
+      }
+      ctx.stroke();
+    }
+
+    const [x, y] = worldToImage(floor, s.x, s.y);
+    ctx.globalAlpha = alpha;
+    if (s.dead) {
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 3 * px;
+      const d = 6 * px;
+      ctx.beginPath();
+      ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d);
+      ctx.moveTo(x + d, y - d); ctx.lineTo(x - d, y + d);
+      ctx.stroke();
+    } else {
+      const po = st.posture;
+      if (o.aim && !st.downed) {
+        const a = screenAngle(floor, s.aimYaw || s.yaw);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = (po.ads ? 2.2 : 1.5) * px;
+        const len = (po.ads ? 70 : 40) * px;
+        ctx.setLineDash(po.state === 'phone' ? [3 * px, 3 * px] : []);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (po.lean) { // a short tick on the leaning side of the aim line
+          const side = a + (po.lean > 0 ? Math.PI / 2 : -Math.PI / 2);
+          ctx.beginPath();
+          ctx.moveTo(x + Math.cos(a) * 9 * px, y + Math.sin(a) * 9 * px);
+          ctx.lineTo(x + Math.cos(a) * 9 * px + Math.cos(side) * 6 * px, y + Math.sin(a) * 9 * px + Math.sin(side) * 6 * px);
+          ctx.stroke();
+        }
+      }
+      const r = (s.stance < -0.5 ? 4 : s.stance < 0.5 ? 5 : 6) * px; // prone, crouched, standing
+      if (st.downed) {
+        ctx.strokeStyle = p.color; ctx.lineWidth = 2.5 * px;
+        ctx.setLineDash([3 * px, 2 * px]);
+        ctx.beginPath(); ctx.arc(x, y, 6 * px, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = (p.name === follow ? 3 : 1.5) * px;
+        ctx.strokeStyle = p.name === follow ? '#fff' : 'rgba(0,0,0,.6)';
+        ctx.stroke();
+      }
+      // health ring: the missing part shows red
+      if (!st.downed && st.max && st.hp < st.max) {
+        ctx.lineWidth = 2 * px;
+        ctx.strokeStyle = 'rgba(220,40,40,.9)';
+        const f = Math.max(0, st.hp / st.max);
+        ctx.beginPath(); ctx.arc(x, y, r + 3 * px, -Math.PI / 2 + f * Math.PI * 2, Math.PI * 1.5); ctx.stroke();
+      }
+      if (st.reload) { // a white arc that fills during the reload
+        const f = st.reload.t1 === Infinity ? 0.5 : Math.min(1, (at - st.reload.t0) / (st.reload.t1 - st.reload.t0));
+        ctx.lineWidth = 1.5 * px; ctx.strokeStyle = '#fff';
+        ctx.beginPath(); ctx.arc(x, y, r + 6 * px, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
+      }
+    }
+    // spotted marker on this player
+    const spot = S.spotted.find((sp) => sp.target === p.name && sp.t <= at && at < (p.deathTime ?? Infinity));
+    if (spot && !s.dead) {
+      ctx.strokeStyle = '#ff3b30'; ctx.lineWidth = 1.5 * px;
+      const d = 10 * px;
+      ctx.beginPath(); ctx.moveTo(x, y - d - 6 * px); ctx.lineTo(x - 4 * px, y - d - 12 * px); ctx.lineTo(x + 4 * px, y - d - 12 * px); ctx.closePath(); ctx.stroke();
+    }
+    if (o.names) {
+      ctx.font = `600 ${12 * px}px "Geist Variable", system-ui, sans-serif`;
+      ctx.lineWidth = 3 * px;
+      ctx.strokeStyle = 'rgba(0,0,0,.7)';
+      ctx.fillStyle = '#fff';
+      const label = p.op ? `${p.name} · ${p.op}` : p.name;
+      ctx.strokeText(label, x + 9 * px, y - 7 * px);
+      ctx.fillText(label, x + 9 * px, y - 7 * px);
+    }
+    ctx.globalAlpha = 1;
+    if (onFloor) hit(x, y, 8 * px, playerTip(S, p, st, s, at), p.name);
+  }
+}
+
+function buildHeatmap(S: RoundState, floor: Floor, fi: number, follow: string | null): HTMLCanvasElement {
+  const [w, h] = floorSize(floor);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, w); c.height = Math.max(1, h);
+  const g = c.getContext('2d')!;
+  g.globalCompositeOperation = 'lighter';
+  const ppm = Math.hypot(floor.matrix[0][0], floor.matrix[1][0]) || 20; // image px per metre
+  const r = 1.2 * ppm;
+  const players = follow ? S.players.filter((p) => p.name === follow) : S.players;
+  for (const p of players) {
+    const rgb = hexRgb(p.color);
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, r);
+    grad.addColorStop(0, `rgba(${rgb},${follow ? 0.22 : 0.12})`);
+    grad.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = grad;
+    let lastT = -1e9;
+    for (const q of p.samples) {
+      if (q.time - lastT < 0.25) continue; // about 4 per second, so standing still and moving weigh by time
+      if (p.deathTime !== null && q.time > p.deathTime) break;
+      lastT = q.time;
+      if (floorOf(S, q.z) !== fi) continue;
+      const [x, y] = worldToImage(floor, q.x, q.y);
+      g.setTransform(1, 0, 0, 1, x, y);
+      g.fillRect(-r, -r, 2 * r, 2 * r);
+    }
+  }
+  return c;
+}
+
+const hexRgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`; };
+
+/** The hover target nearest to (cx, cy) in CSS px, within its radius. */
+export function hitAt(hits: Hit[], v: View, cx: number, cy: number): Hit | null {
+  const ix = (cx - v.x) / v.scale, iy = (cy - v.y) / v.scale;
+  let best: Hit | null = null, bd = Infinity;
+  for (const h of hits) {
+    const d = Math.hypot(h.x - ix, h.y - iy);
+    if (d <= h.r && d < bd) { best = h; bd = d; }
+  }
+  return best;
+}
