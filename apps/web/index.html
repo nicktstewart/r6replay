@@ -1,3 +1,125 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8" /><title>R6 Replay</title></head>
-<body><p>R6 Replay: <a href="/app/">open the web app</a>.</p></body></html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>R6 Replay: free, open-source Rainbow Six Siege replay stats and coaching</title>
+  <meta name="description" content="R6 Replay reads the replays Rainbow Six Siege saves after every match: stats, CSV and Excel exports, coaching on one thing at a time, and a round viewer. Free and open source. Nothing is uploaded." />
+  <link rel="canonical" href="https://r6replay.com/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://r6replay.com/" />
+  <meta property="og:title" content="R6 Replay: Rainbow Six Siege replays, read for you" />
+  <meta property="og:description" content="Free, open-source stats, exports and coaching from your Siege match replays. Desktop app and web app." />
+  <meta property="og:image" content="https://r6replay.com/logo.png" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <script type="module" src="/src/landing.ts"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/"><img src="/logo.png" width="34" height="34" alt="" /><span>R6 Replay</span></a>
+    <nav>
+      <a href="#compare">Desktop or web</a>
+      <a href="#open-source">Open source</a>
+      <a href="https://github.com/nicktstewart/r6replay">GitHub</a>
+      <a class="btn small" href="/app/">Open the web app</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">Free · Open source · Nothing uploaded</p>
+      <h1>Your Siege replays,<br /><span>read for you.</span></h1>
+      <p class="lead">Rainbow Six Siege saves a replay of every match you play. R6 Replay reads them: your stats round by round, exports for Excel and Google Sheets, coaching on one thing at a time, and every round on the map.</p>
+      <div class="cta">
+        <a class="btn primary" href="#download">Download for Windows</a>
+        <a class="btn" href="/app/">Open the web app</a>
+      </div>
+      <p class="fine">Replays are read on your own computer or in your own browser. Not affiliated with Ubisoft.</p>
+    </section>
+
+    <section class="features" aria-label="What it does">
+      <article>
+        <h3>Stats from every match</h3>
+        <p>Kills, deaths, opening duels, trades, KOST, clutches, plants and more, per round and per match, for everyone in the lobby.</p>
+      </article>
+      <article>
+        <h3>Export to CSV and Excel</h3>
+        <p>Core stats and advanced stats on separate sheets, laid out so several exports stack into one workbook for your own overview.</p>
+      </article>
+      <article>
+        <h3>Coaching, one thing at a time</h3>
+        <p>Pick a focus (trading, droning, positioning, gunfights) and follow it match by match, next to your lobbies and pro players.</p>
+      </article>
+      <article>
+        <h3>Watch any round</h3>
+        <p>Every player, kill, drone and gadget on the map, in 2D. The desktop app adds 3D, built from your own game install.</p>
+      </article>
+    </section>
+
+    <section id="compare" class="compare">
+      <h2>Desktop app or web app</h2>
+      <p class="sub">Same app, same screens. The desktop app does two things a browser cannot.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Desktop (Windows)</th><th>Web</th></tr></thead>
+          <tbody>
+            <tr><td>Stats, match pages, coaching, gunfights</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+            <tr><td>CSV and Excel exports</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+            <tr><td>2D round viewer</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+            <tr><td>New matches</td><td class="yes">Read by themselves after every match, in the background</td><td>You add your replay folder. Chrome and Edge keep reading it while the tab is open; other browsers need it chosen again each visit.</td></tr>
+            <tr><td>3D view and line of sight</td><td class="yes">Built once from your own Siege install, kept on your PC</td><td class="no">No: the 3D maps are Ubisoft's and are never hosted</td></tr>
+            <tr><td>Parsing speed</td><td class="yes">Native parser, many rounds at once</td><td>WebAssembly in your browser, a few seconds a round</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="download" class="download">
+      <div>
+        <h2>Download</h2>
+        <p>For Windows 10 and 11 (64-bit). Free, no account, no ads.</p>
+        <a class="btn primary" href="https://github.com/nicktstewart/r6replay/releases/latest">Download the latest release</a>
+        <p class="fine">From GitHub Releases. The app keeps itself up to date.</p>
+      </div>
+      <div>
+        <h3>Mac or Linux?</h3>
+        <p>Siege runs on Windows, and so does the desktop app. On a Mac, <a href="/app/">the web app</a> opens replays someone shares with you.</p>
+      </div>
+    </section>
+
+    <section id="open-source" class="open">
+      <h2>Built in the open. Make it yours.</h2>
+      <p class="sub">Everything on this site is open source. Read the code, change it, or build your own tools on Siege replays: scouting, team review, tournament stats, anything that needs what is inside a match replay.</p>
+      <div class="repos">
+        <a class="repo" href="https://github.com/nicktstewart/r6-dissect">
+          <span class="lic">MIT</span>
+          <h3>r6-dissect</h3>
+          <p>The replay parser. Turns a <code>.rec</code> file into JSON: players, operators, every kill, movement and aim, gadgets, drones, plants and destruction. A command-line program, a Go library, and a WebAssembly build that runs in the browser.</p>
+          <pre><code>r6-dissect -m Match-…-R01.rec -o round.json</code></pre>
+          <span class="go">github.com/nicktstewart/r6-dissect →</span>
+        </a>
+        <a class="repo" href="https://github.com/nicktstewart/r6replay">
+          <span class="lic">AGPL-3.0</span>
+          <h3>r6replay</h3>
+          <p>This app: the desktop app and this website, from the same code. Stats, exports, coaching and the round viewer, all built on r6-dissect's JSON. Fork it and make the app you want.</p>
+          <pre><code>corepack pnpm install
+corepack pnpm desktop</code></pre>
+          <span class="go">github.com/nicktstewart/r6replay →</span>
+        </a>
+      </div>
+      <p class="fine">3D levels are built on your own computer from your own game install by <a href="https://github.com/nicktstewart/r6-maps">r6-maps</a> (AGPL-3.0). No game file is ever hosted here.</p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="links">
+      <a href="/app/">Web app</a>
+      <a href="https://github.com/nicktstewart/r6replay">R6 Replay on GitHub</a>
+      <a href="https://github.com/nicktstewart/r6-dissect">r6-dissect</a>
+      <a href="https://r6replaystats.com">R6 Replay Stats (tournament stats)</a>
+    </div>
+    <p>Replays are read on your device and never uploaded; this site has no analytics. Rainbow Six Siege is a trademark of Ubisoft Entertainment. R6 Replay is not affiliated with or endorsed by Ubisoft.</p>
+  </footer>
+</body>
+</html>
