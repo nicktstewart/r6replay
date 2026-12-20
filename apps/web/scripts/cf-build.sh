@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds r6replay.com on Cloudflare Pages (or anywhere with Node 22, Go 1.23+ and git): fetches r6-dissect, builds
 # its WebAssembly parser, installs this repository and builds the static site into apps/web/dist.
-#   Cloudflare Pages: build command `bash apps/web/scripts/cf-build.sh`, output directory `apps/web/dist`.
+#   Cloudflare Workers Builds: build command `bash apps/web/scripts/cf-build.sh`, deploy command `npx wrangler deploy`.
 # R6_DISSECT_REF picks the r6-dissect branch or tag (default main); R6_DISSECT_DIR uses a checkout you already have.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"

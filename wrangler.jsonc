@@ -1,0 +1,9 @@
+// r6replay.com on Cloudflare Workers: static files only (no Worker script). Workers Builds runs
+// `bash apps/web/scripts/cf-build.sh`, then `npx wrangler deploy` uploads apps/web/dist. See docs/HOSTING.md.
+{
+  "name": "r6replay",
+  "compatibility_date": "2026-12-21",
+  "assets": {
+    "directory": "./apps/web/dist"
+  }
+}

@@ -1,4 +1,4 @@
-# Cloudflare Pages headers for r6replay.com
+# Cloudflare headers for r6replay.com
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

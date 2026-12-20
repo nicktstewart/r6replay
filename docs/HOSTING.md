@@ -1,29 +1,32 @@
 # Hosting and releases
 
-Everything here is free to host: r6replay.com is a static site on Cloudflare Pages, and desktop installers are
+Everything here is free to host: r6replay.com is a static site on Cloudflare, and desktop installers are
 GitHub Releases. Nothing runs on a server; replays are read on the user's computer or in their browser.
 
-## r6replay.com (Cloudflare Pages)
+## r6replay.com (Cloudflare Workers, static files)
 
 `apps/web` builds to static files: the landing page at `/` and the web app at `/app/`. The web app parses replays
-with r6-dissect's WebAssembly build (about 10 MB, under Pages' 25 MiB file limit) and keeps matches in the browser
-(IndexedDB).
+with r6-dissect's WebAssembly build (about 10 MB, under Cloudflare's 25 MiB file limit) and keeps matches in the
+browser (IndexedDB). Cloudflare serves them as a Worker with static assets only (`wrangler.jsonc` at the root): no
+Worker script runs, and static file requests are free.
 
-Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git → `nicktstewart/r6replay`:
+Cloudflare dashboard → Workers & Pages → Create application → Continue with GitHub → `nicktstewart/r6replay`:
 
-| Setting | Value |
+| Field | Value |
 | --- | --- |
-| Production branch | `main` |
+| Project name | `r6replay` (must match `name` in `wrangler.jsonc`) |
 | Build command | `bash apps/web/scripts/cf-build.sh` |
-| Build output directory | `apps/web/dist` |
-| Environment variables | `NODE_VERSION` = `22`, `GO_VERSION` = `1.23.4`, `PNPM_VERSION` = `10.20.0` |
+| Deploy command | `npx wrangler deploy` (the default) |
+| Preview command | the default; or turn off "Enable Preview builds" |
+| Advanced settings → Build variables | `SKIP_DEPENDENCY_INSTALL` = `1`, `NODE_VERSION` = `22` |
 
-`cf-build.sh` clones r6-dissect (`R6_DISSECT_REF`, default `main`), builds its WebAssembly parser, installs this
-repository and builds the site. Then Custom domains → add `r6replay.com` and `www.r6replay.com` (the domain's DNS is
-already on Cloudflare, so the records are made for you). `public/_headers` sets caching and a few security headers.
+`cf-build.sh` clones r6-dissect (`R6_DISSECT_REF`, default `main`), builds its WebAssembly parser with the build
+image's Go, installs this repository with the pnpm version in `package.json`, and builds the site; then the deploy
+command uploads `apps/web/dist`. Later: the Worker's Settings → Domains & Routes → Add → Custom domain →
+`r6replay.com`, and again for `www.r6replay.com` (the DNS is already on Cloudflare). `apps/web/public/_headers` sets
+caching and a few security headers.
 
-To build it locally the same way: `bash apps/web/scripts/cf-build.sh` (or `corepack pnpm --dir apps/web build` with
-r6-dissect checked out next to this repository).
+To build it locally the same way: `bash apps/web/scripts/cf-build.sh`, then `npx wrangler deploy --dry-run`.
 
 ## Desktop releases (GitHub Releases)
 
