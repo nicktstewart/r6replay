@@ -8,3 +8,5 @@ src-tauri/gen/
 # copied from r6-dissect by scripts/copy-parser.mjs
 /public/r6-dissect/
 dist-preview/
+# r6-dissect's parser program, built by scripts/build-parser.mjs
+src-tauri/binaries/

@@ -9,6 +9,7 @@ import { useSyncExternalStore } from 'react';
 import { matchOver } from './facts';
 import { playedAt } from '../i18n';
 import { replayRoots, scanReplays, type RecFile, type ReplayFolder, type Root } from './io';
+import { PARALLEL } from './parser';
 import { addRec, isSkipped, knownRecs, loadIndex, refreshSight, refreshStale, saveIndex } from './library';
 
 export const IDLE_MS = 15 * 60_000;
@@ -131,7 +132,7 @@ async function scan() {
 }
 
 /** Runs `f` on every item, two at a time (one per parser worker). */
-async function pool<T>(items: T[], f: (x: T) => Promise<void>, n = 2) {
+async function pool<T>(items: T[], f: (x: T) => Promise<void>, n = PARALLEL) {
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) await f(items[next++]); }));
 }

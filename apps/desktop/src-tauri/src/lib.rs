@@ -1,7 +1,9 @@
 //! r6replay desktop backend: the app's data files, the replay folders and the round store (replays.rs), 3D levels
-//! built from the user's own Siege install (maps.rs), and line of sight on them (sight.rs). Nothing is uploaded.
+//! built from the user's own Siege install (maps.rs), line of sight on them (sight.rs), and r6-dissect's parser
+//! program (parser.rs). Nothing is uploaded.
 
 mod maps;
+mod parser;
 mod replays;
 mod sight;
 
@@ -139,6 +141,8 @@ pub fn run() {
             replays::store_write,
             replays::store_remove,
             replays::store_info,
+            parser::replay_parse,
+            parser::parser_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running r6replay");

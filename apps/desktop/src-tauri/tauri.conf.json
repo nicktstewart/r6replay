@@ -4,9 +4,9 @@
   "version": "0.3.1",
   "identifier": "com.r6replay.desktop",
   "build": {
-    "beforeDevCommand": "corepack pnpm dev",
+    "beforeDevCommand": "node scripts/build-parser.mjs && corepack pnpm dev",
     "devUrl": "http://127.0.0.1:1430",
-    "beforeBuildCommand": "corepack pnpm build",
+    "beforeBuildCommand": "node scripts/build-parser.mjs && corepack pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -41,6 +41,7 @@
       "dmg",
       "app"
     ],
+    "externalBin": ["binaries/r6-dissect"],
     "publisher": "r6replay contributors",
     "category": "Utility",
     "shortDescription": "Rainbow Six Siege replay viewer and coach",
