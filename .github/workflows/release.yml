@@ -1,0 +1,55 @@
+# Desktop release: on a tag v*, builds the Windows installer with r6-dissect's parser, signs the updater artifacts
+# and attaches them to a draft GitHub release (docs/HOSTING.md). Secrets: TAURI_SIGNING_PRIVATE_KEY and
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      R6_DISSECT_DIR: ${{ github.workspace }}/.r6-dissect
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: nicktstewart/r6-dissect
+          ref: main
+          path: .r6-dissect
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - name: r6-dissect's WebAssembly parser
+        shell: bash
+        working-directory: .r6-dissect
+        run: sh scripts/build-wasm.sh "$(git rev-parse --short HEAD)"
+      - name: Install
+        shell: bash
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: corepack pnpm tauri
+          args: --bundles nsis
+          tagName: ${{ github.ref_name }}
+          releaseName: R6 Replay ${{ github.ref_name }}
+          releaseBody: See the commits since the last release. Free and open source (AGPL-3.0-or-later).
+          releaseDraft: true
+          includeUpdaterJson: true

@@ -3,3 +3,5 @@ dist/
 target/
 *.rec
 .env*
+# r6-dissect fetched by apps/web/scripts/cf-build.sh
+.r6-dissect/

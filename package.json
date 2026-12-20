@@ -5,6 +5,7 @@
   "packageManager": "pnpm@10.20.0",
   "scripts": {
     "desktop": "pnpm --filter @r6replay/desktop tauri dev",
+    "web": "pnpm --filter @r6replay/web dev",
     "typecheck": "pnpm -r typecheck"
   }
 }
