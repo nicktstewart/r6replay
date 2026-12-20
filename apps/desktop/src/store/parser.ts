@@ -1,8 +1,9 @@
-// The viewer's WebAssembly r6-dissect (public/viewer, copied from r6-dissect by scripts/copy-viewer.mjs), run in
-// workers of the app window. Its version is the hash of the .wasm: a round parsed by another build is stale and
+// r6-dissect's WebAssembly parser (public/r6-dissect, copied by scripts/copy-parser.mjs), run in workers of the
+// app window, one per spare processor core (each runs one round at a time; Go's WebAssembly is single-threaded).
+// Its version is the hash of the .wasm: a round parsed by another build is stale and
 // is parsed again from its .rec when one is at hand.
 
-const WORKERS = 2;
+const WORKERS = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
 type Job = { id: number; buffer: ArrayBuffer; resolve: (json: string) => void; reject: (e: Error) => void };
 const pool = { workers: [] as Worker[], idle: [] as Worker[], queue: [] as Job[], pending: new Map<number, Job>(), next: 1 };
 
@@ -18,7 +19,7 @@ function pump() {
 export function parseRec(bytes: Uint8Array): Promise<string> {
   if (!pool.workers.length) {
     for (let i = 0; i < WORKERS; i++) {
-      const w = new Worker('viewer/worker.js');
+      const w = new Worker('r6-dissect/worker.js');
       w.onmessage = (e: MessageEvent<{ id: number; json?: string; error?: string }>) => {
         const job = pool.pending.get(e.data.id);
         pool.pending.delete(e.data.id);
@@ -39,7 +40,7 @@ let version: Promise<string> | null = null;
 export function parserVersion(): Promise<string> {
   version ??= (async () => {
     try {
-      const res = await fetch('viewer/r6-dissect.wasm', { cache: 'no-store' });
+      const res = await fetch('r6-dissect/r6-dissect.wasm', { cache: 'no-store' });
       if (!res.ok) return '';
       const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await res.arrayBuffer()));
       return [...hash.slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');

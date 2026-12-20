@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/copy-viewer.mjs && vite",
-    "build": "node scripts/copy-viewer.mjs && tsc --noEmit && vite build",
+    "dev": "node scripts/copy-parser.mjs && node scripts/copy-viewer.mjs && vite",
+    "build": "node scripts/copy-parser.mjs && node scripts/copy-viewer.mjs && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "tier1-pack": "node scripts/build-tier1-pack.mjs"

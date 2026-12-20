@@ -5,4 +5,6 @@ src-tauri/gen/
 /public/analyst/
 # copied from r6-dissect/viewer by scripts/copy-viewer.mjs
 /public/viewer/
+# copied from r6-dissect by scripts/copy-parser.mjs
+/public/r6-dissect/
 dist-preview/
