@@ -40,34 +40,16 @@ function freeName(base: string): string {
   return name;
 }
 
-// Chrome and Edge never let a site keep a folder under Program Files (or Windows, or AppData): the picker refuses
-// it. Those folders, the game's defaults included, are read through the one-time folder upload instead.
-const blocked = (path: string) => /^[a-z]:\\(program files|windows)|\\appdata\\/i.test(path);
+// Chrome and Edge never let a site keep a folder under Program Files, where both launchers put MatchReplay, so
+// folders are handed over through the folder upload (any browser, once per visit). Kept folders from earlier
+// versions (the File System Access API) are still read while they are allowed.
 const LAST = 'r6replay.web.lastFolder';
-/** The folder the user last chose (a path, when they chose it by its button), remembered in this browser. */
+/** The name of the folder the user last chose, remembered in this browser, so the next visit can offer it again. */
 export function lastFolder(): string | null { try { return localStorage.getItem(LAST); } catch { return null; } }
 
-/**
- * Lets the user choose a folder. With `path` (the game's default folder, or the last one): the path is copied, so
- * it can be pasted into the dialog's address bar; browsers cannot open their dialogs at a path. Returns the
- * folder's name, the root of the paths under it; null when cancelled.
- */
-export async function chooseFolder(opts: { path?: string } = {}): Promise<string | null> {
+/** Lets the user choose a folder. Returns its name, the root of the paths under it; null when cancelled. */
+export async function chooseFolder(): Promise<string | null> {
   await load();
-  const path = opts.path;
-  if (path) {
-    void navigator.clipboard?.writeText(path).catch(() => {});
-    try { localStorage.setItem(LAST, path); } catch { /* private mode */ }
-  }
-  if (canKeep && !(path && blocked(path))) {
-    let h: DirHandle;
-    try { h = await picker!({ id: 'r6replay-replays', mode: 'read' }); } catch { return null; }
-    for (const s of saved.values()) if (await s.handle.isSameEntry(h).catch(() => false)) return s.name;
-    const entry: Saved = { name: freeName(h.name), handle: h, watched: false };
-    saved.set(entry.name, entry);
-    await idb.put('folders', entry.name, entry);
-    return entry.name;
-  }
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -83,6 +65,7 @@ export async function chooseFolder(opts: { path?: string } = {}): Promise<string
       const name = session.has(base) || !saved.has(base) ? base : freeName(base);
       const files = new Map(list.map((f) => [rel(f).split('/').slice(1).join('/') || f.name, f] as const));
       session.set(name, { name, files, watched: session.get(name)?.watched ?? false });
+      try { localStorage.setItem(LAST, name); } catch { /* private mode */ }
       resolve(name);
     });
     input.click();

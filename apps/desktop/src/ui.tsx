@@ -6,6 +6,8 @@ import type { RoundCell } from './store/match';
 
 const P: Record<string, ReactNode> = {
   home: <><path d="M3 11l9-7 9 7" /><path d="M5 10v10h5v-6h4v6h5V10" /></>,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></>,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   focus: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.2" fill="currentColor" /></>,
   list: <><path d="M9 6h12M9 12h12M9 18h12" /><path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" /></>,
   chart: <><path d="M3 3v18h18" /><path d="M7 15l4-4 3 3 6-7" /></>,

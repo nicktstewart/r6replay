@@ -773,7 +773,9 @@ a.btn-link.primary:hover { background: var(--brand-hover); border-color: var(--b
 .spinning { animation: spin 900ms linear infinite; }
 
 /* choosing the replay folder (FolderButtons.tsx) */
-.folder-buttons { display: grid; gap: 10px; }
-.folder-buttons .row { display: flex; flex-wrap: wrap; gap: 8px; }
-.folder-buttons details p { margin: 6px 0 0; }
-.folder-buttons summary { cursor: pointer; }
+.folder-buttons { display: grid; gap: 12px; justify-items: start; }
+.folder-buttons.row { display: flex; flex-wrap: wrap; gap: 8px; }
+.folder-paths { margin: 0; display: grid; gap: 8px; width: 100%; }
+.folder-paths dt { font-size: 12px; font-weight: 600; color: var(--soft); }
+.folder-paths dd { margin: 2px 0 0; display: flex; align-items: center; gap: 8px; }
+.folder-paths code { flex: 1; min-width: 0; }

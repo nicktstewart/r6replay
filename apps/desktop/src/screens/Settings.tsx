@@ -16,8 +16,7 @@ const SOURCE: Record<string, string> = { ubisoft: 'Ubisoft Connect', steam: 'Ste
 
 export function WebNote() {
   return <div className="opts">
-    <p>{t('The web app reads your replay folder while this tab is open, and keeps your matches in this browser. Nothing is uploaded.')}</p>
-    <p className="muted small">{t('The desktop app also reads matches in the background, starts with Windows, tells you after each match, and adds 3D views with line of sight. It is free and open source too.')}</p>
+    <p>{t('Reads new matches by itself, and adds 3D.')}</p>
     <a className="ghost btn-link" href={DOWNLOAD_URL} target="_blank" rel="noopener">{t('Get the desktop app')}</a>
   </div>;
 }

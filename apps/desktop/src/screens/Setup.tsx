@@ -62,7 +62,7 @@ export function Setup({ ctx }: { ctx: Ctx }) {
       <li className="card">
         <h2>{t('Your replay folder')}</h2>
         {folders.length ? <ul className="paths">{folders.map((r) => <li key={r.path}><code>{r.path}</code></li>)}</ul>
-          : <p>{t(WEB ? 'Where is Siege installed? The replays are in its MatchReplay folder.' : 'No Siege install found. Choose where the game is installed: the replays are in its MatchReplay folder.')}</p>}
+          : !WEB && <p>{t('No Siege install found.')}</p>}
         <p className="muted small">{scanning ? (w.adding ? t('Reading your matches: {done}/{total} rounds', { done: w.adding.done, total: w.adding.total }) : t('Looking for replays…'))
           : t('{n} matches found.', { n: mine?.matches.length ?? 0 })} {t('Turn on “Match Replay” in Siege’s settings (Options → General) if it is off.')}</p>
         <FolderButtons />
@@ -79,7 +79,7 @@ export function Setup({ ctx }: { ctx: Ctx }) {
       </li>
 
       <li className="card">
-        <h2>{t(WEB ? 'On the web' : 'In the background')}</h2>
+        <h2>{t(WEB ? 'The desktop app' : 'In the background')}</h2>
         {WEB ? <WebNote /> : <BackgroundOptions />}
       </li>
     </ol>

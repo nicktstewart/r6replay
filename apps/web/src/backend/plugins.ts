@@ -9,7 +9,7 @@ export const getVersion = async () => __APP_VERSION__;
 // @tauri-apps/plugin-dialog
 export async function open(o?: { directory?: boolean; multiple?: boolean; defaultPath?: string }): Promise<string | string[] | null> {
   if (!o?.directory) return null;
-  const name = await chooseFolder({ path: o.defaultPath });
+  const name = await chooseFolder();
   if (!name) return null;
   return o.multiple ? [name] : name;
 }
