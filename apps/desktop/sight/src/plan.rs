@@ -11,7 +11,7 @@ use crate::geom::{Aabb, Tri, V3};
 use crate::level::Level;
 
 /// Bumped when plans are drawn differently: cached plans of an older version are drawn again.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// Pixels per metre.
 pub const PPM: f32 = 20.0;
@@ -80,13 +80,67 @@ impl Plan {
 
 /// Every floor of a level in one frame (the site building and 8 m round it): the given floors, else found ones.
 pub fn draw_all(level: &Level, storeys: Option<Vec<Storey>>) -> Vec<Plan> {
-    let storeys = storeys.filter(|s| !s.is_empty()).unwrap_or_else(|| auto_storeys(level));
-    let mut drawn: Vec<Plan> = storeys.iter().map(|s| draw(level, s)).collect();
-    let pad = (8.0 * PPM) as usize;
+    let mut storeys = storeys.filter(|s| !s.is_empty()).unwrap_or_else(|| auto_storeys(level));
+    // per map: the top floor of Skyscraper and Theme Park is the roof; Skyscraper's upstairs is on two levels
+    let map = crate::level::norm(&level.map);
+    if (map == "skyscraper" || map == "themepark") && storeys.len() > 2 {
+        if let Some(top) = storeys.last_mut() { top.name = "Roof".into(); }
+    }
+    let split = |i: usize| (map == "skyscraper" && i == 1).then_some(5.5);
+    let mut drawn: Vec<Plan> = storeys.iter().enumerate().map(|(i, s)| match split(i) {
+        Some(alt) => draw_split(level, s, alt),
+        None => draw(level, s),
+    }).collect();
+    // the site building and 8 m round it, more where the map's bounds say; then the bounds' cuts, and the frame
+    // drawn in to what is left
+    let bounds = bounds(&level.map);
+    let grow = bounds.as_ref().map_or([0.0; 4], |b| b.grow);
+    let pad = |m: f32| ((8.0 + m) * PPM) as usize;
     let frame = drawn.iter().filter_map(|p| p.indoor).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
-        .map(|(a, b, c, d)| (a.saturating_sub(pad), b.saturating_sub(pad), c + pad, d + pad));
+        .map(|(a, b, c, d)| (a.saturating_sub(pad(grow[3])), b.saturating_sub(pad(grow[0])), c + pad(grow[1]), d + pad(grow[2])));
     if let Some(fr) = frame { for p in &mut drawn { p.crop(fr); } }
+    if let (Some(bd), Some(first)) = (bounds.filter(|b| !b.cut.is_empty()), drawn.first()) {
+        let (w, h, x0, y0) = (first.width, first.height, first.x0, first.y0);
+        let mut out = vec![false; w * h];
+        for poly in &bd.cut {
+            let pts: Vec<(f32, f32)> = poly.iter().map(|&(x, y)| ((x - x0) * PPM, (y0 - y) * PPM)).collect();
+            for j in 0..h {
+                let yc = j as f32 + 0.5;
+                let mut xs: Vec<f32> = Vec::new();
+                for k in 0..pts.len() {
+                    let (a, c) = (pts[k], pts[(k + 1) % pts.len()]);
+                    if (a.1 <= yc) != (c.1 <= yc) { xs.push(a.0 + (yc - a.1) / (c.1 - a.1) * (c.0 - a.0)); }
+                }
+                xs.sort_by(f32::total_cmp);
+                for p in xs.chunks_exact(2) {
+                    let (i0, i1) = ((p[0] - 0.5).ceil().max(0.0) as usize, ((p[1] - 0.5).floor().max(-1.0) + 1.0).min(w as f32) as usize);
+                    for i in i0..i1 { out[j * w + i] = true; }
+                }
+            }
+        }
+        for p in &mut drawn {
+            for ix in 0..w * h { if out[ix] { p.rgba[ix * 4..ix * 4 + 4].copy_from_slice(&[BG.0, BG.1, BG.2, 255]); } }
+        }
+        let (mut l, mut t, mut r, mut b) = (w, h, 0, 0);
+        for j in 0..h { for i in 0..w { if !out[j * w + i] { l = l.min(i); r = r.max(i); t = t.min(j); b = b.max(j); } } }
+        if l <= r && t <= b { for p in &mut drawn { p.crop((l, t, r, b)); } }
+    }
     drawn
+}
+
+/// A map's bounds (sight/bounds.json, drawn by hand and straightened by scripts/import-bounds.mjs): metres to show
+/// past the usual frame (north, east, south, west) and the areas cut away, in world x and y.
+pub struct Bounds { pub grow: [f32; 4], pub cut: Vec<Vec<(f32, f32)>> }
+
+pub fn bounds(map: &str) -> Option<Bounds> {
+    static ALL: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let all = ALL.get_or_init(|| serde_json::from_str(include_str!("../bounds.json")).unwrap_or_default());
+    let key = crate::level::norm(map);
+    let (_, v) = all.as_object()?.iter().find(|(k, _)| crate::level::norm(k) == key)?;
+    let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
+    let grow = v["grow"].as_array().map_or([0.0; 4], |g| [0, 1, 2, 3].map(|i| g.get(i).map_or(0.0, f)));
+    let cut = v["cut"].as_array().map_or(Vec::new(), |c| c.iter().map(|p| p.as_array().map_or(Vec::new(), |pts| pts.iter().map(|q| (f(&q[0]), f(&q[1]))).collect())).collect());
+    Some(Bounds { grow, cut })
 }
 
 /// A plan's entry in `plans.json` (r6-dissect's calibration format, plus the floor's height and size).
@@ -234,7 +288,7 @@ impl Grid {
 }
 
 /// The segment where a triangle crosses the plane z = c, if it does.
-pub(crate) fn cut(t: &Tri, c: f32) -> Option<((f32, f32), (f32, f32))> {
+pub fn cut(t: &Tri, c: f32) -> Option<((f32, f32), (f32, f32))> {
     let mut pts = Vec::with_capacity(2);
     for k in 0..3 {
         let (a, b) = (t[k], t[(k + 1) % 3]);
@@ -294,9 +348,71 @@ const RAIL: Rgb = Rgb(0x9a, 0xa5, 0x9f);
 
 fn named(level: &Level, tag: u32, pre: &str) -> bool { level.names.get(tag as usize).is_some_and(|n| n.starts_with(pre)) }
 
+/// Whether there is a room under a spot of a floor at height `b`: down through the slab to a floor (an upward face,
+/// not the plane under the world) with standing room over it. A lamp or a beam may hang under a hatch, so any of a
+/// few spots around it will do.
+fn room_below(level: &Level, x: f32, y: f32, b: f32) -> bool {
+    let drop = |px: f32, py: f32| -> f32 {
+        let mut z = b - 0.6;
+        for _ in 0..12 {
+            let Some((t, i)) = level.solid.first_hit_at(crate::geom::v3(px, py, z), crate::geom::v3(px, py, b - 7.0)) else { return -1.0 };
+            let zh = z + t * (b - 7.0 - z);
+            let tr = level.solid.tri(i);
+            let ext = |g: fn(&crate::geom::V3) -> f32| tr.iter().map(g).fold(f32::MIN, f32::max) - tr.iter().map(g).fold(f32::MAX, f32::min);
+            if ext(|v| v.x) > 40.0 && ext(|v| v.y) > 40.0 { return -1.0; }
+            let up = tr[1].sub(tr[0]).cross(tr[2].sub(tr[0])).norm().z > 0.5;
+            if up && zh <= b - 2.0 && level.solid.first_hit(crate::geom::v3(px, py, zh + 0.1), crate::geom::v3(px, py, zh + 1.9)).is_none() { return b - zh; }
+            z = zh - 0.02;
+        }
+        -1.0
+    };
+    [(0.0, 0.0), (0.3, 0.3), (-0.3, 0.3), (0.3, -0.3), (-0.3, -0.3)].iter().any(|&(dx, dy)| drop(x + dx, y + dy) >= 1.4)
+}
+
+/// A reinforceable hatch: one size, 2.18 m square. Smaller breakable floor panels and the boxes outdoors are not
+/// hatches. (A room-below or roof test drops real ones: a hatch under the sky, a floor drawn at the wrong height.)
+fn real_hatch(bb: &Aabb) -> bool {
+    (bb.max.x - bb.min.x - 2.18).abs() < 0.2 && (bb.max.y - bb.min.y - 2.18).abs() < 0.2
+}
+
+/// A triangle's smallest height: twice its area over its longest side (a wire's faces are a few centimetres).
+fn sliver(t: &Tri) -> f32 {
+    let (e0, e1, e2) = (t[1].sub(t[0]), t[2].sub(t[1]), t[0].sub(t[2]));
+    let long = e0.len().max(e1.len()).max(e2.len()).max(1e-6);
+    e0.cross(t[2].sub(t[0])).len() / long
+}
+
+/// How far a face leans from upright: its normal's height (0 for a wall, 1 for a floor).
+fn lean(t: &Tri) -> f32 {
+    let n = t[1].sub(t[0]).cross(t[2].sub(t[0]));
+    (n.z / n.len().max(1e-9)).abs()
+}
+
 /// Draws one floor.
-pub fn draw(level: &Level, s: &Storey) -> Plan {
+pub fn draw(level: &Level, s: &Storey) -> Plan { draw_at(level, s, base(level, s.lo, s.hi)).0 }
+
+/// A floor on two levels (Skyscraper's upstairs): drawn at each height, each part from its own drawing.
+fn draw_split(level: &Level, s: &Storey, alt: f32) -> Plan {
     let b = base(level, s.lo, s.hi);
+    let (mut p, fa) = draw_at(level, s, b);
+    let (q, fb) = draw_at(level, s, alt);
+    let (w, h) = (p.width, p.height);
+    let on = |f: &[f32], z: f32, ix: usize| f[ix] > z - 0.3 && f[ix] < z + 0.6;
+    let upper: Vec<bool> = (0..w * h).map(|ix| on(&fb, alt, ix)).collect();
+    // and a metre round it (its walls), where the lower part has no floor of its own
+    let r = PPM as usize;
+    for j in 0..h {
+        for i in 0..w {
+            let ix = j * w + i;
+            if on(&fa, b, ix) && !upper[ix] { continue; }
+            let near = (j.saturating_sub(r)..(j + r + 1).min(h)).any(|jj| (i.saturating_sub(r)..(i + r + 1).min(w)).any(|ii| upper[jj * w + ii]));
+            if near { p.rgba[ix * 4..ix * 4 + 4].copy_from_slice(&q.rgba[ix * 4..ix * 4 + 4]); }
+        }
+    }
+    p
+}
+
+fn draw_at(level: &Level, s: &Storey, b: f32) -> (Plan, Vec<f32>) {
     let area = level.building.expand(MARGIN);
     let g = Grid { w: ((area.max.x - area.min.x) * PPM).ceil() as usize, h: ((area.max.y - area.min.y) * PPM).ceil() as usize, x0: area.min.x, y0: area.max.y, ppm: PPM };
     let n = g.w * g.h;
@@ -320,7 +436,35 @@ pub fn draw(level: &Level, s: &Storey) -> Plan {
         if named(level, tag, "breakable:object") {
             if let Some((a, c)) = cut(t, low_z) { g.line(&mut furn, a, c, 1.0); }
         } else if let Some((a, c)) = cut(t, cut_z) {
-            g.line(&mut wall, a, c, 0.8);
+            // walls are upright: not a wire or a cable (a thin sliver the cut runs along), nor a face leaning far
+            // over (invisible slopes through rooms), when the cut runs along it for a metre or more
+            let long = (a.0 - c.0).hypot(a.1 - c.1) > 0.8;
+            let tall = hi - lo > 14.0;
+            if !(long && (sliver(t) < 0.15 || lean(t) > 0.3 || tall)) { g.line(&mut wall, a, c, 0.8); }
+        }
+    }
+    // floorboards that are not floor faces (Oregon's upstairs is planks over joists): flat faces under a roof
+    // near the floor's height
+    for t in tris.iter() {
+        if lean(t) > 0.9 && t.iter().all(|v| (v.z - b).abs() < 0.5) {
+            g.fill_tri(t, |ix, z| if roof[ix] && z <= cut_z && z > floor[ix] { floor[ix] = z; });
+        }
+    }
+    // gaps between floorboards (up to 40 cm, the same height on both sides) are floor, not the room below
+    for (step, len, count) in [(1usize, g.w, g.h), (g.w, g.h, g.w)] {
+        for line in 0..count {
+            let at = |k: usize| if step == 1 { line * g.w + k } else { k * g.w + line };
+            let mut k = 1;
+            while k < len {
+                let (a, z) = (at(k - 1), floor[at(k)]);
+                let za = floor[a];
+                if za.is_finite() && (!z.is_finite() || z < za - 0.3) {
+                    let mut e = k;
+                    while e < len && e - k < 9 && { let y = floor[at(e)]; !y.is_finite() || y < za - 0.3 } { e += 1; }
+                    if e < len && e - k < 9 && (floor[at(e)] - za).abs() < 0.1 { for m in k..e { floor[at(m)] = za; } }
+                    k = e.max(k + 1);
+                } else { k += 1; }
+            }
         }
     }
     // railings and soft-wall studs are not in the solid set: read their nodes' bounds through the breakables
@@ -334,7 +478,7 @@ pub fn draw(level: &Level, s: &Storey) -> Plan {
             "wall" if spans(cut_z) => g.rect(&mut soft, bb, 0.04),
             "window" if spans(cut_z) => g.rect(&mut glass, bb, 0.03),
             "railing" if spans(low_z) => g.rect(&mut rail, bb, 0.0),
-            "hatch" if (bb.max.z - b).abs() < 0.5 => g.outline(&mut hatch, bb, 1.2),
+            "hatch" if (bb.max.z - b).abs() < 0.5 && real_hatch(bb) => g.outline(&mut hatch, bb, 1.2),
             "floor" if (bb.max.z - b).abs() < 0.5 => g.rect(&mut breakfloor, bb, 0.0),
             _ => {}
         }
@@ -347,9 +491,25 @@ pub fn draw(level: &Level, s: &Storey) -> Plan {
         x >= near.min.x && x <= near.max.x && y >= near.min.y && y <= near.max.y
     };
 
-    // step lines: where the floor's height crosses a 25 cm step between neighbours (stairs, ramps, thresholds),
-    // not where it drops by more than a step (a wall's foot, a ledge)
-    let step = |z: f32| ((z - b) / 0.25).floor() as i32;
+    // step lines: risers (a rise of 8 to 45 cm between neighbours: stairs, thresholds) and, on slopes, each 25 cm
+    // of height; not where it drops by more than a step (a wall's foot, a ledge). Heights are first smoothed over
+    // half a metre within 10 cm, so floorboards and rugs never cross a line.
+    let mut smooth = floor.clone();
+    for j in 0..g.h {
+        for i in 0..g.w {
+            let z = floor[j * g.w + i];
+            if !z.is_finite() { continue; }
+            let (mut sum, mut cnt) = (0.0, 0.0);
+            for jj in j.saturating_sub(5)..(j + 6).min(g.h) {
+                for ii in i.saturating_sub(5)..(i + 6).min(g.w) {
+                    let y = floor[jj * g.w + ii];
+                    if y.is_finite() && (y - z).abs() < 0.1 { sum += y; cnt += 1.0; }
+                }
+            }
+            smooth[j * g.w + i] = sum / cnt;
+        }
+    }
+    let step = |z: f32| ((z - b) / 0.25 + 0.5).floor() as i32;
     let mut steps = vec![false; n];
     for j in 0..g.h.saturating_sub(1) {
         for i in 0..g.w - 1 {
@@ -358,7 +518,8 @@ pub fn draw(level: &Level, s: &Storey) -> Plan {
             if !z.is_finite() || !roof[ix] || z < b - 5.0 { continue; }
             for nb in [ix + 1, ix + g.w] {
                 let y = floor[nb];
-                if y.is_finite() && (y - z).abs() < 0.45 && step(y) != step(z) { steps[ix] = true; }
+                if !y.is_finite() || (y - z).abs() >= 0.45 { continue; }
+                if (y - z).abs() >= 0.08 || step(smooth[nb]) != step(smooth[ix]) { steps[ix] = true; }
             }
         }
     }
@@ -386,7 +547,7 @@ pub fn draw(level: &Level, s: &Storey) -> Plan {
             } else { BG };
         rgba[ix * 4..ix * 4 + 4].copy_from_slice(&[c.0, c.1, c.2, 255]);
     }
-    Plan { name: s.name.clone(), lo: s.lo, hi: s.hi, base: b, width: g.w, height: g.h, x0: g.x0, y0: g.y0, rgba, indoor }
+    (Plan { name: s.name.clone(), lo: s.lo, hi: s.hi, base: b, width: g.w, height: g.h, x0: g.x0, y0: g.y0, rgba, indoor }, floor)
 }
 
 // ------------------------------------------------------------------ the simple plan
@@ -643,7 +804,7 @@ pub fn draw_simple(level: &Level, s: &Storey) -> Simple {
             "wall" if spans(cut_z) => g.rect(&mut soft, bb, 0.04),
             "window" if spans(cut_z) => g.rect(&mut glass, bb, 0.03),
             "railing" if spans(low_z) => g.rect(&mut rail, bb, 0.0),
-            "hatch" if (bb.max.z - b).abs() < 0.5 => g.outline(&mut hatch, bb, 1.2),
+            "hatch" if (bb.max.z - b).abs() < 0.5 && real_hatch(bb) => g.outline(&mut hatch, bb, 1.2),
             _ => {}
         }
     }
@@ -1467,27 +1628,7 @@ pub fn draw_minimal(level: &Level, s: &Storey) -> Simple {
             let (x, y) = ((bb.min.x + bb.max.x) / 2.0, (bb.min.y + bb.max.y) / 2.0);
             let (u, v) = to_f(x, y);
             let inside = f.idx(((u - f.x0) * SPPM).floor() as i64, ((f.y0 - v) * SPPM).floor() as i64).is_some_and(|k| zone[k]);
-            // (a lamp or a beam may hang under it: any of a few spots over the hatch will do; the plane under the
-            // whole world is not a room's floor)
-            // down through the slab to a floor (an upward face, not the plane under the world) with standing room
-            // over it; the answer is that floor's depth under this one, or -1
-            let drop = |dx: f32, dy: f32| -> f32 {
-                let (px, py) = (x + dx, y + dy);
-                let mut z = b - 0.6;
-                for _ in 0..12 {
-                    let Some((t, i)) = level.solid.first_hit_at(crate::geom::v3(px, py, z), crate::geom::v3(px, py, b - 7.0)) else { return -1.0 };
-                    let zh = z + t * (b - 7.0 - z);
-                    let tr = level.solid.tri(i);
-                    let ext = |g: fn(&crate::geom::V3) -> f32| tr.iter().map(g).fold(f32::MIN, f32::max) - tr.iter().map(g).fold(f32::MAX, f32::min);
-                    if ext(|v| v.x) > 40.0 && ext(|v| v.y) > 40.0 { return -1.0; }
-                    let up = tr[1].sub(tr[0]).cross(tr[2].sub(tr[0])).norm().z > 0.5;
-                    if up && zh <= b - 2.0 && level.solid.first_hit(crate::geom::v3(px, py, zh + 0.1), crate::geom::v3(px, py, zh + 1.9)).is_none() { return b - zh; }
-                    z = zh - 0.02;
-                }
-                -1.0
-            };
-            let d: Vec<f32> = [(0.0, 0.0), (0.3, 0.3), (-0.3, 0.3), (0.3, -0.3), (-0.3, -0.3)].iter().map(|&(dx, dy)| drop(dx, dy)).collect();
-            let room = d.iter().any(|&h| h >= 1.4);
+            let room = room_below(level, x, y, b);
             if std::env::var("R6_HATCH").is_ok() { eprintln!("{} hatch ({x:.1},{y:.1}) inside {inside} room {room} size {:.2}x{:.2}x{:.2} top {:.2}", s.name, bb.max.x-bb.min.x, bb.max.y-bb.min.y, bb.max.z-bb.min.z, bb.max.z-b); }
             // a reinforceable hatch is one size (2.18 m square); smaller breakable floor panels are not hatches
             let size = (bb.max.x - bb.min.x - 2.18).abs() < 0.2 && (bb.max.y - bb.min.y - 2.18).abs() < 0.2;
