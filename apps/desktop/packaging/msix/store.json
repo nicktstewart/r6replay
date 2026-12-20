@@ -1,6 +1,6 @@
 {
-  "_": "Partner Center → R6 Replay → Product identity. Until the app is reserved there, these test values build a package you can install locally.",
-  "name": "R6Replay.Local",
-  "publisher": "CN=R6Replay-Local",
-  "publisherDisplayName": "R6 Replay (local build)"
+  "_": "Partner Center → R6 Replay → Product identity (Store ID 9MXQCHQ8KRNG).",
+  "name": "NickT.Stewart.R6Replay",
+  "publisher": "CN=9C89FE7B-47C8-42DE-81EB-6F467CEE9FCC",
+  "publisherDisplayName": "Nick T. Stewart"
 }
