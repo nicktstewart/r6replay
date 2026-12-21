@@ -77,6 +77,13 @@ export type SightDuel = {
   cx: number;           // of those, from a line 40° or more off the player's (a crossfire)
 };
 
+/** How the first shot of a duel opened, from the map's 3D level (r6-sight duels.rs `open`). */
+export type Opening = {
+  k: 'p' | 'c' | 'r' | 'w'; // pre-fire (before the enemy came into sight), committed (under 0.15 s after: aimed there before), reactive, no sight (through a wall or at a spot)
+  dt: number | null;    // seconds from the enemy coming into sight to the shot (negative: a pre-fire)
+  inf: boolean;         // information first: saw that enemy in the 5 s before, a teammate had them in sight, or they fired first
+};
+
 /** Space over the action phase, from the 3D level's walkable grid (r6-sight, apps/desktop/sight/src/space.rs). */
 export type SpaceFact = {
   al: number;           // seconds alive
@@ -111,7 +118,8 @@ export type DuelFact = { // ads: 0 to 1, or 0 / 1 from parsers that send a flag
   hf: boolean;          // hit first
   ehf: boolean;         // the enemy hit first
   ve: number | null;    // degrees from the view to the enemy's head at the start
-  sg?: SightDuel;       // line of sight from the map's 3D level (desktop, withSight)
+  sg?: SightDuel;       // line of sight from the map's 3D level (desktop, withSight; fights with a hit or a kill)
+  op?: Opening;         // how the player's first shot opened (desktop, withSight; every duel the player fired in)
   pa: number | null;    // degrees from the view to the enemy's head 0.5 s before the player's first shot
   ads: number;          // aimed down sights at the start (0 to 1)
   st: number;           // stance at the start: 1 standing, 0 crouched, -1 prone
@@ -472,7 +480,8 @@ export function withSight(f: RoundFacts, r: Any, sight: Any): RoundFacts {
         if (i < 0 || sides.length !== 2) return;
         const du = p.du![j++];
         const g = byDuel.get(k)?.[i];
-        if (du && g) du.sg = { s: r1(g.seen), lk: r1(g.look), hd: !!g.held, ex: g.exposed ?? 0, cv: g.cover ?? 0, cx: g.cross ?? 0 };
+        if (du && g && g.held !== undefined) du.sg = { s: r1(g.seen), lk: r1(g.look), hd: !!g.held, ex: g.exposed ?? 0, cv: g.cover ?? 0, cx: g.cross ?? 0 };
+        if (du && g?.open) du.op = { k: g.open.k, dt: typeof g.open.dt === 'number' ? Math.round(g.open.dt * 100) / 100 : null, inf: !!g.open.inf };
       });
     }
     const x = sp.get(n);

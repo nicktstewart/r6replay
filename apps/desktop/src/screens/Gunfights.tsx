@@ -17,6 +17,7 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 function domain(m: GunMetric, g: GunStat): number {
   if (m.unit === '%') return 1;
   const top = Math.max(g.shown, g.lobby, g.pros, 0);
+  if (m.unit === 's') return Math.max(1, Math.ceil((Number.isFinite(top) ? top : 0) * 1.25 * 10) / 10); // reaction times: under a second
   return Math.max(m.unit === '°' ? 12 : 10, Math.ceil((Number.isFinite(top) ? top : 0) * 1.25));
 }
 const pos = (v: number, max: number) => (Number.isFinite(v) ? Math.min(100, Math.max(0, (v / max) * 100)) : null);

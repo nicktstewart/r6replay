@@ -17,7 +17,7 @@ pub mod vector;
 use serde_json::{json, Value};
 
 /// Bumped when the facts change meaning: rounds with an older version get them again.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 pub fn facts(level: &level::Level, nav: &nav::Nav, d: &Value) -> Value {
     let r = round::Round::new(d, level);
