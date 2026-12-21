@@ -6,8 +6,8 @@ import { t } from '../i18n';
 import { floorOf, floorSize } from './floors';
 import {
   actionAt, colorOf, EFFECT_SECONDS, firstAfter, fmtT, gadgetPos, GAITS, HAND_ACTIONS, KILL_LINE_SECONDS, PING_SECONDS, sampleAt,
-  SHOT_SECONDS, SOUND_COLORS, SOUND_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, VIEW_ACTIONS,
-  type Action, type At, type Floor, type Player, type RoundState, type Status,
+  shieldAt, SHOT_SECONDS, SOUND_COLORS, SOUND_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, VIEW_ACTIONS,
+  type Action, type At, type Floor, type Gadget, type Player, type RoundState, type Status,
 } from './model';
 import type { Layers } from './session';
 
@@ -203,7 +203,7 @@ export function drawMap(ctx: CanvasRenderingContext2D, dpr: number, w: number, h
   // gadgets, drones, reinforcements and barricades
   if (o.gadgets || o.fortify) {
     for (const g of S.gadgets) {
-      if (at < g.start || at > g.end) continue;
+      if (g.shield || at < g.start || at > g.end) continue;
       if (g.fortify ? !o.fortify : !o.gadgets) continue;
       const pos = gadgetPos(g, at);
       if (floorOf(S, pos.z) !== fi) continue;
@@ -340,8 +340,48 @@ export function drawMap(ctx: CanvasRenderingContext2D, dpr: number, w: number, h
     }
   }
 
+  drawCovers(ctx, S, floor, fi, px, at, hit);
   drawPlayers(ctx, S, floor, fi, px, o, at, inp.follow, hit);
   return hits;
+}
+
+/** Metres across of placed cover (as in the 3D view) and of a carried shield, up or extended. */
+const COVER_WIDTH = { deployable: 1.05, talon: 1.0, kiba: 1.3 };
+const CARRIED_WIDTH = { up: 0.62, extended: 0.8 };
+const COVER_NAMES = { deployable: 'Deployable Shield', talon: 'Talon-8 Shield', kiba: 'Kiba Barrier' };
+
+/** A bar across a point: the shields' faces, seen from above, in their owner's team colour over a dark edge. */
+function shieldBar(ctx: CanvasRenderingContext2D, floor: Floor, x: number, y: number, yawDeg: number, width: number, color: string, thick: number) {
+  const a = (yawDeg * Math.PI) / 180, h = width / 2;
+  const [x0, y0] = worldToImage(floor, x - Math.cos(a) * h, y - Math.sin(a) * h);
+  const [x1, y1] = worldToImage(floor, x + Math.cos(a) * h, y + Math.sin(a) * h);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(10,14,20,.9)'; ctx.lineWidth = thick + 3;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.strokeStyle = color; ctx.lineWidth = thick;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
+/** Cover players fight from: deployable shields, Talon-8s and Kiba Barriers, always on (they decide gunfights). */
+function drawCovers(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, fi: number, px: number, at: number,
+  hit: (x: number, y: number, r: number, tip: Rich[], player?: string) => void) {
+  for (const g of S.gadgets as Gadget[]) {
+    if (!g.shield || at < g.start || at > g.end || floorOf(S, g.pos.z) !== fi) continue;
+    const c = colorOf(S, g.owner);
+    const [x, y] = worldToImage(floor, g.pos.x, g.pos.y);
+    if (g.shield === 'kiba') {
+      const [x1] = worldToImage(floor, g.pos.x + COVER_WIDTH.kiba / 2, g.pos.y);
+      const r = Math.max(5 * px, Math.abs(x1 - x));
+      ctx.fillStyle = 'rgba(228,237,247,.85)'; ctx.strokeStyle = c; ctx.lineWidth = 2.5 * px;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else {
+      // it faces its owner's view (its yaw), so it runs across that
+      shieldBar(ctx, floor, g.pos.x, g.pos.y, g.pos.yaw - 90, COVER_WIDTH[g.shield], c, (g.shield === 'talon' ? 5 : 7) * px);
+    }
+    hit(x, y, 8 * px, [[t(COVER_NAMES[g.shield]), ...(g.owner ? [' · ', { n: g.owner }] : [])],
+      [{ m: `${t('placed {t}', { t: fmtT(g.start) })}${g.end !== Infinity ? ` · ${g.removed ? t('removed {t}', { t: fmtT(g.end) }) : t('last seen {t}', { t: fmtT(g.end) })}` : ''}` }]]);
+  }
 }
 
 function drawPlayers(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, fi: number, px: number, o: Layers, at: number, follow: string | null,
@@ -401,6 +441,11 @@ function drawPlayers(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor,
           ctx.lineTo(x + Math.cos(a) * 9 * px + Math.cos(side) * 6 * px, y + Math.sin(a) * 9 * px + Math.sin(side) * 6 * px);
           ctx.stroke();
         }
+      }
+      const up = st.downed || s.stance < -0.5 ? null : shieldAt(p, at);
+      if (up) { // a carried shield: a bar in front, across the aim
+        const a = (((s.aimYaw || s.yaw) || 0) * Math.PI) / 180;
+        shieldBar(ctx, floor, s.x + Math.cos(a) * 0.45, s.y + Math.sin(a) * 0.45, (s.aimYaw || s.yaw) + 90, CARRIED_WIDTH[up], p.color, (up === 'extended' ? 7 : 5) * px);
       }
       const r = (s.stance < -0.5 ? 4 : s.stance < 0.5 ? 5 : 6) * px; // prone, crouched, standing
       if (st.downed) {

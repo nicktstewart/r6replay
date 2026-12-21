@@ -51,7 +51,14 @@ export type Player = {
   postures: Posture[];
   reloads: { t0: number; t1: number; weapon: string; refilled: unknown }[];
   board: Raw; actions: Action[]; shotTimes: number[];
+  /** A shield the player carries (Montagne, Blitz, Clash, Blackbeard, a ballistic shield) or holds up (Osa's Talon),
+   * read with shieldAt(). */
+  shield: CarriedShield | null;
 };
+/** `primary`: the shield is the player's primary, up unless they fired their secondary in the last moments or have
+ * their hands on something else. `extended`: Montagne's Le Roc extended; `held`: a deployable shield carried up. */
+export type CarriedShield = { name: string; primary: boolean; extended: Span[]; held: Span[]; busy: Span[]; secondary: number[] };
+type Span = { t0: number; t1: number };
 export type Ev = {
   kind: 'kill' | 'down' | 'revive' | 'gadget' | 'defuser'; t: number; actor: string; target?: string; weapon?: string; headshot?: boolean;
   credited?: string; from?: string; sub?: string; item?: string; position?: Raw; hitZone?: string; hitSide?: string; hitDamage?: string;
@@ -59,6 +66,8 @@ export type Ev = {
 export type Gadget = {
   type: string; owner: string; start: number; end: number; removed: boolean; pos: { x: number; y: number; z: number; yaw: number };
   rotation: number[] | null; samples: { t: number; x: number; y: number; z: number; yaw: number }[] | null; fortify: boolean; drone: boolean; floor?: number;
+  /** Cover a player can fight from: a deployable shield, Osa's Talon-8, Azami's Kiba Barrier. */
+  shield?: 'deployable' | 'talon' | 'kiba';
 };
 export type Pos = { x: number; y: number; z: number };
 export type Ping = { t: number; kind: string; player: string; pos: Pos; floor?: number };
@@ -172,6 +181,7 @@ function buildPlayers(round: Raw, tickTime: (t: number) => number): Player[] {
         .map((r: Raw) => ({ t0: r.start.time, t1: r.end ? r.end.time : Infinity, weapon: r.weaponName || r.slot, refilled: r.refilled })),
       board: board.get(m.username || '') || null,
       actions: [], shotTimes: [],
+      shield: carriedShield(round, m.username || '', hp.loadout),
     };
   });
   players.sort((a, b) => (a.team === b.team ? a.name.localeCompare(b.name) : a.team === 'Attack' ? -1 : 1));
@@ -230,10 +240,55 @@ function fillYaw(samples: { yaw: number }[], placed: number | null) {
   for (const s of samples) { if (s.yaw !== 0) yaw = s.yaw; else s.yaw = yaw; }
 }
 
+/** The moments each player set down a deployable shield (its 'placing' step, else the end of the action). */
+function shieldPlacings(round: Raw): { who: string; t: number }[] {
+  return (round.actions || []).filter((a: Raw) => a.action === 'deploy' && a.item === 'Deployable Shield')
+    .map((a: Raw) => ({ who: a.username || '', t: ((a.steps || []).find((x: Raw) => x.step === 'placing') || a.end || a.start || {}).time }))
+    .filter((x: { t: unknown }) => Number.isFinite(x.t));
+}
+
+/** What the player carries as a shield, if anything (see CarriedShield). */
+function carriedShield(round: Raw, who: string, loadout: Raw): CarriedShield | null {
+  const name: string = loadout?.primary?.name || '';
+  const primary = /shield/iu.test(name);
+  const mine = (round.actions || []).filter((a: Raw) => (a.username || '') === who && a.start);
+  const step = (a: Raw, k: string) => (a.steps || []).find((x: Raw) => x.step === k)?.time;
+  const span = (a: Raw, from: string, to: string): Span => ({ t0: step(a, from) ?? a.start.time, t1: step(a, to) ?? a.end?.time ?? Infinity });
+  const extended = mine.filter((a: Raw) => a.action === 'deploy' && /le roc/iu.test(a.item || '')).map((a: Raw) => span(a, 'hold', 'put_away'));
+  // a deployable shield (or Osa's Talon) carried up in front, from picking it up to setting it down
+  const held = mine.filter((a: Raw) => a.action === 'deploy' && /deployable shield|talon/iu.test(a.item || '')).map((a: Raw) => span(a, 'hold', 'placing'))
+    .filter((x: Span) => x.t1 - x.t0 > 0.6);
+  if (!primary && !extended.length && !held.length) return null;
+  // the shield is down while the hands are on a grenade, a gadget or a drone (Le Roc and Blitz's flash keep it up)
+  const busy = mine.filter((a: Raw) => ['throw', 'deploy', 'drone', 'plant', 'pickup'].includes(a.action) && !/le roc|shield/iu.test(a.item || ''))
+    .map((a: Raw) => ({ t0: a.start.time, t1: a.end?.time ?? a.start.time + 1 }));
+  const secondary = (round.shots || []).filter((q: Raw) => (q.username || '') === who && q.slot === 'secondary' && Number.isFinite(q.time)).map((q: Raw) => q.time as number);
+  return { name: primary ? name : extended.length ? 'Le Roc Shield' : 'Deployable Shield', primary, extended, held, busy, secondary };
+}
+
+/** How the player's shield is at time t: extended (Le Roc), up in front, or not up (null). After a secondary shot the
+ * shield counts as down for SECONDARY_HOLD seconds: the replay does not say which weapon is in the hands. */
+const SECONDARY_HOLD = 3;
+export function shieldAt(p: Player, t: number): 'extended' | 'up' | null {
+  const sh = p.shield;
+  if (!sh) return null;
+  const inside = (l: Span[]) => l.some((x) => t >= x.t0 && t <= x.t1);
+  if (inside(sh.extended)) return 'extended';
+  if (inside(sh.held)) return 'up';
+  if (!sh.primary || inside(sh.busy)) return null;
+  return sh.secondary.some((x) => x <= t && t - x < SECONDARY_HOLD) ? null : 'up';
+}
+
 function buildGadgets(round: Raw): Gadget[] {
   const out: Gadget[] = [];
+  const placings = shieldPlacings(round);
   for (const e of round.entities || []) {
-    if (!e.type || e.type === 'dropped weapon') continue;
+    // r6-dissect names deployable shields after their owner ("Wamai gadget") or not at all: kind 150, set down by
+    // its owner's Deployable Shield action within 2 s
+    const placedAt = e.placed?.time;
+    const deployable = e.kind === 150 && Number.isFinite(placedAt) && placings.some((x) => x.who === e.owner && Math.abs(x.t - placedAt) < 2);
+    const type: string | undefined = deployable ? 'Deployable Shield' : e.type;
+    if (!type || type === 'dropped weapon') continue;
     const start = (e.placed || e.spawned || {}).time;
     // lastSeen is only the last position update (a static object sends one): an object stays until removed
     const endT = (e.removed || {}).time;
@@ -248,8 +303,9 @@ function buildGadgets(round: Raw): Gadget[] {
     if (!p) continue;
     const last = samples[samples.length - 1];
     out.push({
-      type: e.type, owner: e.owner || e.ownerGuess || '', start, end: endT == null ? Infinity : endT,
-      removed: !!e.removed, pos: { x: p.x, y: p.y, z: p.z, yaw: last ? last.yaw : placedYaw ?? 0 }, rotation: e.rotation || null,
+      type, owner: e.owner || e.ownerGuess || '', start, end: endT == null ? Infinity : endT,
+      shield: deployable ? 'deployable' : type === 'Talon-8 Shield' ? 'talon' : type === 'Kiba Barrier' ? 'kiba' : undefined,
+      removed: !!e.removed, pos: { x: p.x, y: p.y, z: p.z, yaw: (deployable || /shield/iu.test(type)) && placedYaw != null ? placedYaw : last ? last.yaw : placedYaw ?? 0 }, rotation: e.rotation || null,
       // drones keep their path even when they only turn on the spot: the drone camera looks where they face
       samples: moving || (drone && samples.length > 1) ? samples : null, fortify: FORTIFY_TYPES.has(e.type), drone,
     });

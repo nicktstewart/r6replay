@@ -8,7 +8,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { floorOf, floorSize } from '../floors';
 import {
-  colorOf, EFFECT_SECONDS, firstAfter, gadgetPos, sampleAt, SHOT_SECONDS, statusAt,
+  colorOf, EFFECT_SECONDS, firstAfter, gadgetPos, sampleAt, shieldAt, SHOT_SECONDS, statusAt,
   type At, type Floor, type Gadget, type Player, type RoundState,
 } from '../model';
 import type { Layers } from '../session';
@@ -30,7 +30,13 @@ const FORTIFY_SIZE: Record<string, [number, number, number]> = { // metres: widt
   barricade: [1.2, 2.2, 0.04],
   'hatch cover': [1.2, 1.2, 0.04],
 };
-const COLORS = { reinforcement: 0x4a86d4, barricade: 0xc0503c, hole: 0x111111, floorHole: 0x000000 };
+const COLORS = { reinforcement: 0x4a86d4, barricade: 0xc0503c, hole: 0x111111, floorHole: 0x000000, shield: 0x3b4656, kiba: 0xe4edf7 };
+/** Cover players fight from, in metres (width, thickness, height): the shield's own axes are x across, y the way it
+ * faces (its owner's view when set down), z up, from its anchor on the floor. A Kiba Barrier is a lump of foam
+ * around its anchor (the replay's rotation of it is not read yet). */
+const COVER_SIZE = { deployable: [1.05, 0.08, 0.95], talon: [1.0, 0.06, 1.3], kiba: [1.3, 1.3, 1.3] } as const;
+/** Carried shields (width, height) in front of the player, and Le Roc extended. */
+const CARRIED = { up: [0.62, 1.0], extended: [0.8, 1.85] } as const;
 const DRONE_MODE_KEY = 'r6replay.viewer.droneMode', XRAY_KEY = 'r6replay.viewer.xray', PLAN_UNDER_KEY = 'r6replay.viewer.planUnder';
 const HEAD = 1.6;
 const FLY_SPEED = 6, FLY_SLOW = 1.5; // m/s
@@ -41,6 +47,7 @@ const WALL_CELL = 0.12; // metres
 type Figure = {
   group: THREE.Group; body: THREE.Mesh; head: THREE.Mesh; nose: THREE.Mesh; facing: THREE.Group; aim: THREE.Line; ring: THREE.Mesh;
   mark: THREE.Mesh; corpse: THREE.Mesh; label: HTMLDivElement; outline: THREE.ShaderMaterial; p: Player; away?: boolean;
+  shield: THREE.Group | null;
 };
 type FloorMesh = THREE.Object3D & { material: { opacity: number }; walls?: THREE.InstancedMesh | null };
 type Info = { s: At; dead: boolean; eye: THREE.Vector3; followed: boolean };
@@ -76,6 +83,7 @@ export class View3D {
   private floorMeshes: FloorMesh[] = [];
   private holes: { mesh: THREE.Mesh; t: number }[] = [];
   private fortify: { mesh: THREE.Mesh; g: Gadget }[] = [];
+  private covers: { obj: THREE.Object3D; g: Gadget }[] = [];
   private players = new Map<string, Figure>();
   private shots: THREE.LineSegments | null = null;
   private shotMax = 512;
@@ -337,6 +345,7 @@ export class View3D {
     this.players.clear();
     this.holes = [];
     this.fortify = [];
+    this.covers = [];
     this.effects = [];
     this.drones = [];
     this.lastFloor = -1;
@@ -373,6 +382,8 @@ export class View3D {
       this.roundGroup.add(group);
       this.drones.push({ g, group });
     }
+
+    for (const g of S.gadgets) if (g.shield) this.addCover(S, g);
 
     // reinforcements and barricades: oriented panels (anchors measured on Y11S4 exports: reinforcements at the
     // floor, barricades at the top of the opening; the object's own axes are Y up)
@@ -483,6 +494,28 @@ export class View3D {
     return mesh;
   }
 
+  /** A deployable shield, a Talon-8 or a Kiba Barrier: solid cover outlined in its owner's team colour, so who can
+   * fight from behind it reads at a glance. */
+  private addCover(S: RoundState, g: Gadget) {
+    const kind = g.shield!;
+    const [w, d, h] = COVER_SIZE[kind];
+    const clippingPlanes = this.clipPlanes;
+    const geo = kind === 'kiba' ? new THREE.IcosahedronGeometry(0.5, 1).scale(w, d, h) : new THREE.BoxGeometry(w, d, h).translate(0, 0, h / 2);
+    const team = new THREE.Color(colorOf(S, g.owner));
+    const mat = new THREE.MeshLambertMaterial({
+      color: new THREE.Color(kind === 'kiba' ? COLORS.kiba : COLORS.shield).lerp(team, kind === 'kiba' ? 0.25 : 0.5),
+      transparent: kind === 'talon', opacity: kind === 'talon' ? 0.5 : 1, clippingPlanes,
+    });
+    const obj = new THREE.Mesh(geo, mat);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: team.clone().lerp(new THREE.Color(0xffffff), 0.45), clippingPlanes }));
+    obj.add(edges);
+    if (kind !== 'kiba' && g.rotation) obj.quaternion.set(g.rotation[0], g.rotation[1], g.rotation[2], g.rotation[3]);
+    obj.position.set(g.pos.x, g.pos.y, g.pos.z);
+    obj.visible = false;
+    this.roundGroup.add(obj);
+    this.covers.push({ obj, g });
+  }
+
   private addFortify(geo: THREE.BufferGeometry, q: THREE.Quaternion, g: Gadget, color: number, opacity: number) {
     const mat = new THREE.MeshLambertMaterial({ color, transparent: opacity < 1, opacity, clippingPlanes: this.clipPlanes });
     if (g.type === 'reinforcement' || g.type === 'hatch reinforcement') cutMaterial(mat, 1, this.U); // blasts open them
@@ -575,11 +608,23 @@ export class View3D {
     const facing = new THREE.Group(); // turns with yaw
     facing.add(nose);
     group.add(body, head, facing, aim, ring, mark, corpse);
+    // a carried shield: a plate in front of the player, along their aim (sized each frame: up or extended)
+    let shield: THREE.Group | null = null;
+    if (p.shield) {
+      shield = new THREE.Group();
+      const geo = new THREE.BoxGeometry(0.05, 1, 1); // x thickness; y and z scaled to the shield
+      const plate = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: new THREE.Color(COLORS.shield).lerp(color, 0.5), clippingPlanes }));
+      plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: color.clone().lerp(new THREE.Color(0xffffff), 0.45), clippingPlanes })));
+      plate.name = 'plate';
+      shield.add(plate);
+      shield.visible = false;
+      group.add(shield);
+    }
     const label = document.createElement('div');
     label.className = `rv-lbl3d side-${p.side}`;
     label.textContent = p.name;
     this.labels.appendChild(label);
-    return { group, body, head, nose, facing, aim, ring, mark, corpse, label, outline, p };
+    return { group, body, head, nose, facing, aim, ring, mark, corpse, label, outline, p, shield };
   }
 
   private updateFigure(S: RoundState, fig: Figure, t: number, o: Layers, clipZ: number, follow: string | null): Info | null {
@@ -619,6 +664,22 @@ export class View3D {
       fig.head.position.set(0, 0, h - 0.05);
     }
     fig.facing.rotation.z = ((s.yaw || 0) * Math.PI) / 180;
+    if (fig.shield) {
+      const how = dead || prone ? null : shieldAt(p, t);
+      fig.shield.visible = !!how;
+      if (how) {
+        const [w, sh] = CARRIED[how];
+        const plate = fig.shield.getObjectByName('plate')!;
+        const low = s.stance > 0.5 ? 0 : 0.35; // crouched: the shield comes down with the player
+        plate.scale.set(1, w, sh);
+        plate.position.set(0.42, 0, Math.max(0.1, 0.12 + sh / 2 - low));
+        fig.shield.rotation.z = (((s.aimYaw ?? s.yaw) || 0) * Math.PI) / 180;
+        // the followed player's own shield would fill the follow and eyes cameras: see through it there
+        const pm = (plate as THREE.Mesh).material as THREE.MeshLambertMaterial;
+        const clear = followed && (this.camKind === 'follow' || this.camKind === 'eyes');
+        pm.transparent = clear; pm.opacity = clear ? 0.3 : 1; pm.depthWrite = !clear;
+      }
+    }
     fig.facing.position.set(0, 0, Math.max(0.3, h - 0.45));
     fig.nose.position.set(0.38, 0, 0);
     fig.nose.visible = true; // chase() hides it, and fades the body, when its camera is pressed against this player
@@ -796,6 +857,7 @@ export class View3D {
     for (const h of this.holes) h.mesh.visible = !this.model && t >= h.t;
     this.U.uTime.value = t;
     for (const f of this.fortify) f.mesh.visible = t >= f.g.start && t <= f.g.end; // panels are the structure in 3D: always on
+    for (const c of this.covers) c.obj.visible = t >= c.g.start && t <= c.g.end; // cover too: who can fight from behind it
 
     let followInfo: Info | null = null;
     for (const fig of this.players.values()) {
