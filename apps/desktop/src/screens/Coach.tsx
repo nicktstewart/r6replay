@@ -14,10 +14,14 @@ import { coach } from '../store/rules';
 import { openInViewer } from '../store/viewer';
 import { displayName, shortId, useNames, type AccountNames } from '../store/names';
 import { mapName, when } from './Matches';
+import { Empty, Icon, Popover, Seg, Tabs } from '../ui';
 
 type Subject = { name: string; accounts: string[]; person?: Person };
 const FILTER_KEY = 'r6replay.playstyle.filter';
 export const loadFilter = (): Filter => { try { return { ...DEFAULT_FILTER, ...JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}') }; } catch { return DEFAULT_FILTER; } };
+type Tab = 'overview' | 'gunfights' | 'where';
+const TAB_KEY = 'r6replay.stats.tab';
+const loadTab = (): Tab => { try { const x = sessionStorage.getItem(TAB_KEY); return x === 'gunfights' || x === 'where' ? x : 'overview'; } catch { return 'overview'; } };
 const PARTY_LABEL = { all: 'Any party', solo: 'Solo queue', duo: 'Duo', stack: 'Stack (3–5)', pro: 'Pro' } as const;
 const mmss = (s: number | null) => {
   if (s === null) return '';
@@ -27,8 +31,8 @@ const mmss = (s: number | null) => {
 };
 const day = matchDay;
 
-/** Playstyle: one player's numbers from their replays, compared with the players they met and with pros, and the
- * coaching advice they lead to. The player is a person (one or more accounts) or any account found by name. */
+/** Stats: one player's numbers from their replays, compared with the players they met and with pros, in three tabs
+ * (overview and advice, gunfights, operators and maps). The player is a person (one or more accounts) or any account found by name. */
 export function CoachScreen({ ctx }: { ctx: Ctx }) {
   const mine = useIndex('mine'), tier1 = useIndex('tier1');
   const people = useProfiles();
@@ -43,7 +47,6 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
   const [filter, setFilterState] = useState<Filter>(loadFilter);
   const setFilter = (f: Filter) => { setFilterState(f); localStorage.setItem(FILTER_KEY, JSON.stringify(f)); };
   const [q, setQ] = useState('');
-  const [err, setErr] = useState('');
   const [onlyMatch, setOnlyMatch] = useState<{ space: Space; key: string } | null>(ctx.coachMatch ?? null);
   useEffect(() => { if (ctx.coachMatch) setOnlyMatch(ctx.coachMatch); }, [ctx.coachMatch]);
 
@@ -77,6 +80,8 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
     return s;
   }, [indexes, accounts, filter, onlyMatch]);
   const pros = useMemo(() => proRows(tier1), [tier1, rev]);
+  const [tab, setTabState] = useState<Tab>(loadTab);
+  const setTab = (x: Tab) => { setTabState(x); document.querySelector('.main')?.scrollTo({ top: 0 }); try { sessionStorage.setItem(TAB_KEY, x); } catch { /* private mode */ } };
   const context = sel ? mainContext(sel.subject) : 'solo';
   const advice = useMemo(() => (sel ? coach(sel.subject, sel.lobby, context) : null), [sel, context]);
 
@@ -86,141 +91,156 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
   const allTypes = useMemo(() => [...new Set((mine?.matches ?? []).map((m) => typeGroup(m, 'mine')))], [mine, rev]);
 
   function openRound(r: Row, at?: number | null) {
-    void openInViewer(r.space, r.m.key, `${r.m.title ?? mapName(r.m.map)} · ${when(r.m.time)} · R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined);
+    void openInViewer(r.space, r.m.key, `${r.m.title ?? mapName(r.m.map)}, ${when(r.m.time)}, R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined);
   }
 
   const s = sel?.subject ?? [];
   const tile = (id: string) => { const m = METRICS.find((x) => x.id === id)!; return fmt(m, stat(s, m).value); };
+  const lobbyTile = (id: string) => { const m = METRICS.find((x) => x.id === id)!; return fmt(m, stat(sel?.lobby ?? [], m).value); };
+  const oneMatch = onlyMatch ? (onlyMatch.space === 'mine' ? mine : tier1)?.matches.find((m) => m.key === onlyMatch.key) : undefined;
+  const narrowed = filter.types.length + filter.maps.length + filter.tags.length + filter.lastMatches > 0 || filter.party !== 'all' || filter.side !== 'all';
   const kd = s.reduce((a, r) => a + r.pf.k, 0) / Math.max(1, s.reduce((a, r) => a + r.pf.d, 0));
   const parties = s.reduce((a, r) => { a[r.party] = (a[r.party] ?? 0) + 1; return a; }, {} as Record<string, number>);
 
+  const pickPerson = (p: Person) => { choosePlayer(p.id); setSubject({ name: p.name, accounts: p.accounts, person: p }); setOnlyMatch(null); };
+  const share = (n: number) => `${Math.round((n / s.length) * 100)}%`;
+
   return <div className="page coach">
     <header className="page-head">
-      <div><p className="eyebrow">{t('Stats')}</p><h1>{subject ? subject.name : t('Your playstyle')}</h1>
-        <p className="muted">{t('Measured from the replays: each number is compared with the other players in the same rounds and with pros. No guesses, no AI.')}</p></div>
+      <Popover className="who-btn" title={t('Choose a player')} label={<h1>{subject ? subject.name : t('Choose a player')}</h1>}>{(close) => <div className="who-menu">
+        <label className="search"><Icon name="search" size={16} /><input autoFocus placeholder={t('A name from a match, or a profile ID')} value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        {q.trim().length >= 2 ? <ul className="plist">
+          {found.map((a) => <li key={a.account}>
+            <button className="pbtn" onClick={() => { pick(a.account); setQ(''); close(); }}>
+              {displayName(a.account, names, people)}<small>{t('{r} rounds, {m} matches', { r: a.rounds, m: a.matches })}
+                {a.matched.length && !a.matched.includes(a.name ?? '') ? `, ${t('shown as {names}', { names: a.matched.slice(0, 3).join(', ') })}` : ''}
+                {`, ID ${shortId(a.account)}`}</small></button>
+          </li>)}
+          {!found.length && <li className="muted small pad-item">{t('No one by that name in your matches.')}</li>}
+        </ul> : <>
+          <h3>{t('Players on this computer')}</h3>
+          {!people.length && <p className="muted small">{t('Each account that recorded matches on this computer appears here once its matches are in the library.')}</p>}
+          <ul className="plist">{people.map((p) => <li key={p.id}>
+            <button className={`pbtn ${current?.id === p.id ? 'on' : ''}`} onClick={() => { pickPerson(p); close(); }}>
+              {p.name}<small>{p.me ? t('you') : p.accounts.length > 1 ? t('{n} accounts', { n: p.accounts.length }) : ''}</small></button>
+          </li>)}</ul>
+          {sel && sel.mates.size > 0 && <>
+            <h3>{t('Often in a team with {name}', { name: subject?.name ?? '' })}</h3>
+            <ul className="plist">{[...sel.mates.entries()].sort((a, b) => b[1].matches - a[1].matches).slice(0, 8).map(([acc, m]) => <li key={acc}>
+              <button className="pbtn" onClick={() => { pick(acc); close(); }}>
+                {displayName(acc, names, people)}<small>{t('{n} matches', { n: m.matches })}</small></button></li>)}</ul>
+          </>}
+        </>}
+      </div>}</Popover>
+      {current ? <PersonTools person={current} people={people} names={names} onRemoved={() => setSubject(null)} />
+        : subject ? <button className="ghost" onClick={() => void addPerson(subject.name, subject.accounts).then((p) => setSubject({ ...subject, person: p }))}>{t('Save as a player')}</button> : null}
     </header>
 
-    <div className="coach-grid">
-      <aside className="card people">
-        <h2>{t('Players')}</h2>
-        {!people.length && <p className="muted small">{t('Each account that recorded matches on this computer appears here once its matches are in the library.')}</p>}
-        <ul className="plist">{people.map((p) => <li key={p.id}>
-          <button className={`pbtn ${current?.id === p.id ? 'on' : ''}`} onClick={() => { choosePlayer(p.id); setSubject({ name: p.name, accounts: p.accounts, person: p }); setOnlyMatch(null); }}>
-            {p.name}{p.me && <b className="tag">{t('you')}</b>}<small>{p.accounts.length === 1 ? t('1 account') : t('{n} accounts', { n: p.accounts.length })}</small></button>
-        </li>)}</ul>
-        <h3>{t('Find a player')}</h3>
-        <input placeholder={t('A name from a match, or a profile ID')} value={q} onChange={(e) => setQ(e.target.value)} />
-        {q.trim().length >= 2 && <ul className="plist found">
-          {found.map((a) => <li key={a.account}>
-            <button className="pbtn" onClick={() => pick(a.account)}>
-              {displayName(a.account, names, people)}<small>{t('{r} rounds, {m} matches', { r: a.rounds, m: a.matches })}
-                {a.matched.length && !a.matched.includes(a.name ?? '') ? ` · ${t('shown as {names}', { names: a.matched.slice(0, 3).join(', ') })}` : ''}
-                {` · ID ${shortId(a.account)}`}</small></button>
-          </li>)}
-          {!found.length && <li className="muted small">{t('No one by that name in your matches.')}</li>}
-        </ul>}
-        {subject && !current && <button className="ghost" onClick={() => void addPerson(subject.name, subject.accounts).then((p) => setSubject({ ...subject, person: p }))}>{t('Save as a player')}</button>}
-        {current && <PersonTools person={current} people={people} names={names} onRemoved={() => setSubject(null)} />}
-        {sel && sel.mates.size > 0 && <>
-          <h3>{t('You often play with')}</h3>
-          <ul className="plist">{[...sel.mates.entries()].sort((a, b) => b[1].matches - a[1].matches).slice(0, 8).map(([acc, m]) => <li key={acc}>
-            <button className="pbtn" onClick={() => pick(acc)}>
-              {displayName(acc, names, people)}<small>{t('{n} matches together', { n: m.matches })}</small></button></li>)}</ul>
-        </>}
-      </aside>
+    <Tabs value={tab} onChange={setTab} label={t('Stats')} options={[['overview', t('Overview')], ['gunfights', t('Gunfights')], ['where', t('Operators and maps')]]} />
 
-      <div className="coach-main">
-        <div className="filters">
-          {onlyMatch ? <><b>{t('One match')}</b><button className="link" onClick={() => setOnlyMatch(null)}>{t('Show all matches')}</button></> : <>
-            <div className="seg">
-              {(['mine', 'tier1'] as Space[]).map((sp) => <button key={sp} aria-pressed={filter.spaces.includes(sp)}
-                onClick={() => setFilter({ ...filter, spaces: filter.spaces.includes(sp) ? filter.spaces.filter((x) => x !== sp) : [...filter.spaces, sp] })}>{sp === 'mine' ? t('My matches') : t('Pros')}</button>)}
-            </div>
-            <select value={filter.types[0] ?? ''} onChange={(e) => setFilter({ ...filter, types: e.target.value ? [e.target.value as TypeGroup] : [] })}>
-              <option value="">{t('Every type')}</option>{allTypes.filter((g) => g !== 'deathmatch').map((g) => <option key={g} value={g}>{t(TYPE_LABEL[g])}</option>)}</select>
-            <select value={filter.party} onChange={(e) => setFilter({ ...filter, party: e.target.value as Filter['party'] })}>
-              {(['all', 'solo', 'duo', 'stack'] as const).map((p) => <option key={p} value={p}>{t(PARTY_LABEL[p])}</option>)}</select>
-            <select value={filter.side} onChange={(e) => setFilter({ ...filter, side: e.target.value as Filter['side'] })}>
-              <option value="all">{t('Both sides')}</option><option value="A">{t('Attack')}</option><option value="D">{t('Defence')}</option></select>
-            <select value={filter.maps[0] ?? ''} onChange={(e) => setFilter({ ...filter, maps: e.target.value ? [e.target.value] : [] })}>
-              <option value="">{t('Every map')}</option>{allMaps.map((m) => <option key={m} value={m}>{mapName(m)}</option>)}</select>
-            {allTags.length > 0 && <select value={filter.tags[0] ?? ''} onChange={(e) => setFilter({ ...filter, tags: e.target.value ? [e.target.value] : [] })}>
-              <option value="">{t('Every group')}</option>{allTags.map((g) => <option key={g}>{g}</option>)}</select>}
-            <select value={filter.lastMatches} onChange={(e) => setFilter({ ...filter, lastMatches: Number(e.target.value) })}>
-              {[0, 5, 10, 20, 50].map((n) => <option key={n} value={n}>{n ? t('Last {n} matches', { n }) : t('All matches')}</option>)}</select>
-          </>}
+    <div className="filters sticky">
+      {onlyMatch ? <><b>{oneMatch ? `${mapName(oneMatch.map)}, ${when(oneMatch.time)}` : t('One match')}</b><button className="link" onClick={() => setOnlyMatch(null)}>{t('Show all matches')}</button></> : <>
+        <div className="seg" role="group" aria-label={t('Library')}>
+          {(['mine', 'tier1'] as Space[]).map((sp) => <button key={sp} aria-pressed={filter.spaces.includes(sp)}
+            onClick={() => setFilter({ ...filter, spaces: filter.spaces.includes(sp) ? filter.spaces.filter((x) => x !== sp) : [...filter.spaces, sp] })}>{sp === 'mine' ? t('My matches') : t('Pros')}</button>)}
         </div>
-
-        {err && <p className="error">{err}</p>}
-        {!subject ? <section className="card"><p className="muted">{t('Pick a player, or find one by name.')}</p></section>
-          : !s.length ? <section className="card"><p className="muted">{t('No rounds of {name} fit these filters.', { name: subject.name })}</p></section> : <>
-          <section className="tiles six">
-            <div className="tile"><span>{t('Matches · rounds')}</span><b>{sel!.matches.length} · {s.length}</b>
-              <small>{Object.entries(parties).map(([k, v]) => `${t(PARTY_LABEL[k as keyof typeof PARTY_LABEL])} ${Math.round((v / s.length) * 100)}%`).join(' · ')}</small></div>
-            <div className="tile"><span>{t('Rounds won')}</span><b>{tile('win')}</b></div>
-            <div className="tile"><span>{t('K/D')}</span><b>{kd.toFixed(2)}</b><small>{tile('kpr')} {t('kills per round')}</small></div>
-            <div className="tile"><span>KOST</span><b>{tile('kost')}</b></div>
-            <div className="tile"><span>{t('Opening duels won')}</span><b>{tile('openingWin')}</b><small>{t('in {p} of rounds', { p: tile('opening') })}</small></div>
-            <div className="tile"><span>{t('Deaths traded')}</span><b>{tile('traded')}</b></div>
-          </section>
-
-          <section className="card">
-            <h2>{t('What to work on')}</h2>
-            <p className="muted small">{context === 'stack' ? t('Mostly played in a stack: team-play advice comes first.') : context === 'pro' ? t('Pro matches.') : t('Mostly solo queue (alone or as a duo): advice for solo queue comes first.')}
-              {advice ? ` ${t('{n} checks had enough rounds to judge.', { n: advice.checked })}` : ''}</p>
-            {!advice?.findings.length ? <p>{t('Nothing stands out against the players in these rounds. Play more rounds, or widen the filters, for more checks.')}</p>
-              : advice.findings.slice(0, 6).map((f) => <article key={f.id} className="advice">
-                <div className="advice-head"><h3>{t(f.title)}</h3><span className="nums"><b>{f.value}</b> <span className="muted">{t('lobby {v}', { v: f.base })} · {t('{n} rounds', { n: f.n })}</span></span></div>
-                <p>{t(f.advice)}</p>
-                {f.examples.length > 0 && <div className="examples"><span className="muted small">{t('Watch:')}</span>
-                  {f.examples.map((r) => <button key={`${r.m.key}${r.rf.n}`} className="chip" onClick={() => openRound(r)}
-                    title={`${when(r.m.time)} · ${mapName(r.rf.map)} · ${r.pf.op}`}>{day(r.m.time)} · {mapName(r.rf.map)} R{r.rf.n}{r.pf.dt !== null ? ` · ${mmss(r.pf.dt)}` : ''}</button>)}</div>}
-                <p className="muted small src">{t('From')}: {f.source}</p>
-              </article>)}
-          </section>
-
-          <section className="card">
-            <h2>{t('Every number')}</h2>
-            <table className="grid">
-              <thead><tr><th>{t('Measure')}</th><th className="num">{subject.name}</th><th className="num">{t('Lobby')}</th><th className="num">{t('Pros')}</th><th className="num">{t('Rounds')}</th><th /></tr></thead>
-              <tbody>{METRICS.map((m) => {
-                const a = stat(s, m), b = stat(sel!.lobby, m), p = stat(pros, m);
-                if (!a.n) return null;
-                const z = zScore(a, b), good = m.better === 'none' ? 0 : (m.better === 'high' ? z : -z);
-                return <tr key={m.id} title={t(m.hint)}>
-                  <td>{t(m.label)}{m.side && <span className="muted small"> · {m.side === 'A' ? t('attack') : t('defence')}</span>}</td>
-                  <td className={`num ${good > 2 ? 'ok' : good < -2 ? 'bad' : ''}`}><b>{fmt(m, a.value)}</b></td>
-                  <td className="num">{fmt(m, b.value)}</td>
-                  <td className="num muted">{p.n ? fmt(m, p.value) : '–'}</td>
-                  <td className="num muted">{a.n}</td>
-                  <td className="muted small">{good > 2 ? t('better than the lobby') : good < -2 ? t('worse than the lobby') : ''}</td>
-                </tr>;
-              })}</tbody>
-            </table>
-            {!pros.length && <p className="muted small">{t('Pro numbers are missing: update the app to get them back.')}</p>}
-          </section>
-
-          <Gunfights subject={s} lobby={sel!.lobby} pros={pros} name={subject.name} onOpen={openRound} />
-
-          <div className="two">
-            <Breakdowns title={t('By operator')} rows={breakdown(s, (r) => r.pf.op || '?')} />
-            <Breakdowns title={t('By map')} rows={breakdown(s, (r) => mapName(r.rf.map))} />
-          </div>
-        </>}
-      </div>
+        <select aria-label={t('Match type')} value={filter.types[0] ?? ''} onChange={(e) => setFilter({ ...filter, types: e.target.value ? [e.target.value as TypeGroup] : [] })}>
+          <option value="">{t('Every type')}</option>{allTypes.filter((g) => g !== 'deathmatch').map((g) => <option key={g} value={g}>{t(TYPE_LABEL[g])}</option>)}</select>
+        <select aria-label={t('Party')} value={filter.party} onChange={(e) => setFilter({ ...filter, party: e.target.value as Filter['party'] })}>
+          {(['all', 'solo', 'duo', 'stack'] as const).map((p) => <option key={p} value={p}>{t(PARTY_LABEL[p])}</option>)}</select>
+        <select aria-label={t('Side')} value={filter.side} onChange={(e) => setFilter({ ...filter, side: e.target.value as Filter['side'] })}>
+          <option value="all">{t('Both sides')}</option><option value="A">{t('Attack')}</option><option value="D">{t('Defence')}</option></select>
+        <select aria-label={t('Map')} value={filter.maps[0] ?? ''} onChange={(e) => setFilter({ ...filter, maps: e.target.value ? [e.target.value] : [] })}>
+          <option value="">{t('Every map')}</option>{allMaps.map((m) => <option key={m} value={m}>{mapName(m)}</option>)}</select>
+        {allTags.length > 0 && <select aria-label={t('Group')} value={filter.tags[0] ?? ''} onChange={(e) => setFilter({ ...filter, tags: e.target.value ? [e.target.value] : [] })}>
+          <option value="">{t('Every group')}</option>{allTags.map((g) => <option key={g}>{g}</option>)}</select>}
+        <select aria-label={t('Matches')} value={filter.lastMatches} onChange={(e) => setFilter({ ...filter, lastMatches: Number(e.target.value) })}>
+          {[0, 5, 10, 20, 50].map((n) => <option key={n} value={n}>{n ? t('Last {n} matches', { n }) : t('All matches')}</option>)}</select>
+        {narrowed && <button className="link" onClick={() => setFilter({ ...DEFAULT_FILTER, spaces: filter.spaces })}>{t('Clear')}</button>}
+      </>}
+      <span className="grow" />
+      {s.length > 0 && <span className="muted small">{t('{m} matches, {r} rounds', { m: sel!.matches.length, r: s.length })}</span>}
     </div>
+
+    {!subject ? <Empty icon="chart" title={t('Choose a player')}><p className="muted">{t('Pick a player, or find one by name.')}</p></Empty>
+      : !s.length ? <Empty icon="chart" title={t('No rounds fit these filters')}><p className="muted">{t('No rounds of {name} fit these filters.', { name: subject.name })}</p></Empty>
+      : tab === 'gunfights' ? <Gunfights subject={s} lobby={sel!.lobby} pros={pros} name={subject.name} onOpen={openRound} />
+      : tab === 'where' ? <div className="two">
+        <Breakdowns title={t('By operator')} rows={breakdown(s, (r) => r.pf.op || '?')} />
+        <Breakdowns title={t('By map')} rows={breakdown(s, (r) => mapName(r.rf.map))} />
+      </div> : <>
+        <section className="card strip">
+          <div><span>{t('Rounds won')}</span><b>{tile('win')}</b><small>{Object.entries(parties).map(([k, v]) => `${t(PARTY_LABEL[k as keyof typeof PARTY_LABEL])} ${share(v)}`).join(', ')}</small></div>
+          <div><span>{t('K/D')}</span><b>{kd.toFixed(2)}</b><small>{tile('kpr')} {t('kills per round')}</small></div>
+          <div title={t('Share of rounds with a kill, an assist, survival, a trade or the plant.')}><span>KOST</span><b>{tile('kost')}</b><small>{t('lobby {v}', { v: lobbyTile('kost') })}</small></div>
+          <div><span>{t('Opening duels won')}</span><b>{tile('openingWin')}</b><small>{t('in {p} of rounds', { p: tile('opening') })}</small></div>
+          <div><span>{t('Deaths traded')}</span><b>{tile('traded')}</b><small>{t('lobby {v}', { v: lobbyTile('traded') })}</small></div>
+        </section>
+
+        <section className="card">
+          <div className="card-head"><h2>{t('What to work on')}</h2>
+            {advice && <span className="muted small">{t('{n} checks had enough rounds to judge.', { n: advice.checked })}</span>}</div>
+          {!advice?.findings.length ? <p className="muted">{t('Nothing stands out against the players in these rounds. Play more rounds, or widen the filters, for more checks.')}</p>
+            : advice.findings.slice(0, 6).map((f) => <article key={f.id} className="advice">
+              <div className="advice-head"><h3>{t(f.title)}</h3><span className="nums"><b>{f.value}</b> <span className="muted">{t('lobby {v}', { v: f.base })}, {t('{n} rounds', { n: f.n })}</span></span></div>
+              <p>{t(f.advice)}</p>
+              {f.examples.length > 0 && <div className="examples"><span className="muted small">{t('Watch:')}</span>
+                {f.examples.map((r) => <button key={`${r.m.key}${r.rf.n}`} className="chip" onClick={() => openRound(r)}
+                  title={`${when(r.m.time)}, ${mapName(r.rf.map)}, ${r.pf.op}`}>{mapName(r.rf.map)} R{r.rf.n}{r.pf.dt !== null ? ` ${mmss(r.pf.dt)}` : ''} <span className="muted">{day(r.m.time)}</span></button>)}</div>}
+              <p className="muted small">{t('From')}: {f.source}</p>
+            </article>)}
+        </section>
+
+        <EveryNumber s={s} lobby={sel!.lobby} pros={pros} name={subject.name} />
+      </>}
   </div>;
 }
 
-/** Duel numbers (store/gunfights.ts): the player against the lobby with the same weapon classes and pros with the
- * same guns. Shown once the player's rounds carry duels (a parser that exports them). */
+const GROUPS: [string, string[]][] = [
+  ['Results', ['win', 'kpr', 'survival', 'kost', 'hs', 'clutch', 'late', 'plant']],
+  ['Opening and dying', ['opening', 'openingWin', 'firstDeath', 'early', 'earlyD', 'deathTime', 'downs', 'damage']],
+  ['With the team', ['traded', 'trades', 'alone', 'spacing', 'farD']],
+  ['Information and utility', ['droneA', 'obsA', 'camsD', 'util', 'reinforce']],
+  ['Habits', ['reloadHalf', 'diedReloading', 'killDist', 'moved']],
+];
+
+/** Every measure against the lobby and pros: by topic, or the biggest gaps to the lobby first. The bar is how sure
+ * the gap is (z, held to ±4): left behind the lobby, right ahead; context-only measures have none. */
+function EveryNumber({ s, lobby, pros, name }: { s: Row[]; lobby: Row[]; pros: Row[]; name: string }) {
+  const [order, setOrder] = useState<'topic' | 'gap'>('topic');
+  const rows = useMemo(() => METRICS.map((m) => {
+    const a = stat(s, m), b = stat(lobby, m), p = stat(pros, m), z = zScore(a, b);
+    return { m, a, b, p, good: m.better === 'none' || !Number.isFinite(z) ? null : m.better === 'high' ? z : -z };
+  }).filter((x) => x.a.n), [s, lobby, pros]);
+  type R = (typeof rows)[number];
+  const known = new Set(GROUPS.flatMap(([, ids]) => ids));
+  const groups: [string, R[]][] = order === 'gap' ? [['Biggest gaps first', rows.filter((r) => r.good !== null).sort((x, y) => Math.abs(y.good!) - Math.abs(x.good!))]]
+    : [...GROUPS.map(([label, ids]): [string, R[]] => [label, rows.filter((r) => ids.includes(r.m.id))]), ['Other', rows.filter((r) => !known.has(r.m.id))]];
+  const bar = (g: number) => { const w = (Math.min(4, Math.abs(g)) / 4) * 50; return <span className="gapbar" title={g > 2 ? t('better than the lobby') : g < -2 ? t('worse than the lobby') : t('like the lobby')}>
+    <i className={g > 2 ? 'ok' : g < -2 ? 'bad' : ''} style={g < 0 ? { right: '50%', width: `${w}%` } : { left: '50%', width: `${w}%` }} /></span>; };
+  return <section className="card">
+    <div className="card-head"><h2>{t('Every number')}</h2>
+      <Seg value={order} onChange={setOrder} label={t('Order')} options={[['topic', t('By topic')], ['gap', t('Biggest gaps')]]} /></div>
+    <div className={`mgroups ${order === 'gap' ? 'one' : ''}`}>{groups.filter(([, r]) => r.length).map(([label, list]) => <table key={label} className="grid mtable">
+      <thead><tr><th>{t(label)}</th><th className="gapcol">{t('Behind / ahead')}</th><th className="num" title={name}>{t('You')}</th><th className="num">{t('Lobby')}</th><th className="num">{t('Pros')}</th></tr></thead>
+      <tbody>{list.map(({ m, a, b, p, good }) => <tr key={m.id} title={`${t(m.hint)} ${t('{n} rounds', { n: a.n })}`}>
+        <td>{t(m.label)}</td>
+        <td className="gapcol">{good === null ? null : bar(good)}</td>
+        <td className={`num ${good !== null && good > 2 ? 'ok' : good !== null && good < -2 ? 'bad' : ''}`}><b>{fmt(m, a.value)}</b></td>
+        <td className="num">{fmt(m, b.value)}</td>
+        <td className="num muted">{p.n ? fmt(m, p.value) : '–'}</td>
+      </tr>)}</tbody>
+    </table>)}</div>
+    {!pros.length && <p className="muted small">{t('Pro numbers are missing: update the app to get them back.')}</p>}
+  </section>;
+}
+
 function Breakdowns({ title, rows }: { title: string; rows: ReturnType<typeof breakdown> }) {
   return <section className="card">
-    <h2>{title}</h2>
-    <table className="grid">
-      <thead><tr><th /><th className="num">{t('Rounds')}</th><th className="num">{t('Won')}</th><th className="num">K/D</th><th className="num">KOST</th><th className="num">{t('Opening')}</th></tr></thead>
-      <tbody>{rows.slice(0, 12).map((b) => <tr key={b.key}>
-        <td>{b.key}</td><td className="num">{b.rounds}</td><td className="num">{Math.round((b.won / b.rounds) * 100)}%</td>
+    <table className="grid mtable">
+      <thead><tr><th>{title}</th><th className="num">{t('Rounds')}</th><th className="num">{t('Won')}</th><th className="num">K/D</th><th className="num">KOST</th><th className="num">{t('Opening')}</th></tr></thead>
+      <tbody>{rows.slice(0, 30).map((b) => <tr key={b.key}>
+        <td>{b.key}</td><td className="num">{b.rounds}</td><td className="num"><span className="wonbar"><i style={{ ['--w' as string]: `${(b.won / b.rounds) * 100}%` }} />{Math.round((b.won / b.rounds) * 100)}%</span></td>
         <td className="num">{(b.k / Math.max(1, b.d)).toFixed(2)}</td><td className="num">{Math.round((b.kost / b.rounds) * 100)}%</td>
         <td className="num">{b.ek}–{b.ed}</td>
       </tr>)}</tbody>
@@ -240,7 +260,7 @@ function PersonTools({ person, people, names, onRemoved }: { person: Person; peo
     <button className="link" onClick={() => setName(person.name)}>{t('Rename')}</button>
     {!person.me && <button className="link" onClick={() => void savePerson({ ...person, me: true })}>{t('This is me')}</button>}
     {others.length > 0 && <select value="" onChange={(e) => { if (e.target.value) void mergePeople(person.id, e.target.value); }}>
-      <option value="">{t('Add another account of this player…')}</option>
+      <option value="">{t('Add another account…')}</option>
       {others.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
     {person.accounts.length > 1 && <button className="link" onClick={() => setShowAccounts(!showAccounts)}>
       {showAccounts ? t('Hide accounts') : t('Accounts ({n})', { n: person.accounts.length })}</button>}

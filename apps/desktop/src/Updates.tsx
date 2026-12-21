@@ -46,7 +46,6 @@ export function Updates({ busy }: { busy: boolean }) {
 
   const update = state.kind === 'idle' ? undefined : state.update;
   return <div className="updates">
-    <div className="kv"><span>{t('App')}</span><b>{version ? `v${version}` : '…'}</b></div>
     {update && <div className="update">
       <b>{t('v{version} is available', { version: update.version })}</b>
       {update.body && <p>{update.body}</p>}

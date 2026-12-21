@@ -5,7 +5,7 @@
 // the player fought with it, so an SMG player is not measured against rifles.
 //
 // Self-contained apart from type imports, like coach.ts.
-import type { DuelFact } from './facts';
+import { PLANT_FACTS, type DuelFact } from './facts';
 import { idOf, memo, type Row } from './coach';
 
 /** A pro gun gets its own comparison from this many pro duels with it. */
@@ -75,7 +75,7 @@ export const GUN_METRICS: GunMetric[] = [
   { id: 'spam', label: 'Shooting without a fight', hint: 'Of the player’s shots at enemies, the share in exchanges where neither hit the other (shots through walls, pre-fire, misses at range). Not counted in the other numbers.', unit: '%', better: 'none', value: (d) => (d.sh ? +!engaged(d) : null), all: true, group: 'choices', plain: 'Share of your shots at enemies where neither of you hit the other: pre-fires, shots through walls and misses at range. Not counted in the other numbers.', },
   // health barely decides a fight in a one-shot headshot game, so it is shown but not judged
   { id: 'disadvantage', label: 'Fights taken hurt', hint: 'Duels begun with under 50 health.', unit: '%', better: 'none', value: (d) => (d.hp > 0 ? +(d.hp < 50) : null), group: 'choices', plain: 'How often you took a fight with less than half your health. Shown for context: one headshot kills at any health, so the situation matters far more than your health.', },
-  { id: 'needless', label: 'Peeks you did not need', hint: 'Fights taken while ahead in players with time on your side, where you moved into an enemy holding still.', unit: '%', better: 'low', value: (d) => (d.ah !== undefined && d.ah >= 1 && d.clk ? +peeked(d) : null), group: 'choices', plain: 'Of your fights while your team had more players and the clock was on your side (defending before the plant, attacking after it), how often you walked into an enemy who was holding still. They have to come to you: hold a cross with a teammate and let them.', advice: 'When you are up in players and they must plant or defuse, stop hunting. Hold an angle your teammate can also see, and make them walk into both of you.', bad: (d) => peeked(d), },
+  { id: 'needless', label: 'Peeks you did not need', hint: 'Fights taken while ahead in players with time on your side, where you moved into an enemy holding still.', unit: '%', better: 'low', value: (d) => (d.ah !== undefined && d.ah >= 1 && d.clk && (d.row.rf.plant === null || d.row.rf.v >= PLANT_FACTS) ? +peeked(d) : null), group: 'choices', plain: 'Of your fights while your team had more players and the clock was on your side (defending before the plant, attacking after it), how often you walked into an enemy who was holding still. They have to come to you: hold a cross with a teammate and let them.', advice: 'When you are up in players and they must plant or defuse, stop hunting. Hold an angle your teammate can also see, and make them walk into both of you.', bad: (d) => peeked(d), },
 ];
 export const GUN_METRIC = new Map(GUN_METRICS.map((m) => [m.id, m]));
 

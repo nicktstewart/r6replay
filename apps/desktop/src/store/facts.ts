@@ -5,7 +5,10 @@
 // (scripts/build-tier1-pack.mjs) imports this file directly with Node's type stripping.
 
 /** Bump when a fact's definition changes: stored rounds then get their facts again from their stored export. */
-export const FACTS_VERSION = 6;
+export const FACTS_VERSION = 7;
+/** From this version the plant's time is right (before it, every plant read as the start of prep, and with it late
+ * kills, deaths after the plant, late plants and whose side the clock was on). */
+export const PLANT_FACTS = 7;
 
 export type Side = 'A' | 'D';
 
@@ -226,10 +229,14 @@ export function roundFacts(r: Any): RoundFacts {
   const enemy = kills.filter((x) => team.has(x.k) && team.has(x.v) && team.get(x.k) !== team.get(x.v));
   const plantU = feed.find((u) => typeName(u) === 'DefuserPlantComplete');
   const disableU = feed.find((u) => typeName(u) === 'DefuserDisableComplete');
-  const plant = plantU ? timeOf(plantU.tick ?? 0) : null;
-  const plantStart = feed.find((u) => typeName(u) === 'DefuserPlantStart');
-  const disableStart = feed.find((u) => typeName(u) === 'DefuserDisableStart');
-  const disableT = disableStart ? timeOf(disableStart.tick ?? 0) : Infinity;
+  // the feed names the plant and the disable but gives them no tick; the defuser's own actions have the exact ones
+  const acts = (r.defuserActions ?? []) as Any[];
+  const doneTick = (u: Any, kind: string): number | null => u?.tick ?? acts.find((a) => a.kind === kind && a.completed)?.end?.tick ?? null;
+  const plantTick = plantU ? doneTick(plantU, 'plant') : null;
+  const plant = plantTick === null ? null : timeOf(plantTick);
+  const plantStart = acts.find((a) => a.kind === 'plant')?.start;
+  const disableStart = acts.find((a) => a.kind === 'disable')?.start;
+  const disableT = typeof disableStart?.tick === 'number' ? timeOf(disableStart.tick) : Infinity;
 
   // deaths: the final ones (a downed player who was revived did not die)
   const deathTick = new Map<string, number>();
@@ -423,7 +430,7 @@ export function roundFacts(r: Any): RoundFacts {
       info, contact: contactTick !== null,
       ppd: p.role === 'Attack' && plant !== null && dt !== null && dt > plant && dt < disableT,
       repeek, nearMD, nearTr, nearTry,
-      ...(Array.isArray(r.duels) ? { du: duelFacts(r, n, timeOf, { team, deathTick, side: p.role === 'Attack' ? 'A' : 'D', plantTick: plantU ? plantU.tick ?? 0 : null }) } : {}),
+      ...(Array.isArray(r.duels) ? { du: duelFacts(r, n, timeOf, { team, deathTick, side: p.role === 'Attack' ? 'A' : 'D', plantTick }) } : {}),
     };
   });
 

@@ -103,7 +103,7 @@ function ExportDialog({ space, matches, what, onClose }: { space: Space; matches
       <p className="muted small">{matches.length === 1 ? t('1 match') : t('{n} matches', { n: matches.length })} · {t('{n} player rows', { n: counts.rows })}{rounds ? ` · ${t('{n} round rows', { n: counts.roundRows })}` : ''}</p>
       <p className="small">{t('Core stats (the ones SiegeGG shows: rating, K-D, entry, KOST, KPR, survival, 1vX, plants, headshots) and advanced stats go on separate sheets, one row per player per match, with the counts behind every ratio. Stack several exports and add them up in Excel or Google Sheets.')}</p>
       <fieldset className="export-opts">
-        <legend className="eyebrow">{t('Format')}</legend>
+        <legend className="small muted">{t('Format')}</legend>
         {(['xlsx', 'csv'] as const).map((f) => <label key={f} className={`export-opt ${format === f ? 'on' : ''}`}>
           <input type="radio" name="export-format" checked={format === f} onChange={() => setFormat(f)} />
           <span><b>{t(MIME[f].label)}</b><small className="muted">{f === 'xlsx'

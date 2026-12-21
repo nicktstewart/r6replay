@@ -1,4 +1,4 @@
-// The Gunfights card of the Coach screen: the player's duel numbers against the lobby and pros (store/gunfights.ts),
+// The Gunfights tab of Stats: the player's duel numbers against the lobby and pros (store/gunfights.ts),
 // drawn as scales so the three values can be compared at a glance, each with a plain explanation, then what to work
 // on with advice, a practice routine and duels to watch.
 import { useMemo } from 'react';
@@ -46,11 +46,11 @@ function Verdict({ m, g }: { m: GunMetric; g: GunStat }) {
   if (m.better === 'none') return <span className="gverdict muted">{t('for context')}</span>;
   if (g.duels < GUNFIGHT_MIN) return <span className="gverdict muted">{t('too few fights to judge')}</span>;
   const good = goodness(m, g);
-  if (good > CLEAR_Z) return <span className="gverdict ok">▲ {t('better than the lobby')}</span>;
-  if (good < -CLEAR_Z) return <span className="gverdict bad">▼ {t('worse than the lobby')}</span>;
-  if (good > LIKELY_Z) return <span className="gverdict ok">△ {t('probably better than the lobby')}</span>;
-  if (good < -LIKELY_Z) return <span className="gverdict bad">▽ {t('probably worse than the lobby')}</span>;
-  return <span className="gverdict muted">≈ {t('like the lobby')}</span>;
+  if (good > CLEAR_Z) return <span className="gverdict ok">{t('better than the lobby')}</span>;
+  if (good < -CLEAR_Z) return <span className="gverdict bad">{t('worse than the lobby')}</span>;
+  if (good > LIKELY_Z) return <span className="gverdict ok">{t('probably better than the lobby')}</span>;
+  if (good < -LIKELY_Z) return <span className="gverdict bad">{t('probably worse than the lobby')}</span>;
+  return <span className="gverdict muted">{t('like the lobby')}</span>;
 }
 
 function MetricRow({ m, g }: { m: GunMetric; g: GunStat }) {
@@ -88,16 +88,16 @@ function WorkOn({ f, onOpen }: { f: GunFinding; onOpen: (r: Row, t?: number | nu
   return <article className="advice gwork">
     <div className="advice-head">
       <h3>{t(f.m.label)}</h3>
-      <span className={`tag ${f.kind === 'lobby' ? 'bad' : ''}`}>{f.kind === 'lobby' ? t('below the lobby') : t('behind pros')}</span>
+      <span className={`tag ${f.kind === 'lobby' ? 'bad' : ''}`}>{f.kind === 'lobby' ? t('worse than the lobby') : t('behind pros')}</span>
     </div>
-    <p className="nums"><b>{v(f.g.shown)}</b> <span className="muted">{t('lobby')} {v(f.g.lobby)} · {t('pros')} {v(f.g.pros)} · {t('{n} fights', { n: f.g.duels })}</span></p>
+    <p className="nums"><b>{v(f.g.shown)}</b> <span className="muted">{t('lobby')} {v(f.g.lobby)}, {t('pros')} {v(f.g.pros)}, {t('{n} fights', { n: f.g.duels })}</span></p>
     <p className="muted small">{t(f.m.plain)}</p>
     {f.m.advice && <p><b>{t('How to improve')}:</b> {t(f.m.advice)}</p>}
     {f.m.drill && <p><b>{t('Practice')}:</b> {t(f.m.drill)}</p>}
     {f.examples.length > 0 && <div className="examples"><span className="muted small">{t('Watch:')}</span>
       {f.examples.map((d) => <button key={`${d.row.m.key}${d.row.rf.n}${d.t}`} className="chip" onClick={() => onOpen(d.row, d.t)}
         title={`${mapName(d.row.rf.map)} · ${d.w} · ${t('{s} into the round', { s: mmss(d.t) })}`}>
-        {day(d.row.m.time)} · {mapName(d.row.rf.map)} R{d.row.rf.n} · {mmss(d.t)}</button>)}</div>}
+        {mapName(d.row.rf.map)} R{d.row.rf.n} {mmss(d.t)} <span className="muted">{day(d.row.m.time)}</span></button>)}</div>}
   </article>;
 }
 
@@ -110,33 +110,36 @@ export function Gunfights({ subject, lobby, pros, name, onOpen }: { subject: Row
   if (!mine.length) return null;
   const fights = mine.filter(engaged).length;
   const classes = [...mine.reduce((m, d) => m.set(d.c || '?', (m.get(d.c || '?') ?? 0) + 1), new Map<string, number>())]
-    .sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${c === '?' ? t('unknown') : c} ${Math.round((n / mine.length) * 100)}%`).join(' · ');
+    .sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${c === '?' ? t('unknown') : c} ${Math.round((n / mine.length) * 100)}%`).join(', ');
   const win = GUN_METRICS.find((m) => m.id === 'duelWin')!, w = stats.get('duelWin')!;
   const types = fightTypes(mine, lob).filter((x) => x.n);
   const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-  return <section className="card gunfights">
-    <h2>{t('Gunfights')}</h2>
-    <p className="muted small">{t('{n} fights', { n: fights })} · {classes}. {t('A fight is one of your duels with an enemy in which one of you hit or killed the other.')}</p>
-
-    <div className="ghero">
-      <div className="tile">
-        <span>{t('Fights won')}</span>
-        <b>{fmtGun(win, w.shown)}</b>
-        <small>{t('lobby {l} · pros {p}', { l: fmtGun(win, w.lobby), p: fmtGun(win, w.pros) })}</small>
+  return <div className="gunfights">
+    <section className="card">
+      <div className="ghero">
+        <div className="strip"><div>
+          <span>{t('Fights won')}</span>
+          <b>{fmtGun(win, w.shown)}</b>
+          <small>{t('lobby {l}, pros {p}', { l: fmtGun(win, w.lobby), p: fmtGun(win, w.pros) })}</small>
+          <small>{t('{n} fights', { n: fights })}: {classes}</small>
+        </div></div>
+        <div>
+          <div className="card-head"><h2>{t('Your strengths')}</h2></div>
+          {found.strengths.length ? <ul className="strengths">{found.strengths.map((f) => <li key={f.m.id}><b>{t(f.m.label)}</b> <span className="ok">{fmtGun(f.m, f.g.shown)}</span> <span className="muted">{t('lobby')} {fmtGun(f.m, f.g.lobby)}</span></li>)}</ul>
+            : <p className="muted">{t('Nothing clearly better than the lobby yet: play more rounds for a clearer picture.')}</p>}
+        </div>
       </div>
-      <div className="gsummary">
-        <h3>{t('Your strengths')}</h3>
-        {found.strengths.length ? <ul>{found.strengths.map((f) => <li key={f.m.id}><span className="ok">▲</span> <b>{t(f.m.label)}</b> <span className="muted small">{fmtGun(f.m, f.g.shown)} · {t('lobby')} {fmtGun(f.m, f.g.lobby)}</span></li>)}</ul>
-          : <p className="muted small">{t('Nothing clearly better than the lobby yet: play more rounds for a clearer picture.')}</p>}
-      </div>
-    </div>
+    </section>
 
-    <h3>{t('What to work on')}</h3>
-    {found.work.length ? <div className="gwork-list">{found.work.map((f) => <WorkOn key={f.m.id} f={f} onOpen={onOpen} />)}</div>
-      : <p className="muted small">{t('Nothing stands out against the lobby or pros. Keep playing: the advice sharpens with more fights.')}</p>}
+    <section className="card">
+      <div className="card-head"><h2>{t('What to work on')}</h2></div>
+      {found.work.length ? <div className="gwork-list">{found.work.map((f) => <WorkOn key={f.m.id} f={f} onOpen={onOpen} />)}</div>
+        : <p className="muted">{t('Nothing stands out against the lobby or pros. Keep playing: the advice sharpens with more fights.')}</p>}
+    </section>
 
-    <h3>{t('Every measure')}</h3>
+    <section className="card">
+    <div className="card-head"><h2>{t('Every measure')}</h2><span className="muted small">{t('A fight is one of your duels with an enemy in which one of you hit or killed the other.')}</span></div>
     <Legend />
     {GUN_GROUPS.map((grp) => {
       const rows = GUN_METRICS.filter((m) => m.group === grp.id && stats.get(m.id)!.n);
@@ -163,6 +166,7 @@ export function Gunfights({ subject, lobby, pros, name, onOpen }: { subject: Row
       })}
     </div>}
 
-    <p className="muted small">{t('{name}: numbers are pooled over your fights. Lobby: the other players of these rounds, compared with the same weapon classes. Pros: the Tier 1 pack, with the same guns where it has enough fights, else the same class.', { name })} {t('Fights are found from shots and hits. Reaction time is not measured yet; where you looked when the enemy came into sight is on the Improve screen, from the 3D maps.')}</p>
-  </section>;
+    <p className="muted small">{t('{name}: numbers are pooled over your fights. Lobby: the other players of these rounds, compared with the same weapon classes. Pros: the Tier 1 pack, with the same guns where it has enough fights, else the same class.', { name })} {t('Fights are found from shots and hits. How a first shot opened, and the time from seeing to shooting, need the 3D maps.')}</p>
+    </section>
+  </div>;
 }

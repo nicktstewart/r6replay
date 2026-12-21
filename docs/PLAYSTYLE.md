@@ -1,8 +1,8 @@
-# My matches and Playstyle (desktop app)
+# Matches and Stats (desktop app)
 
 The desktop app keeps every match it reads, so opening one never parses the replay again. It watches the game's
 replay folders while it is open, and it turns the user's own replays into individual coaching. Code:
-`apps/desktop/src/store/`, screens `Matches.tsx` and `Coach.tsx`, backend `src-tauri/src/replays.rs`.
+`apps/desktop/src/store/`, screens `Home.tsx`, `Match.tsx`, `Matches.tsx` and `Coach.tsx` (the Stats screen), backend `src-tauri/src/replays.rs`.
 
 ## The store
 
@@ -20,8 +20,17 @@ replay folders while it is open, and it turns the user's own replays into indivi
   - A round from an older parser is parsed again from its `.rec`, if that file is still there: at once when opened,
     and otherwise in the background between matches.
   - Rounds whose facts are older than `FACTS_VERSION` get new facts from their stored export.
+  - Facts before version 7 (`PLANT_FACTS`) have the plant's time wrong. Until a round is brought up to date, the
+    numbers that need it leave the round out.
 - Parsing runs in the app window, with r6-dissect's WebAssembly build in two workers (`store/parser.ts`). A
   10-player round takes about 1 s natively, a few seconds in WebAssembly.
+
+## The round line
+
+A round is drawn as who had the numbers: the man advantage over time, from every player's time of death in the facts
+(`roundTape` in `store/match.ts`, `RoundTape.tsx`). The player's kills are matched to the enemies' deaths through
+their won duels, so a kill without a duel has no mark. Home and the match page show it per round, match lists show
+one mark per round (`RoundPips`), and the viewer draws the same shape behind its timeline.
 
 ## Watching the replay folders
 
@@ -48,7 +57,7 @@ replay folders while it is open, and it turns the user's own replays into indivi
 - Accounts of one person are merged into one player; one person playing on several accounts is common.
 - Any other account, such as a duo partner, can be found by name in the library and analysed from the replays it
   appears in. It does not need to be the recording player.
-- An account merged by mistake can be split out again: Playstyle shows **Accounts (n)** for a player with several
+- An account merged by mistake can be split out again: Stats shows **Accounts (n)** for a player with several
   accounts, and **Split out** makes one of them a player of its own. A focus (Improve) is stored per
   player, so splitting keeps each one's history.
 - Profiles live in `<app data>/profiles.json`.

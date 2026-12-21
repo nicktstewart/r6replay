@@ -3,6 +3,7 @@
 // on enough rounds; its advice and the rounds where it happened are shown. Sources: Fett's coaching videos (F1–F9)
 // and written coaching guides and stat models (S1–S7), listed in docs/PLAYSTYLE.md.
 import { idOf, memo, type Row } from './coach';
+import { PLANT_FACTS } from './facts';
 
 export type Context = 'solo' | 'stack';
 export type Finding = {
@@ -164,7 +165,7 @@ export const RULES: Rule[] = [
     id: 'postPlant', title: 'Pushing after the plant', source: 'Fett (F5, F8); Boostroom (S4)', contexts: ['solo', 'stack'], minN: 6,
     advice: 'You die after the plant before the defenders even touch the defuser. Hide and wait to hear the disable, then swing.',
     run: (me, lobby) => above(me, lobby, (r) => r.pf.ppd && !r.pf.won,
-      (r) => r.pf.side === 'A' && r.rf.plant !== null && (r.pf.dt === null || r.pf.dt > r.rf.plant!), 0.3),
+      (r) => r.pf.side === 'A' && r.rf.v >= PLANT_FACTS && r.rf.plant !== null && (r.pf.dt === null || r.pf.dt > r.rf.plant!), 0.3),
   },
   {
     id: 'lastDefender', title: 'Quick deaths as the last defender', source: 'Fett (F2, F8)', contexts: ['solo', 'stack'], minN: 6,

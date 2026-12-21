@@ -69,10 +69,10 @@ function MomentList({ list, onOpen, max = 6 }: { list: Moment[]; onOpen: Open; m
   const seen = new Set<string>(), out: Moment[] = [];
   for (const x of list) { const k = `${x.row.m.key}/${x.row.rf.n}`; if (seen.has(k)) continue; seen.add(k); out.push(x); if (out.length >= max) break; }
   if (!out.length) return null;
-  return <ul className="moments flist">{out.map((x) => <li key={`${x.row.m.key}${x.row.rf.n}`}>
-    <button className="play" aria-label={t('Play')} onClick={() => onOpen(x.row, x.t)}><Icon name="play" size={14} /></button>
-    <div><b>{mapName(x.row.rf.map)} · {t('Round {n}', { n: x.row.rf.n })}{x.t !== null && x.t >= 0 ? ` · ${mmss(x.t)}` : ''}</b>
-      <div className="muted small">{t(x.what)} · {mday(x.row.m.time)} · {x.row.pf.op}</div></div>
+  return <ul className="moments">{out.map((x) => <li key={`${x.row.m.key}${x.row.rf.n}`}>
+    <button className="moment" onClick={() => onOpen(x.row, x.t)} title={t('Watch from 3 s before')}><Icon name="play" size={18} />
+      <span><b>{mapName(x.row.rf.map)}, {t('Round {n}', { n: x.row.rf.n })}{x.t !== null && x.t >= 0 ? `, ${mmss(x.t)}` : ''}</b><span className="muted small">{t(x.what)}</span></span>
+      <span className="grow" /><span className="muted small nowrap">{x.row.pf.op}, {mday(x.row.m.time)}</span></button>
   </li>)}</ul>;
 }
 
@@ -129,7 +129,6 @@ function Recommend({ areas, onChoose }: { areas: AreaResult[]; onChoose: (a: Are
   const rec = areas.filter((a) => a.tag === 'recommended');
   return <section className="recommend">
     <div className="rec-intro">
-      <p className="eyebrow">{t('Choose your focus')}</p>
       <h2>{rec.length ? t('Pick one thing to work on') : t('Nothing is clearly behind')}</h2>
       <p className="muted">{rec.length ? t('These are where you are furthest behind the players in your matches, weighted by how much each area decides rounds. One focus at a time works best: play a few matches with it in mind, and this page shows whether the numbers moved.')
         : t('Nothing is clearly behind the players in your matches. Choose any area below that you want to sharpen.')}</p>
@@ -137,12 +136,11 @@ function Recommend({ areas, onChoose }: { areas: AreaResult[]; onChoose: (a: Are
     {rec.length > 0 && <div className="rec-cards">{rec.map((a, i) => {
       const w = a.worst!;
       return <article key={a.area.id} className="rec-card">
-        <span className="rec-rank">{i + 1}</span>
         <h3>{t(a.area.label)}</h3>
         <p className="muted small">{t(a.area.plain)}</p>
         <div className="rec-num">
           <span className="muted small">{t(w.m.label)}</span>
-          <div><b className="bad">{fmtMeasure(w.m, w.me.v)}</b><span className="muted"> {t('you')} · {fmtMeasure(w.m, w.lobby)} {t('lobby')}</span></div>
+          <div><b className="bad">{fmtMeasure(w.m, w.me.v)}</b><span className="muted"> {t('lobby')} {fmtMeasure(w.m, w.lobby)}</span></div>
           <Scale you={w.me.v} lobby={w.lobby} pros={w.pros} max={scaleMax(w.m, w.me.v, w.lobby, w.pros)} good={w.good} label={(v) => fmtMeasure(w.m, v)} title={t(w.m.label)} />
         </div>
         <p className="small"><b>{t('What to do')}:</b> {t(a.area.todo)}</p>
@@ -187,8 +185,6 @@ function Trend({ p, m }: { p: Progress; m: Measure }) {
   const line = pts.map((q, i) => `${x(i).toFixed(1)},${y(q.v).toFixed(1)}`).join(' ');
   return <figure className="ftrend2">
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('{m}, match by match', { m: t(m.label) })}>
-      <defs><linearGradient id="trend-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--brand)" stopOpacity=".3" /><stop offset="1" stopColor="var(--brand)" stopOpacity="0" /></linearGradient></defs>
-      <polygon points={`${x(0)},${H - B} ${line} ${x(pts.length - 1)},${H - B}`} fill="url(#trend-fill)" />
       {Number.isFinite(base) && <><line className="ftrend-base" x1={0} x2={W} y1={y(base)} y2={y(base)} /><text className="ftrend-lab" x={W - 4} y={y(base) - 6} textAnchor="end">{t('where you started')} {fmtMeasure(m, base)}</text></>}
       <polyline points={line} fill="none" stroke="var(--brand)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
       {pts.map((q, i) => <circle key={q.key} cx={x(i)} cy={y(q.v)} r={i === pts.length - 1 ? 5.5 : 3.5} className={`ftrend-pt ${Number.isFinite(base) ? (good(q.v) ? 'ok' : 'bad') : ''}`}>
@@ -204,26 +200,27 @@ function FocusHero({ res, p, since, onStop, onOpen }: { res: AreaResult; p: Prog
   const a = res.area, head = p.changes[0];
   const [label, cls, icon] = VERDICT[p.verdict];
   return <>
-    <section className={`fhero v-${p.verdict}`}>
-      <div className="fhero-main">
-        <p className="eyebrow">{t('Your focus')} · {t('since {d}', { d: day(since) })}</p>
-        <h1>{t(a.label)}</h1>
-        <p className={`fhero-verdict ${cls}`}><Icon name={icon} size={18} />{t(label)}</p>
-        <p className="muted">{p.matches ? t('{m} matches and {r} rounds since you chose it.', { m: p.matches, r: p.rows.length }) : t('No matches since you chose it yet. Play a few: each one shows up here when the watcher adds it.')}</p>
-        {head && <div className="fhero-num">
-          <div><span className="eyebrow">{t('Before')}</span><b className="muted">{fmtMeasure(head.m, head.base.v)}</b></div>
-          <Icon name="right" size={22} className="muted" />
-          <div><span className="eyebrow">{t('Now')}</span><b className={head.verdict === 'better' ? 'ok' : head.verdict === 'worse' ? 'bad' : ''}>{fmtMeasure(head.m, head.now.v)}</b></div>
-          <span className="muted small fhero-what">{t(head.m.label)}</span>
-        </div>}
+    <section className="card">
+      <div className="fhero">
+        <div>
+          <p className="muted">{t('Your focus since {d}', { d: day(since) })}</p>
+          <h1>{t(a.label)}</h1>
+          <p className={`fhero-verdict ${cls}`}>{icon !== 'focus' && <Icon name={icon} size={18} />}{t(label)}</p>
+          <p className="muted">{p.matches ? t('{m} matches and {r} rounds since you chose it.', { m: p.matches, r: p.rows.length }) : t('No matches since you chose it yet. Play a few: each one shows up here when the watcher adds it.')}</p>
+          {head && <div className="fhero-num">
+            <div><span className="muted small">{t('Before')}</span><b className="muted">{fmtMeasure(head.m, head.base.v)}</b></div>
+            <Icon name="right" size={22} className="muted" />
+            <div><span className="muted small">{t('Now')}</span><b className={head.verdict === 'better' ? 'ok' : head.verdict === 'worse' ? 'bad' : ''}>{fmtMeasure(head.m, head.now.v)}</b></div>
+            <span className="muted small fhero-what">{t(head.m.label)}</span>
+          </div>}
+        </div>
+        <Trend p={p} m={a.measures[0]} />
       </div>
-      <div className="fhero-chart"><Trend p={p} m={a.measures[0]} /></div>
+      <div className="fdo">
+        <div className="todo"><Icon name="bulb" size={20} /><div><b>{t('In your next matches')}</b><p>{t(a.todo)}</p></div></div>
+        <div className="todo"><Icon name="focus" size={20} /><div><b>{t('Practice')}</b><p>{t(a.practice)}</p></div></div>
+      </div>
     </section>
-
-    <div className="fdo">
-      <div className="todo"><Icon name="bulb" size={20} /><div><b>{t('In your next matches')}</b><p>{t(a.todo)}</p></div></div>
-      <div className="todo practice"><Icon name="focus" size={20} /><div><b>{t('Practice')}</b><p>{t(a.practice)}</p></div></div>
-    </div>
 
     {p.matches > 0 && <div className="fsplit">
       <section className="card">
@@ -232,11 +229,11 @@ function FocusHero({ res, p, since, onStop, onOpen }: { res: AreaResult; p: Prog
         {p.changes.map((c) => <ChangeRow key={c.m.id} c={c} />)}
       </section>
       <section className="card">
-        <div className="card-head"><h2>{t('Moments to review')}</h2><span className="muted small">{t('Each starts 3 s before')}</span></div>
+        <div className="card-head"><h2>{t('Moments to review')}</h2></div>
         {p.moments.length ? <MomentList list={p.moments} onOpen={onOpen} max={8} /> : <p className="muted">{t('Nothing to review in the matches since: well played.')}</p>}
       </section>
     </div>}
-    {p.verdict === 'better' && <p className="note ok-note"><Icon name="up" size={16} /> {t('You have improved here. Keep it going, or choose the next area below: this one stays in your history.')}</p>}
+    {p.verdict === 'better' && <p className="note"><Icon name="up" size={16} /> {t('You have improved here. Keep it going, or choose the next area below: this one stays in your history.')}</p>}
     <div className="fstop"><button className="link" onClick={onStop}>{t('Stop this focus')}</button></div>
   </>;
 }
@@ -264,7 +261,7 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
   const prog = useMemo(() => (focus && sel ? progress(focus, sel.subject) : null), [focus, sel]);
 
   function openRound(r: Row, at?: number | null) {
-    void openInViewer(r.space, r.m.key, `${r.m.title ?? mapName(r.m.map)} · ${when(r.m.time)} · R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined);
+    void openInViewer(r.space, r.m.key, `${r.m.title ?? mapName(r.m.map)}, ${when(r.m.time)}, R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined);
   }
   function choose(a: AreaResult) {
     if (!person || !sel) return;
@@ -280,17 +277,16 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
   const s = sel?.subject ?? [];
   return <div className="page improve">
     <header className="page-head">
-      <div><p className="eyebrow">{t('My focus')}</p>
-        {!focus && <h1>{person ? person.name : t('Improve')}</h1>}</div>
+      {focus ? <h2>{t('My focus')}</h2> : <h1>{t('My focus')}</h1>}
       <div className="actions">
         {people.length > 1 && <select value={pid ?? ''} onChange={(e) => setPid(e.target.value)} aria-label={t('Player')}>
           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         {hasRanked && <Seg value={kind} onChange={setKind} label={t('Match types')} options={[['ranked', t('Ranked')], ['all', t('Every match type')]]} />}
-        <span className="muted small">{sel ? t('{m} matches · {r} rounds', { m: sel.matches.length, r: s.length }) : ''}</span>
+        <span className="muted small">{sel ? t('{m} matches, {r} rounds', { m: sel.matches.length, r: s.length }) : ''}</span>
       </div>
     </header>
     <ImproveBody person={person} s={s} areas={areas} prog={prog} onChoose={choose} onStop={stop} onOpen={openRound} />
-    {person && s.length > 0 && <SightNote rows={s} go={() => ctx.go('replays')} />}
+    {person && s.length > 0 && <SightNote rows={s} go={() => ctx.go('settings')} />}
   </div>;
 }
 
@@ -305,7 +301,7 @@ function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   useEffect(() => { invoke<{ levels: unknown[] }>('maps_status').then((x) => setLevels(x.levels.length), () => setLevels(null)); }, []);
   if (levels === null) return null;
   if (levels === 0) return <section className="card fsight">
-    <span className="empty-icon"><Icon name="cube" size={24} /></span>
+    <Icon name="cube" size={24} className="muted" />
     <p><b>{t('Six more measures need the 3D maps')}</b> {t('Holding the right angle, crossfires, being seen by two, the attacker time a roamer holds up, costly roams and hiding while the team fights all come from line of sight and walking distances on the maps. Build them once from your own Siege install; they stay on this computer.')}</p>
     {WEB ? <a className="primary btn-link" href={DOWNLOAD_URL} target="_blank" rel="noopener">{t('Get the desktop app')}</a> : <button className="primary" onClick={go}>{t('Build the 3D maps')}</button>}
   </section>;
@@ -314,7 +310,7 @@ function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   if (!waiting) return null;
   const running = sightRunning();
   return <section className="card fsight">
-    <span className="empty-icon"><Icon name="cube" size={24} /></span>
+    <Icon name="cube" size={24} className="muted" />
     <p className="small">{t('Line of sight is in {d} of {n} rounds; {w} are waiting. They are added between matches, 40 at a time, or now (about 1.5 s a round).', { d: done, n: rows.length, w: waiting })}</p>
     <button disabled={running} onClick={() => { setAdded(0); void refreshSight('mine', { onRound: () => setAdded((x) => x + 1) }); }}>
       {running ? t('Adding… {n} rounds so far', { n: added }) : t('Add the rest now')}</button>
@@ -334,7 +330,7 @@ export function ImproveBody({ person, s, areas, prog, onChoose, onStop, onOpen }
   return <>
     {focus && focusRes && prog ? <FocusHero res={focusRes} p={prog} since={focus.since} onStop={onStop} onOpen={onOpen} /> : <Recommend areas={areas} onChoose={onChoose} />}
     <Standing areas={areas} focus={focus?.area} rows={s} onChoose={onChoose} onOpen={onOpen} />
-    <p className="muted small">{t('Lobby: the other players of your matches, about your level. Pros: thousands of rounds from top pro matches. Measures marked “3D maps” use line of sight and walking distances from the 3D maps built on this computer (Replays, 3D); they count only rounds on maps that have one.')}</p>
+    <p className="muted small">{t('Lobby: the other players of your matches, about your level. Pros: thousands of rounds from top pro matches. Measures marked “3D maps” use line of sight and walking distances from the 3D maps built on this computer (Settings); they count only rounds on maps that have one.')}</p>
     {(person.focusHistory?.length ?? 0) > 0 && <section className="card">
       <div className="card-head"><h2>{t('Earlier focus')}</h2></div>
       <ol className="fhist2">{[...person.focusHistory!].reverse().map((h) => {

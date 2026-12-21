@@ -2,7 +2,7 @@
 // from the side of a chosen team. Read from the facts stored in the index; nothing is reopened.
 import type { Row } from './coach';
 import type { PlayerFacts, RoundFacts } from './facts';
-import { matchOver } from './facts';
+import { matchOver, PLANT_FACTS } from './facts';
 import { rating } from './home';
 import type { MatchEntry } from './library';
 
@@ -49,8 +49,41 @@ export type RoundCell = {
   /** the chosen player's round, when they played it */
   me: PlayerFacts | null;
   len: number; site: string;
+  /** the chosen team's index */
+  team: number;
   f: RoundFacts;
 };
+
+/** A death in a round, from the chosen team's side: `us` when one of theirs died. `mine`: the chosen player's own
+ * death, or a kill of theirs. */
+export type TapeDeath = { t: number; us: boolean; mine: boolean };
+/** A round as who had the numbers: the players alive on the chosen team minus the enemies alive, over time. */
+export type Tape = { end: number; deaths: TapeDeath[]; steps: { from: number; to: number; diff: number }[]; plant: number | null };
+
+/** The round's deaths in order and the man advantage between them. The facts keep every player's time of death; the
+ * chosen player's kills are matched to the enemies' deaths through their won duels (and the first kill's exact time),
+ * so an export without duels marks only the first one. */
+export function roundTape(c: RoundCell): Tape {
+  const deaths: TapeDeath[] = c.f.players.filter((p) => p.d && p.dt !== null)
+    .map((p) => ({ t: Math.max(0, p.dt!), us: p.t === c.team, mine: !!c.me && p.p === c.me.p })).sort((a, b) => a.t - b.t);
+  if (c.me) {
+    const theirs = deaths.filter((d) => !d.us);
+    let left = c.me.k;
+    const claim = (d?: TapeDeath) => { if (d && left > 0) { d.mine = true; left--; } };
+    if (c.me.fk !== null) claim(theirs.filter((d) => Math.abs(d.t - Math.max(0, c.me!.fk!)) < 0.6)[0]);
+    for (const u of [...(c.me.du ?? [])].filter((x) => x.r === 'w').sort((a, b) => a.t - b.t)) claim(theirs.find((d) => !d.mine && d.t >= u.t - 0.5 && d.t < u.t + 20));
+  }
+  const end = Math.max(c.len || 0, ...deaths.map((d) => d.t), 1);
+  const steps: Tape['steps'] = [];
+  let us = c.f.players.filter((p) => p.t === c.team).length, them = c.f.players.length - us, from = 0;
+  for (const d of deaths) {
+    if (d.t > from) steps.push({ from, to: d.t, diff: us - them });
+    from = d.t;
+    if (d.us) us--; else them--;
+  }
+  if (end > from) steps.push({ from, to: end, diff: us - them });
+  return { end, deaths, steps, plant: c.f.v >= PLANT_FACTS ? c.f.plant : null };
+}
 
 const HOW = (how: string, plant: number | null): RoundCell['how'] => {
   const h = how.toLowerCase();
@@ -69,7 +102,7 @@ export function roundCells(m: MatchEntry, account?: string): RoundCell[] {
     const me = f.players.find((p) => p.p === who) ?? null;
     const team = me?.t ?? f.players.find((p) => p.p === m.rec)?.t ?? 0;
     const side = f.players.find((p) => p.t === team)?.side ?? null;
-    return { n: f.n, ot: f.ot, won: f.win < 0 ? null : f.win === team, side, how: HOW(f.how, f.plant), me, len: f.len, site: f.site, f };
+    return { n: f.n, ot: f.ot, won: f.win < 0 ? null : f.win === team, side, how: HOW(f.how, f.plant), me, len: f.len, site: f.site, team, f };
   });
 }
 
@@ -121,3 +154,6 @@ export function playerOf<P extends { accounts: string[]; me?: boolean }>(people:
   if (me && inMatch(me)) return me;
   return people.find((p) => m.rec && p.accounts.includes(m.rec)) ?? me;
 }
+
+/** The index of the first round after the sides switch (undefined when the match does not say). */
+export const halfOf = (m: MatchEntry): number | undefined => Math.floor((m.rounds[0]?.facts.rpm || 0) / 2) || undefined;

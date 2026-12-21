@@ -1,12 +1,13 @@
-// Home: the player's form over their last matches, the debrief of the last match (screens/Match.tsx), the focus and
-// how it is going, and the recent matches. On first launch it walks through the setup instead.
+// Home: the player's form over their last matches, then the debrief of the last match (screens/Match.tsx) with the
+// focus beside it, and the matches before that one. On first launch it walks through the setup instead.
 import { useEffect, useMemo } from 'react';
 import type { Ctx } from '../App';
 import { playedAt, t } from '../i18n';
 import { DEFAULT_FILTER, proRows, select } from '../store/coach';
 import { AREA, evaluate, fmtMeasure, progress } from '../store/focus';
 import { recent } from '../store/home';
-import { latestPlayed, matchResult } from '../store/match';
+import { halfOf, latestPlayed, matchResult, roundCells } from '../store/match';
+import { RoundPips } from '../RoundTape';
 import { useActivePlayer } from '../store/player';
 import { PlayerSwitch } from '../PlayerSwitch';
 import { useIndex, useLibraryRev } from '../store/library';
@@ -19,7 +20,6 @@ import { MatchView, typeLabel } from './Match';
 import { Setup, useSetupDone } from './Setup';
 import { CheckNow } from '../CheckNow';
 
-const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Late night session' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const VERDICT = { better: 'Getting better', worse: 'Getting worse', same: 'No clear change yet', early: 'Too early to tell' } as const;
 
 export function HomeScreen({ ctx }: { ctx: Ctx }) {
@@ -45,7 +45,7 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
   const prog = useMemo(() => (focus && ranked ? progress(focus, ranked.subject) : null), [focus, ranked]);
   const recommended = useMemo(() => (!focus && ranked ? evaluate(ranked.subject, ranked.lobby, pros).filter((a) => a.tag === 'recommended') : []), [focus, ranked, pros]);
 
-  if (!setupDone || !mine) return <div className="page home"><Setup ctx={ctx} /></div>;
+  if (!setupDone || !mine) return <div className="page setup-page"><Setup ctx={ctx} /></div>;
   const last = sel?.matches.find((m) => m.key === latest?.key) ?? sel?.matches[0];
   if (!last) return <div className="page home">
     <Empty icon="bolt" title={t('Waiting for your first match')}>
@@ -61,63 +61,52 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
   const area = focus ? AREA.get(focus.area) : undefined;
   const open = (key: string) => ctx.go('match', { match: { space: 'mine', key } });
 
+  const focusCard = <section className="card focus-card">
+    {area && prog ? <>
+      <div className="card-head"><h2>{t('Your focus')}</h2><button className="link" onClick={() => ctx.go('improve')}>{t('Open')}<Icon name="right" size={14} /></button></div>
+      <p className="focus-name">{t(area.label)}</p>
+      <div className="focus-num"><b>{fmtMeasure(area.measures[0], prog.changes[0]?.now.v ?? NaN)}</b>
+        <span className="muted">{t('was {v}', { v: fmtMeasure(area.measures[0], prog.changes[0]?.base.v ?? NaN) })}</span>
+        <span className={`focus-verdict v-${prog.verdict}`}>{prog.verdict === 'better' || prog.verdict === 'worse' ? <Icon name={prog.verdict === 'worse' ? 'down' : 'up'} size={15} /> : null}{t(VERDICT[prog.verdict])}</span></div>
+      <p className="muted small">{t(area.measures[0].label)}, {t('{n} matches since you chose it', { n: prog.matches })}</p>
+      <div className="todo"><Icon name="bulb" size={18} /><p>{t(area.todo)}</p></div>
+    </> : <>
+      <div className="card-head"><h2>{t('Choose one thing to work on')}</h2></div>
+      <p className="muted">{t('Players improve fastest working on one thing at a time. The app ranks every area against the players in your matches and follows your choice match by match.')}</p>
+      {recommended.length > 0 && <div className="recs">{recommended.map((a) => <span key={a.area.id} className="chip chip-focus">{t(a.area.label)}</span>)}</div>}
+      <button className="primary" onClick={() => ctx.go('improve')}>{t('Choose a focus')}</button>
+    </>}
+  </section>;
+
   return <div className="page home">
     <header className="home-head">
       <div>
-        <p className="eyebrow">{t(greeting())}</p>
-        {me ? <PlayerSwitch people={people} current={me} className="home-name"><h1>{me.name}</h1></PlayerSwitch> : <h1>{t('Your matches')}</h1>}
-        <WatchLine w={w} />
+        {me ? <PlayerSwitch people={people} current={me}><h1>{me.name}</h1></PlayerSwitch> : <h1>{t('Your matches')}</h1>}
+        {(w.live || w.status === 'adding') && <WatchLine w={w} />}
       </div>
       {form.length >= 2 && <div className="form" title={t('Your rating in your last {n} matches, oldest on the left. The dashed line is your average.', { n: form.length })}>
-        <div className="form-nums">
-          <div><span className="eyebrow">{t('Form')}</span><b className={band(avg)}>{avg.toFixed(2)}</b><small className="muted">{t('average, last {n}', { n: form.length })}</small></div>
-          <div><span className="eyebrow">{t('Record')}</span><b><span className="ok">{wins}</span><span className="muted">–</span><span className="bad">{losses}</span></b><small className="muted">{t('wins–losses')}</small></div>
-        </div>
-        <Sparkline values={[...form].reverse().map((x) => x.rating)} base={avg} w={240} h={64} />
+        <div className="form-num"><b className={band(avg)}>{avg.toFixed(2)}</b><span>{t('average rating')}</span></div>
+        <div className="form-num"><b>{wins}–{losses}</b><span>{t('last {n} matches', { n: form.length })}</span></div>
+        <Sparkline values={[...form].reverse().map((x) => x.rating)} base={avg} w={240} h={48} />
       </div>}
     </header>
 
-    <div className="section-label"><span>{t('Your last match')}</span></div>
-    <MatchView ctx={ctx} space="mine" matchKey={last.key} compact />
+    <MatchView ctx={ctx} space="mine" matchKey={last.key} compact aside={focusCard} />
 
-    <div className="home-bottom">
-      <section className={`card focus-card ${area ? 'on' : ''}`}>
-        {area && prog ? <>
-          <p className="eyebrow">{t('Your focus')} · {t('{n} matches since you chose it', { n: prog.matches })}</p>
-          <h2>{t(area.label)}</h2>
-          <p className={`focus-verdict v-${prog.verdict}`}><Icon name={prog.verdict === 'worse' ? 'down' : prog.verdict === 'better' ? 'up' : 'focus'} size={16} />{t(VERDICT[prog.verdict])}</p>
-          <div className="focus-num">
-            <span className="muted small">{t(area.measures[0].label)}</span>
-            <b>{fmtMeasure(area.measures[0], prog.changes[0]?.now.v ?? NaN)}</b>
-            <span className="muted small">{t('before')} {fmtMeasure(area.measures[0], prog.changes[0]?.base.v ?? NaN)}</span>
-          </div>
-          <div className="todo"><Icon name="bulb" size={18} /><p><b>{t('Next match')}:</b> {t(area.todo)}</p></div>
-          <button className="ghost" onClick={() => ctx.go('improve')}>{t('Open your focus')}<Icon name="right" size={14} /></button>
-        </> : <>
-          <p className="eyebrow">{t('Your focus')}</p>
-          <h2>{t('Choose one thing to work on')}</h2>
-          <p className="muted">{t('Players improve fastest working on one thing at a time. The app ranks every area against the players in your matches and follows your choice match by match.')}</p>
-          {recommended.length > 0 && <div className="recs"><span className="muted small">{t('Recommended for you')}</span>{recommended.map((a) => <span key={a.area.id} className="chip chip-focus">{t(a.area.label)}</span>)}</div>}
-          <div><button className="primary" onClick={() => ctx.go('improve')}><Icon name="focus" size={16} />{t('Choose a focus')}</button></div>
-        </>}
-      </section>
-
-      <section className="card flush recent">
-        <div className="pad card-head"><h2>{t('Recent matches')}</h2><button className="link" onClick={() => ctx.go('matches')}>{t('All matches')}<Icon name="right" size={14} /></button></div>
-        <ul className="mlist">{list.slice(0, 8).map((x) => {
-          const r = matchResult(x.m, x.acc);
-          const res = r.result;
-          return <li key={x.m.key}><button className={`mrow res-${res}`} onClick={() => open(x.m.key)}>
-            <i className="mrow-bar" />
-            <span className="mrow-map"><b>{mapName(x.m.map)}</b><small className="muted">{t(typeLabel(x.m))} · {ago(playedAt(x.m.time) / 1000)}{res === 'unfinished' ? ` · ${t('unfinished')}` : res === 'live' ? ` · ${t('in progress')}` : ''}</small></span>
-            <span className="mrow-score">{r.us}–{r.them}</span>
-            <span className="mrow-kd muted">{x.k}–{x.d}</span>
-            <b className={`mrow-rating ${band(x.rating)}`}>{Number.isFinite(x.rating) ? x.rating.toFixed(2) : '–'}</b>
-            <Icon name="right" size={14} className="muted" />
-          </button></li>;
-        })}</ul>
-      </section>
-    </div>
+    <section className="card flush">
+      <div className="card-head"><h2>{t('Recent matches')}</h2><button className="link" onClick={() => ctx.go('matches')}>{t('All matches')}<Icon name="right" size={14} /></button></div>
+      <ul className="mlist">{list.filter((x) => x.m.key !== last.key).slice(0, 6).map((x) => {
+        const r = matchResult(x.m, x.acc);
+        return <li key={x.m.key}><button className={`mrow res-${r.result}`} onClick={() => open(x.m.key)}>
+          <span className="mrow-time muted">{ago(playedAt(x.m.time) / 1000)}</span>
+          <span className="mrow-map"><b>{mapName(x.m.map)}</b><small className="muted">{t(typeLabel(x.m))}{r.result === 'unfinished' ? `, ${t('unfinished')}` : r.result === 'live' ? `, ${t('in progress')}` : ''}</small></span>
+          <RoundPips cells={roundCells(x.m, x.acc)} half={halfOf(x.m)} />
+          <span className="mrow-score">{r.us}–{r.them}</span>
+          <span className="mrow-kd muted">{x.k}–{x.d}</span>
+          <b className={`mrow-rating ${band(x.rating)}`}>{Number.isFinite(x.rating) ? x.rating.toFixed(2) : '–'}</b>
+        </button></li>;
+      })}</ul>
+    </section>
   </div>;
 }
 
@@ -125,7 +114,6 @@ export function WatchLine({ w }: { w: ReturnType<typeof useWatch> }) {
   return <p className="watchline">
     <span className={`dot ${w.live ? 'run' : 'ok'}`} />
     {w.live ? t('A match is being played: it is added round by round.') : w.status === 'adding' && w.adding ? t('Adding rounds: {done}/{total}', { done: w.adding.done, total: w.adding.total }) : t('Watching your replay folders')}
-    {w.lastScan ? <span className="muted"> · {t('Last checked {ago}', { ago: ago(w.lastScan / 1000) })}</span> : null}
     <CheckNow />
   </p>;
 }

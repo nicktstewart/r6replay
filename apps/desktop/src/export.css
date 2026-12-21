@@ -1,5 +1,5 @@
 /* the stats export dialog (ExportStats.tsx), on the palette's backdrop and card */
-.export-dialog { width: min(560px, 92vw); padding: 18px 20px 16px; display: grid; gap: 10px; }
+.export-dialog { width: min(560px, 92vw); padding: 20px 22px 18px; display: grid; gap: 12px; }
 .export-dialog p { margin: 0; }
 .export-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .export-head h2 { margin: 0; font-size: 18px; }

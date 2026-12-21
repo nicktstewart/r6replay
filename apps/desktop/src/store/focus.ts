@@ -6,6 +6,7 @@
 // Self-contained apart from the stores it reads, like coach.ts.
 import { playedAt } from '../i18n';
 import { idOf, memo, METRIC, stat, zScore, type Row } from './coach';
+import { PLANT_FACTS } from './facts';
 import { duels, engaged, GUN_METRIC, gunStat, type Duel } from './gunfights';
 
 export type AreaId = 'angles' | 'trading' | 'fights' | 'gunfights' | 'info' | 'utility' | 'roaming' | 'attack' | 'clutch';
@@ -260,7 +261,7 @@ export const AREAS: Area[] = [
         'low', '/rd', atk, (r) => r.pf.spc!.lost, 12, (r) => r.pf.spc!.lost >= 2, 'Out of the fight while teammates died'),
       rate('timeout', 'Attack rounds lost on time', 'Attack rounds lost on time with no plant.', 'low', atk, (r) => !r.pf.won && r.rf.how === 'Time' && r.rf.plant === null, 15, 'Lost on time, no plant'),
       rate('postPlant', 'Pushing after the plant', 'Lost attack rounds where you died after the plant before the disable began.', 'low',
-        (r) => atk(r) && r.rf.plant !== null && (r.pf.dt === null || r.pf.dt > r.rf.plant!), (r) => r.pf.ppd && !r.pf.won, 6, 'Pushed after the plant'),
+        (r) => atk(r) && r.rf.v >= PLANT_FACTS && r.rf.plant !== null && (r.pf.dt === null || r.pf.dt > r.rf.plant!), (r) => r.pf.ppd && !r.pf.won, 6, 'Pushed after the plant'),
       rate('latePlant', 'Late plants', 'Attack rounds where the plant began with under 20 s left.', 'low', (r) => atk(r) && r.rf.plantLeft !== null, (r) => (r.rf.plantLeft ?? 99) < 20, 6, 'Planted with under 20 s left'),
     ],
   },

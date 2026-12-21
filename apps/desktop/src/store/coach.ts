@@ -2,7 +2,7 @@
 // matches. Every number is measured from the replays; nothing is guessed by a model. Each metric is compared with
 // the other players of the same rounds (the lobby: people of about the same level) and, when the Tier 1 pack is
 // there, with pro players, and the coaching rules (rules.ts) turn clear differences into advice.
-import type { PlayerFacts, RoundFacts, Side } from './facts';
+import { PLANT_FACTS, type PlayerFacts, type RoundFacts, type Side } from './facts';
 import { libraryRev, type Index, type MatchEntry, type RoundEntry, type Space } from './library';
 
 // ------------------------------------------------------------------ caches shared by every screen
@@ -198,7 +198,7 @@ export const METRICS: Metric[] = [
   { id: 'reloadHalf', label: 'Early reloads', hint: 'Of the player’s reloads, the share begun with half the magazine or more.', unit: '%', better: 'none', kind: 'mean', value: (r) => (r.pf.rl ? r.pf.rlHalf / r.pf.rl : null) },
   { id: 'diedReloading', label: 'Died reloading', hint: 'Of the player’s deaths, the share during a reload.', unit: '%', better: 'low', kind: 'rate', value: (r) => (r.pf.d ? +r.pf.dRl : null) },
   { id: 'plant', label: 'Plants', hint: 'Share of attack rounds the player planted the defuser.', unit: '%', side: 'A', better: 'high', kind: 'rate', value: (r) => +r.pf.pl },
-  { id: 'late', label: 'Late kills', hint: 'Kills per round in the last 45 s or after the plant.', unit: '/rd', better: 'high', kind: 'mean', value: (r) => r.pf.lateK },
+  { id: 'late', label: 'Late kills', hint: 'Kills per round in the last 45 s or after the plant.', unit: '/rd', better: 'high', kind: 'mean', value: (r) => (r.rf.v >= PLANT_FACTS ? r.pf.lateK : null) },
   { id: 'damage', label: 'Damage taken', hint: 'Health lost per round.', unit: '', better: 'low', kind: 'mean', value: (r) => r.pf.dmg },
   { id: 'downs', label: 'Downed', hint: 'Times downed per round.', unit: '/rd', better: 'low', kind: 'mean', value: (r) => r.pf.dn },
   { id: 'killDist', label: 'Kill distance', hint: 'Average metres to the players the player killed.', unit: 'm', better: 'none', kind: 'mean', value: (r) => (r.pf.k && r.pf.dist ? r.pf.dist : null) },

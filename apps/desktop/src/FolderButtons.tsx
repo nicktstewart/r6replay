@@ -26,15 +26,16 @@ function CopyPath({ path }: { path: string }) {
   return <button className="ghost small" onClick={copy} title={path}><Icon name={done ? 'check' : 'copy'} size={14} />{t(done ? 'Copied' : 'Copy')}</button>;
 }
 
-export function FolderButtons() {
+/** `quiet`: a folder is already watched, so adding another is not the main thing to do. */
+export function FolderButtons({ quiet }: { quiet?: boolean }) {
   if (!WEB) return <div className="folder-buttons row">
-    {LAUNCHERS.map(([name, path]) => <button key={name} className="primary" title={path} onClick={() => void chooseReplayFolder(path)}>{name}</button>)}
+    {LAUNCHERS.map(([name, path]) => <button key={name} className={quiet ? 'ghost' : 'primary'} title={path} onClick={() => void chooseReplayFolder(path)}>{name}</button>)}
     <button className="ghost" onClick={() => void chooseReplayFolder()}>{t('Other folder…')}</button>
   </div>;
   return <div className="folder-buttons">
     <dl className="folder-paths">
       {LAUNCHERS.map(([name, path]) => <div key={name}><dt>{name}</dt><dd><code>{path}</code><CopyPath path={path} /></dd></div>)}
     </dl>
-    <button className="primary" onClick={() => void chooseReplayFolder()}><Icon name="folder" size={16} />{t('Open folder')}</button>
+    <button className={quiet ? 'ghost' : 'primary'} onClick={() => void chooseReplayFolder()}><Icon name="folder" size={16} />{t('Open folder')}</button>
   </div>;
 }

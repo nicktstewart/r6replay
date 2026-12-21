@@ -7,7 +7,7 @@ import { WEB } from '../platform';
 import { Icon } from '../ui';
 import { fmtT } from './model';
 import { Map2D } from './Map2D';
-import { Feed, Hud, Legend, LayersMenu, MatchStats, Name, PlayerCard, Pop, RoundInfo, RoundsBar, Timeline } from './panels';
+import { Feed, Hud, LayersMenu, MatchStats, Name, PlayerCard, Pop, RoundInfo, RoundsBar, Timeline } from './panels';
 import { droppedFiles, fileSources, useViewer, viewer } from './session';
 import { Stage3D } from './Stage3D';
 import { CAMERAS, type Camera, type Ui3D } from './three/api';
@@ -23,7 +23,7 @@ const CAMERA_TITLES: Record<Camera, string> = {
   top: 'Straight down: drag to pan, wheel to zoom',
 };
 
-export function Viewer() {
+export function Viewer({ title }: { title?: string | null }) {
   useViewer();
   const S = viewer.S;
   const is3d = !WEB && viewer.mode === '3d';
@@ -73,7 +73,7 @@ export function Viewer() {
     onDrop={(e) => { e.preventDefault(); setOver(false); droppedFiles(e.dataTransfer).then(openFiles, (err) => viewer.setStatus(t('Could not read the drop: {error}', { error: String(err?.message ?? err) }))); }}>
     <input ref={files} type="file" accept=".rec,.json" multiple hidden onChange={(e) => { openFiles(e.target.files); e.target.value = ''; }} />
     <input ref={folder} type="file" multiple hidden onChange={(e) => { openFiles(e.target.files); e.target.value = ''; }} {...{ webkitdirectory: '' }} />
-    <RoundsBar statusText={viewer.status} extra={open} />
+    <RoundsBar title={title} statusText={viewer.status} extra={open} />
     {S && <Hud S={S} />}
     <section className={`rv-stage ${is3d ? 'is3d' : ''}`}>
       {is3d ? <Stage3D onUi={setUi} onReady={setV3} /> : <Map2D />}
@@ -81,7 +81,7 @@ export function Viewer() {
         <div className="seg rv-floors" role="group" aria-label={t('Floors')}>{S.floors.map((f, i) =>
           <button key={i} aria-pressed={i === viewer.floor} title={t('Floor {n} (key {k})', { n: f.name, k: i + 1 })} onClick={() => { viewer.setFollow(null); viewer.setFloor(i); }}>{f.name === 'All floors' ? t('All floors') : f.name}</button>)}</div>
         <Pop label={t('Round')}><RoundInfo S={S} /></Pop>
-        <Pop label={t('Layers')}><LayersMenu is3d={is3d} /></Pop>
+        <Pop label={t('Layers')}><LayersMenu S={S} is3d={is3d} /></Pop>
       </div>}
       {S && <div className="rv-bar rv-bar-right">
         {!WEB && <div className="seg" role="group" aria-label={t('View')}>
@@ -98,7 +98,7 @@ export function Viewer() {
         </>}
       </div>}
       {S && <Feed S={S} />}
-      {S && (viewer.follow && S.byName.has(viewer.follow) ? <PlayerCard S={S} name={viewer.follow} /> : !is3d ? <Legend S={S} /> : null)}
+      {S && viewer.follow && S.byName.has(viewer.follow) && <PlayerCard S={S} name={viewer.follow} />}
       {S && is3d && v3 && ui?.camera === 'drone' && <DronePanel ui={ui} v={v3} />}
       {S && viewer.statsOpen && <MatchStats />}
       {!S && <div className="rv-empty">

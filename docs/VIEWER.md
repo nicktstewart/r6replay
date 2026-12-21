@@ -13,7 +13,7 @@ code is ported from r6-dissect's own viewer (MIT, see [NOTICE.md](../NOTICE.md))
 | `session.ts` | the open rounds, the round shown and playback, outside React so the screen finds the same moment when the user comes back |
 | `draw2d.ts`, `Map2D.tsx` | the 2D map on a canvas, with hover tips |
 | `three/` | the 3D view (desktop only, loaded on first use): `View3D.ts` the scene and cameras, `level.ts` the user's level and rays against it, `cuts.ts` the round's destruction cut into the level by a shader |
-| `Viewer.tsx`, `panels.tsx`, `viewer.css` | the screen: round strip, scoreboard, floors, layers, kill feed, player card, drone panel, match stats, timeline |
+| `Viewer.tsx`, `panels.tsx`, `viewer.css` | the screen: the match and its rounds, scoreboard, floors, layers (with what the marks mean), kill feed, player card, drone panel, match stats, timeline (which team had more players alive, behind the scrubber) |
 
 Rounds arrive from the library (`store/viewer.ts` `openInViewer`) or as files dropped on the viewer (`.json`
 exports, `.rec` replays parsed with `store/parser.ts`, match folders).

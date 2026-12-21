@@ -1,8 +1,7 @@
-// Small shared pieces of the interface: icons (drawn here, no icon font), the form sparkline, the round strip,
-// deltas, empty states and keyboard hints.
-import type { CSSProperties, ReactNode } from 'react';
+// Small shared pieces of the interface: icons (drawn here, no icon font), the form sparkline, deltas, empty states,
+// segmented controls, tabs, switches and popovers. The round line is in RoundTape.tsx.
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { t } from './i18n';
-import type { RoundCell } from './store/match';
 
 const P: Record<string, ReactNode> = {
   home: <><path d="M3 11l9-7 9 7" /><path d="M5 10v10h5v-6h4v6h5V10" /></>,
@@ -32,6 +31,7 @@ const P: Record<string, ReactNode> = {
   import: <><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></>,
   bulb: <><path d="M9 18h6M10 21h4" /><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" /></>,
   bell: <><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
+  panel: <><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /></>,
   users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6" /></>,
 };
 export type IconName = keyof typeof P;
@@ -66,39 +66,11 @@ export function Sparkline({ values, base, w = 220, h = 54, highlightLast = true 
   const pts = vs.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   const last = vs[vs.length - 1];
   return <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={t('Rating over the last {n} matches', { n: vs.length })}>
-    <defs><linearGradient id="spark-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="currentColor" stopOpacity=".28" /><stop offset="1" stopColor="currentColor" stopOpacity="0" /></linearGradient></defs>
-    <polygon points={`${x(0)},${h} ${pts} ${x(vs.length - 1)},${h}`} fill="url(#spark-fill)" />
     {base != null && Number.isFinite(base) && <line x1="0" x2={w} y1={y(base)} y2={y(base)} className="spark-base" />}
     <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
     {vs.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={highlightLast && i === vs.length - 1 ? 4 : 2} className={`spark-dot ${band(v)}`} />)}
     {highlightLast && <text x={x(vs.length - 1) - 6} y={Math.max(10, y(last) - 8)} textAnchor="end" className="spark-lab">{last.toFixed(2)}</text>}
   </svg>;
-}
-
-const HOW_LABEL: Record<RoundCell['how'], string> = { elim: 'Eliminated', plant: 'Defuser planted', defuse: 'Defuser disabled', time: 'Time ran out', other: '' };
-
-/** One tile per round, in order: won or lost from the player's side, attack or defence, and what the player did
- * (kills as ticks, a death as a cross, the first kill or death of the round, a won clutch). */
-export function RoundStrip({ cells, onOpen, half }: { cells: RoundCell[]; onOpen?: (c: RoundCell) => void; half?: number }) {
-  return <ol className="rstrip">{cells.map((c, i) => {
-    const me = c.me;
-    const tip = [
-      `${t('Round {n}', { n: c.n })}${c.ot ? ` (${t('overtime')})` : ''} · ${c.won === null ? '' : c.won ? t('won') : t('lost')}`,
-      c.side ? (c.side === 'A' ? t('Attack') : t('Defence')) + (c.site ? ` · ${c.site}` : '') : '',
-      HOW_LABEL[c.how] ? t(HOW_LABEL[c.how]) : '',
-      me ? `${me.op} · ${t('{k} kills, {d} deaths', { k: me.k, d: me.d })}${me.ek ? ` · ${t('first kill')}` : ''}${me.ed ? ` · ${t('first death')}` : ''}${me.cw ? ` · ${t('clutch won 1v{n}', { n: me.cv })}` : ''}` : '',
-    ].filter(Boolean).join('\n');
-    return <li key={c.n} className={`${half && i === half ? 'half' : ''}`}>
-      <button className={`rcell ${c.won === null ? '' : c.won ? 'won' : 'lost'} side-${c.side ?? 'x'}`} title={tip} onClick={onOpen ? () => onOpen(c) : undefined} disabled={!onOpen}>
-        <span className="rcell-n">{c.n}</span>
-        <span className="rcell-side">{c.side === 'A' ? t('ATK') : c.side === 'D' ? t('DEF') : ''}</span>
-        <span className="rcell-me">
-          {me ? <>{Array.from({ length: Math.min(me.k, 5) }, (_, j) => <i key={j} className="tick" />)}{me.d ? <i className="cross" /> : null}</> : <i className="absent" />}
-        </span>
-        {me?.cw ? <span className="rcell-flag clutch" title={t('Clutch')}>1v{me.cv}</span> : me?.ek ? <span className="rcell-flag ek">{t('FK')}</span> : me?.ed ? <span className="rcell-flag ed">{t('FD')}</span> : null}
-      </button>
-    </li>;
-  })}</ol>;
 }
 
 export function Empty({ icon, title, children }: { icon: IconName; title: string; children?: ReactNode }) {
@@ -113,4 +85,48 @@ export function Empty({ icon, title, children }: { icon: IconName; title: string
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, ReactNode][]; onChange: (v: T) => void; label?: string }) {
   return <div className="seg" role="group" aria-label={label}>{options.map(([v, l]) =>
     <button key={v} aria-pressed={value === v} onClick={() => onChange(v)}>{l}</button>)}</div>;
+}
+
+/** Tabs of one screen: arrow keys move between them. */
+export function Tabs<T extends string>({ value, options, onChange, label }: { value: T; options: [T, ReactNode][]; onChange: (v: T) => void; label: string }) {
+  const step = (by: number) => { const i = options.findIndex(([v]) => v === value); onChange(options[(i + by + options.length) % options.length][0]); };
+  return <div className="tabs" role="tablist" aria-label={label} onKeyDown={(e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1);
+    const list = e.currentTarget;
+    requestAnimationFrame(() => list.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
+  }}>{options.map(([v, l]) => <button key={v} role="tab" aria-selected={value === v} tabIndex={value === v ? 0 : -1} onClick={() => onChange(v)}>{l}</button>)}</div>;
+}
+
+/** An on/off setting: its name and what it does on the left, the switch on the right. */
+export function Switch({ on, onChange, disabled, title, children }: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean; title: string; children?: ReactNode }) {
+  return <label className="switch-row">
+    <span className="switch-text"><b>{title}</b>{children && <span className="muted small">{children}</span>}</span>
+    <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+  </label>;
+}
+
+/** Closes something open on a click elsewhere or Esc; returns the ref of what counts as inside. */
+export function useDismiss<E extends HTMLElement>(open: boolean, close: () => void) {
+  const ref = useRef<E>(null);
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) latest.current(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); latest.current(); } };
+    document.addEventListener('mousedown', down); document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', esc, true); };
+  }, [open]);
+  return ref;
+}
+
+/** A button that opens a panel under it. The panel gets a function that closes it. */
+export function Popover({ label, className = '', title, children }: { label: ReactNode; className?: string; title?: string; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss<HTMLDivElement>(open, () => setOpen(false));
+  return <div className="popover" ref={ref}>
+    <button className={className} aria-expanded={open} aria-haspopup="dialog" title={title} onClick={() => setOpen(!open)}>{label}<Icon name={open ? 'up' : 'down'} size={16} className="muted" /></button>
+    {open && <div className="popover-body" role="dialog">{children(() => setOpen(false))}</div>}
+  </div>;
 }

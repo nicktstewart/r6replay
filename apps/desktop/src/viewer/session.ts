@@ -62,6 +62,8 @@ class Session {
   shows = 0;
   /** 2D pan and zoom: image px to CSS px. fit asks the map to fit the floor on its next draw. */
   view = { scale: 1, x: 0, y: 0, fit: true };
+  /** The player has not panned or zoomed: the map keeps fitting when its box changes size. */
+  autoFit = true;
   status = '';
   error = '';
   layers: Layers = stored(LAYER_KEY, LAYER_DEFAULTS);

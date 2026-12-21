@@ -46,7 +46,7 @@ async function tellAboutMatch(key: string, go: Ctx['go']) {
   const sel = select({ mine: ix }, new Set(me.accounts), { ...DEFAULT_FILTER, spaces: ['mine'] });
   const last = lastMatch(sel.subject, sel.matches);
   if (!last || last.match.key !== key) return;
-  const head = `${mapName(last.match.map)} ${last.won}–${last.lost} · ${t('Rating')} ${last.rating.toFixed(2)}`;
+  const head = `${mapName(last.match.map)} ${last.won}–${last.lost}, ${t('Rating')} ${last.rating.toFixed(2)}`;
   const f = last.findings.find((x) => x.kind === 'bad') ?? last.findings[0];
   const body = f ? `${f.kind === 'good' ? '▲' : '▼'} ${t(f.m.label)}: ${fmtMeasure(f.m, f.now)} (${t('this match, usually {v}', { v: fmtMeasure(f.m, f.usual) })})`
     : t('Nothing unusual. Open R6 Replay for the details.');
@@ -55,6 +55,24 @@ async function tellAboutMatch(key: string, go: Ctx['go']) {
 }
 
 type Place = { screen: Screen; match?: MatchRef };
+
+const RAIL_KEY = 'r6replay.rail';
+type Rail = { app?: boolean; viewer?: boolean };
+const loadRail = (): Rail => { try { return JSON.parse(localStorage.getItem(RAIL_KEY) ?? '{}'); } catch { return {}; } };
+
+/** The sidebar as icons only: remembered apart for the viewer, where the map needs the room and it starts folded, and
+ * for the other screens, where it folds by itself in a narrow window. */
+function useRail(viewer: boolean): [boolean, () => void] {
+  const [saved, setSaved] = useState<Rail>(loadRail);
+  const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 1000px)').matches);
+  useEffect(() => { const m = matchMedia('(max-width: 1000px)'); const f = () => setNarrow(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
+  const rail = viewer ? saved.viewer ?? true : saved.app ?? narrow;
+  return [rail, () => {
+    const next = { ...saved, [viewer ? 'viewer' : 'app']: !rail };
+    setSaved(next);
+    try { localStorage.setItem(RAIL_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+  }];
+}
 
 export function App() {
   const [place, setPlace] = useState<Place>({ screen: 'home' });
@@ -101,16 +119,20 @@ export function App() {
     document.querySelector('.main')?.scrollTo({ top: 0 });
   }, []);
   const back = useCallback(() => { const prev = history.current.pop(); setPlace(prev ?? { screen: 'home' }); }, []);
+  const [rail, toggleRail] = useRail(place.screen === 'replays');
+  const railRef = useRef(toggleRail);
+  railRef.current = toggleRail;
   const ctx: Ctx = useMemo(() => ({ go, back, coachMatch: place.match }), [go, back, place.match]);
 
   const told = useRef(new Set<string>());
   useEffect(() => onMatchesOver((keys) => { for (const k of keys) if (!told.current.has(k)) { told.current.add(k); void tellAboutMatch(k, go); } }), [go]);
 
-  // keyboard: Ctrl+K the palette, Ctrl+1–6 the screens, Alt+Left back; the mouse's back button too
+  // keyboard: Ctrl+K the palette, Ctrl+B the sidebar, Ctrl+1–6 the screens, Alt+Left back; the mouse's back button too
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/u.test(e.target.tagName);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => !p); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); railRef.current(); return; }
       if ((e.ctrlKey || e.metaKey) && /^[1-6]$/u.test(e.key)) { e.preventDefault(); go(SCREENS[+e.key - 1][0]); return; }
       if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); back(); return; }
       if (!typing && e.key === '/') { e.preventDefault(); setPalette(true); }
@@ -130,30 +152,33 @@ export function App() {
   const status = watch.live ? t('Match being played') : watch.status === 'adding' && watch.adding ? t('Adding rounds: {done}/{total}', { done: watch.adding.done, total: watch.adding.total })
     : watch.status === 'scanning' || watch.status === 'starting' ? t('Looking for new replays…') : t('Watching your replays');
 
-  return <div className="shell">
+  const railLabel = rail ? t('Show the sidebar') : t('Fold the sidebar');
+
+  return <div className={`shell ${rail ? 'rail' : ''}`}>
     <nav className="side">
       <div className="brand">
         <img className="logo" src={logo} width="32" height="32" alt="" />
-        <span className="mark">R6 Replay<small>{WEB ? 'Web' : 'Desktop'}</small></span>
+        <span className="mark">R6 Replay</span>
+        <button className="icon-btn" onClick={toggleRail} title={`${railLabel} (Ctrl B)`} aria-label={railLabel} aria-expanded={!rail}><Icon name="panel" size={17} /></button>
       </div>
-      <button className="search-btn" onClick={() => setPalette(true)}><Icon name="search" size={16} /><span className="grow">{t('Search')}</span><Kbd>Ctrl K</Kbd></button>
+      <button className="nav" onClick={() => setPalette(true)} title={`${t('Search')} (Ctrl K)`}><Icon name="search" size={18} /><span>{t('Search')}</span><Kbd>Ctrl K</Kbd></button>
       <div className="nav-list">{SCREENS.slice(0, 5).map(([id, label, icon], i) => nav(id, label, icon, i))}</div>
       <div className="side-foot">
-        <div className={`side-status ${watch.live ? 'live' : ''}`}><i className={`dot ${watch.live || watch.status === 'adding' ? 'run' : 'ok'}`} /><span className="grow">{status}</span><CheckNow compact /></div>
+        {WEB ? <WebAccess /> : <Updates busy={false} />}
+        <div className={`side-status ${watch.live ? 'live' : ''}`} title={status}><i className={`dot ${watch.live || watch.status === 'adding' ? 'run' : 'ok'}`} /><span className="grow">{status}</span><CheckNow compact /></div>
         {me && <PlayerSwitch people={people} current={me} up className="me-chip"><span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span><span className="grow">{me.name}</span></PlayerSwitch>}
         {nav('settings', 'Settings', 'settings', 5)}
-        {WEB ? <WebAccess /> : <Updates busy={false} />}
       </div>
     </nav>
     <main className={`main main-${screen === 'replays' ? 'report' : screen}`}>
-      <div className={screen === 'replays' ? 'screen-fill' : 'screen-in'} key={`${screen}:${place.match?.key ?? ''}`}>
+      <div className={screen === 'replays' ? 'screen-fill' : ''} key={`${screen}:${place.match?.key ?? ''}`}>
         {screen === 'home' && <HomeScreen ctx={ctx} />}
         {screen === 'improve' && <ImproveScreen ctx={ctx} />}
         {screen === 'matches' && <MatchesScreen ctx={ctx} />}
         {screen === 'match' && <MatchScreen ctx={ctx} />}
         {screen === 'coach' && <CoachScreen ctx={ctx} />}
         {screen === 'replays' && <ReplaysScreen ctx={ctx} />}
-        {screen === 'settings' && <SettingsScreen ctx={ctx} />}
+        {screen === 'settings' && <SettingsScreen />}
       </div>
     </main>
     {palette && <Palette ctx={ctx} onClose={() => setPalette(false)} />}

@@ -7,7 +7,7 @@
 // Column names are English snake_case in every language, so exports from any copy of the app stack and pivot.
 import { TYPE_LABEL, typeGroup, type Row } from './coach';
 import type { PlayerFacts, RoundFacts } from './facts';
-import { TRADE_S } from './facts';
+import { PLANT_FACTS, TRADE_S } from './facts';
 import { rating } from './home';
 import type { MatchEntry, Space } from './library';
 import { matchResult } from './match';
@@ -219,7 +219,7 @@ const ROUND_CORE_EXTRA: Column<RoundWho>[] = [
 ];
 const ROUND_ADV_EXTRA: Column<RoundWho>[] = [
   I('round_length_s', 'Seconds of the action phase.', (w) => w.f.len, 'sec'),
-  I('plant_time_s', 'When the defuser was planted, in seconds into the action phase.', (w) => w.f.plant, 'sec'),
+  I('plant_time_s', 'When the defuser was planted, in seconds into the action phase.', (w) => (w.f.v >= PLANT_FACTS ? w.f.plant : null), 'sec'),
   I('death_time_s', 'When the player died, in seconds into the action phase (negative: in preparation).', (w) => w.pf.dt, 'sec'),
   I('first_kill_time_s', 'When the player made their first kill.', (w) => w.pf.fk, 'sec'),
 ];

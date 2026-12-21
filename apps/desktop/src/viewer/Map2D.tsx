@@ -26,6 +26,7 @@ export function Map2D() {
   }, []);
 
   const S = viewer.S;
+  const fitted = useRef({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const c = canvas.current;
     if (!c || !size.w || !size.h) return;
@@ -34,7 +35,10 @@ export function Map2D() {
     if (c.height !== H) c.height = H;
     const ctx = c.getContext('2d')!;
     if (!S) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); hits.current = []; return; }
-    if (viewer.view.fit) {
+    const resized = fitted.current.w !== size.w || fitted.current.h !== size.h;
+    if (viewer.view.fit || (viewer.autoFit && resized)) {
+      viewer.autoFit = true;
+      fitted.current = { w: size.w, h: size.h };
       const v = fitView(S.floors[viewer.floor], size.w, size.h);
       if (v) Object.assign(viewer.view, v, { fit: false });
     }
@@ -53,6 +57,7 @@ export function Map2D() {
     v.x = mx - (mx - v.x) * k;
     v.y = my - (my - v.y) * k;
     v.scale *= k;
+    viewer.autoFit = false;
     viewer.emit();
   }, []);
   useEffect(() => {
@@ -70,7 +75,7 @@ export function Map2D() {
         setHover(pos(e));
         const d = drag.current;
         if (!d) return;
-        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) { d.moved = true; setDragging(true); }
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) { d.moved = true; viewer.autoFit = false; setDragging(true); }
         viewer.view.x = d.vx + e.clientX - d.x;
         viewer.view.y = d.vy + e.clientY - d.y;
         viewer.emit();

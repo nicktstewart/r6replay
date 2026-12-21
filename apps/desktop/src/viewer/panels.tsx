@@ -3,7 +3,9 @@
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { t } from '../i18n';
+import { Advantage } from '../RoundTape';
 import { Icon } from '../ui';
+import { teamName } from '../teamName';
 import { doingAt, type Rich } from './draw2d';
 import {
   ACTION_LABELS, cleanName, firstAfter, fmt, fmtT, GADGET_ACTIONS, killsBy, ROUND_SECONDS, sideOf, sideOfName, STATE_LABELS, statusAt, WIN_LABELS,
@@ -12,7 +14,6 @@ import {
 import { FEED_KINDS, groupKeys, groupRounds, LAYER_IDS, matchTitle, resultOf, roundLabel, SPEEDS, viewer, type FeedKind, type LayerId } from './session';
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? t(one, { n }) : t(many, { n }));
-const roleShort = (role: string | undefined) => (role === 'Attack' ? t('ATK') : role === 'Defense' ? t('DEF') : role || '');
 const roleName = (role: string | undefined) => (role === 'Attack' ? t('Attack') : role === 'Defense' ? t('Defence') : role || '');
 
 /** A player's name in their team's colour. */
@@ -54,25 +55,25 @@ export function Hud({ S }: { S: RoundState }) {
   const r = S.round;
   const sides = hudSides(S);
   const clock = clockOf(S, at);
-  const sub = [r.roundNumber != null ? t('Round {n}', { n: r.roundNumber + 1 }) : '', r.site ? cleanName(r.site) : ''].filter(Boolean).join(' · ');
+  const sub = [r.roundNumber != null ? t('Round {n}', { n: r.roundNumber + 1 }) : '', r.site ? cleanName(r.site) : ''].filter(Boolean).join(', ');
   const side = (i: number) => {
     const [role, team] = sides[i];
     return <div className={`rv-hud-side side-${sideOf(role)} ${i ? 'right' : ''}`}>
-      <div className="rv-hud-team"><span className="tn">{team ? cleanName(team.name) : roleName(role)}</span><span className="role">{roleShort(role)}</span></div>
+      <div className="rv-hud-team"><span className="tn">{team ? teamName(team.name) : roleName(role)}</span><span className="role">{roleName(role)}</span></div>
       <div className="rv-hud-cards">{S.players.filter((q) => q.team === role).map((p) => {
         const st = statusAt(p, at);
         const f = st.max ? Math.max(0, Math.min(1, st.hp / st.max)) : 0;
         const po = st.posture;
-        const tags = st.dead ? [t('dead')] : [st.downed ? t('downed') : '', STATE_LABELS[po.state] && po.state !== 'downed' ? t(STATE_LABELS[po.state]) : '',
-          st.reload ? t('reloading') : '', po.ads ? t('ADS') : ''].filter(Boolean);
+        // the one thing worth knowing now, in the place of the weapon: dead, downed, on a camera, reloading, aiming
+        const state = st.dead ? t('dead') : st.downed ? t('downed') : STATE_LABELS[po.state] && po.state !== 'downed' ? t(STATE_LABELS[po.state])
+          : st.reload ? t('reloading') : po.ads ? t('ADS') : '';
         const gun = p.loadout && p.loadout.primary && p.loadout.primary.name;
         return <button key={p.name} className={`rv-pc ${st.dead ? 'dead' : ''} ${st.downed ? 'downed' : ''} ${p.name === viewer.follow ? 'selected' : ''}`}
           title={t('Follow {name}', { name: p.name })} onClick={() => viewer.toggleFollow(p.name)}>
           <span className="rv-pc-top"><span className="rv-pc-n">{p.name}</span><span className="rv-pc-kd" title={t('Kills so far')}>{killsBy(S, p.name, at)}</span></span>
           <span className="rv-pc-hp"><span style={{ width: `${st.dead ? 0 : f * 100}%` }} /></span>
-          <span className="rv-pc-bot"><span className="rv-pc-op">{p.op || '?'}</span><span className="rv-pc-gun">{gun || ''}</span>
-            {tags.length > 0 && <span className="rv-pc-state">{tags.join(' · ')}</span>}
-            <span className="rv-pc-hpn">{st.dead || !st.max ? '' : Math.round(st.hp)}</span></span>
+          <span className="rv-pc-bot"><span className="rv-pc-op">{p.op || '?'}</span>{state ? <span className="rv-pc-state">{state}</span> : <span className="rv-pc-gun">{gun || ''}</span>}
+            <span className="rv-pc-hpn">{st.dead || !st.max || f >= 1 ? '' : Math.round(st.hp)}</span></span>
         </button>;
       })}</div>
     </div>;
@@ -89,19 +90,17 @@ export function Hud({ S }: { S: RoundState }) {
 
 // ---------- the round strip ----------
 
-export function RoundsBar({ statusText, extra }: { statusText: string; extra?: ReactNode }) {
+export function RoundsBar({ title, statusText, extra }: { title?: string | null; statusText: string; extra?: ReactNode }) {
   const s = viewer;
   const keys = groupKeys(s);
   const order = groupRounds(s);
-  const last = order.map((i) => s.rounds[i]).reverse().find((r) => r.summary);
-  const tm = last && last.summary!.teams;
   const many = s.rounds.length > 1;
   return <nav className="rv-rounds" aria-label={t('Rounds')}>
     {keys.length > 1 && <select className="rv-match-select" value={s.group ?? ''} title={t('Matches in what you opened')}
       onChange={(e) => { const o = groupRounds(s, e.target.value); if (o.length) void s.selectRound(o[0]); }}>
       {keys.map((k) => <option key={k} value={k}>{matchTitle(s, k)}</option>)}
     </select>}
-    {many && <span className="rv-match-score">{tm && tm.length === 2 ? <><span className={`side-${sideOf(tm[0].role)}`}>{tm[0].name}</span> {tm[0].score} – {tm[1].score} <span className={`side-${sideOf(tm[1].role)}`}>{tm[1].name}</span></> : t('Match')}</span>}
+    {title && <b className="rv-title" title={title}>{title}</b>}
     {many && <div className="rv-round-list">{order.map((i) => {
       const r = s.rounds[i];
       const sm = r.summary;
@@ -116,9 +115,9 @@ export function RoundsBar({ statusText, extra }: { statusText: string; extra?: R
         <span className="rl">{roundLabel(r)}</span><span className="rs">{res && res.cut ? t('cut') : score}</span>
       </button>;
     })}</div>}
-    <span className="rv-status muted" title={statusText}>{statusText}</span>
+    <span className="rv-status muted" title={statusText}>{title && !viewer.opening ? '' : statusText}</span>
     {extra}
-    {many && <button className={`small ${s.statsOpen ? 'primary' : 'ghost'}`} onClick={() => s.setStats(!s.statsOpen)} title={t('Per-player totals and round results')}><Icon name="chart" size={15} />{t('Match stats')}</button>}
+    {many && <button className={`small ${s.statsOpen ? 'primary' : 'ghost'}`} onClick={() => s.setStats(!s.statsOpen)} title={t('Per-player totals and round results')}>{t('Match stats')}</button>}
   </nav>;
 }
 
@@ -129,7 +128,7 @@ export function MatchStats() {
   const close = <button className="icon-btn" onClick={() => s.setStats(false)} aria-label={t('Close')}><Icon name="x" size={16} /></button>;
   if (!rounds.length) return <div className="rv-stats"><div className="rv-stats-head"><b>{t('Match stats')}</b><span className="grow" />{close}</div><p className="muted">{t('No round read yet.')}</p></div>;
   const last = rounds[rounds.length - 1].summary!;
-  const teamNames = last.teams.map((x) => x.name);
+  const teamNames = last.teams.map((x) => teamName(x.name));
   type Agg = { name: string; team: number; ops: string[]; rounds: number; kills: number; deaths: number; assists: number; hs: number; ek: number; ed: number; kost: number };
   const agg = new Map<string, Agg>();
   for (const r of rounds) {
@@ -179,7 +178,7 @@ export function MatchStats() {
         const sm = r.summary;
         return <tr key={i} className="rv-ms-row" onClick={() => { s.setStats(false); void s.selectRound(i); }}>
           <td>{roundLabel(r)}</td>
-          <td>{res.team >= 0 ? <><span className={`side-${sideOf(res.role)}`}>{sm.teams[res.team].name} ({roleName(res.role)})</span>{res.inferred ? <span className="muted" title={t("The recording ended early; from the next round's score")}> {t('inferred')}</span> : null}</>
+          <td>{res.team >= 0 ? <><span className={`side-${sideOf(res.role)}`}>{teamName(sm.teams[res.team].name)} ({roleName(res.role)})</span>{res.inferred ? <span className="muted" title={t("The recording ended early; from the next round's score")}> {t('inferred')}</span> : null}</>
             : <span className="muted">{t('recording ended early')}</span>}</td>
           <td className="muted">{sm.how && WIN_LABELS[sm.how] ? t(WIN_LABELS[sm.how]) : ''}</td><td>{sm.site}</td><td className="muted">{sm.firstBlood}</td>
         </tr>;
@@ -249,7 +248,7 @@ export function PlayerCard({ S, name }: { S: RoundState; name: string }) {
     {list.length > 0 && <dl>{list.map(([kk, v]) => <Fragment key={kk}><dt>{kk}</dt><dd>{v}</dd></Fragment>)}</dl>}
     {act && <div className="doing">{act[0].toUpperCase() + act.slice(1)}</div>}
     <div className="muted small">{[plural(kills.length, '{n} kill', '{n} kills'), plural(shots, '{n} shot', '{n} shots'), t('{n} damage taken', { n: Math.round(taken) }),
-      plural(reloads, '{n} reload', '{n} reloads'), plural(used, '{n} gadget use', '{n} gadget uses')].join(' · ')}</div>
+      plural(reloads, '{n} reload', '{n} reloads'), plural(used, '{n} gadget use', '{n} gadget uses')].join(', ')}</div>
     {p.board && <div className="muted small">{t('Round end: {k} K · {d} D · {a} A · {s} score (match totals)', { k: p.board.end.kills, d: p.board.end.deaths, a: p.board.end.assists, s: p.board.end.score })}</div>}
     {kills.map((e, i) => <div key={i} className="small">{fmtT(e.t)} ▸ <Name S={S} n={e.target ?? ''} />{e.weapon ? ` · ${e.weapon}` : ''}{e.headshot ? ' · HS' : ''}</div>)}
     {st.dead && p.death && <div className="small">{t('Killed')}{k && k.actor ? <> {t('by')} <Name S={S} n={k.actor} /></> : null}{k && k.weapon ? ` · ${k.weapon}` : ''}
@@ -284,18 +283,20 @@ const LAYER_LABELS: Record<LayerId, string> = {
 };
 const FEED_LABELS: Record<FeedKind, string> = { kill: 'Kills', down: 'Downs', revive: 'Revives', defuser: 'Defuser', gadget: 'Gadgets' };
 
-export function LayersMenu({ is3d }: { is3d: boolean }) {
+export function LayersMenu({ S, is3d }: { S: RoundState; is3d: boolean }) {
   return <div className="rv-layers">
     <h3>{t('Map')}</h3>
     {LAYER_IDS.map((id) => <label key={id} className="check"><input type="checkbox" checked={viewer.layers[id]} onChange={(e) => viewer.setLayer(id, e.target.checked)} />{t(LAYER_LABELS[id])}</label>)}
     <h3>{t('Feed')}</h3>
     <div className="rv-feed-filter">{FEED_KINDS.map((k) => <label key={k} className="check"><input type="checkbox" checked={viewer.feed[k]} onChange={(e) => viewer.setFeed(k, e.target.checked)} />{t(FEED_LABELS[k])}</label>)}</div>
+    {!is3d && <><h3>{t('What the marks mean')}</h3><Legend S={S} /></>}
+    <h3>{t('Keys')}</h3>
     <p className="muted small">{t('Space play · ← → 1 s · , . 0.1 s · [ ] round · 1–9 floor · click a player to follow · double-click to fit')}</p>
     {is3d && <p className="muted small">{t('3D: V cameras · F frame the round · W A S D move · Q E or wheel down and up · Shift Ctrl a floor up and down · Alt slower · drone camera: C switches, ↑ ↓ drones')}</p>}
   </div>;
 }
 
-export function Legend({ S }: { S: RoundState }) {
+function Legend({ S }: { S: RoundState }) {
   return <div className="rv-legend">
     <span><i className="lg dot" />{t('player (size: stance)')}</span><span><i className="lg ring" />{t('downed')}</span>
     <span><i className="lg pin" />{t('ping')}</span><span><i className="lg dia" />{t('gadget')}</span><span><i className="lg drone" />{t('drone')}</span>
@@ -325,6 +326,24 @@ export function Pop({ label, title, children, align = 'left' }: { label: ReactNo
 
 // ---------- the timeline ----------
 
+/** Who had the numbers over the round, as on the match page: up for the left team, down for the right one. */
+function advantage(S: RoundState) {
+  const left = hudSides(S)[0][0];
+  let l = S.players.filter((p) => p.team === left).length, r = S.players.length - l, from = S.tMin;
+  const steps: { from: number; to: number; diff: number }[] = [], gone = new Set<string>();
+  for (const e of S.events) {
+    if (e.kind !== 'kill' || !e.target || gone.has(e.target)) continue;
+    const p = S.byName.get(e.target);
+    if (!p) continue;
+    gone.add(e.target);
+    if (e.t > from) steps.push({ from, to: e.t, diff: l - r });
+    from = e.t;
+    if (p.team === left) l--; else r--;
+  }
+  if (S.tMax > from) steps.push({ from, to: S.tMax, diff: l - r });
+  return steps;
+}
+
 export function Timeline({ S }: { S: RoundState }) {
   const at = viewer.t;
   const clock = clockOf(S, at);
@@ -340,6 +359,8 @@ export function Timeline({ S }: { S: RoundState }) {
     }
     return out;
   }, [S]);
+  const steps = useMemo(() => advantage(S), [S]);
+  const [l, r] = hudSides(S).map(([role]) => sideOf(role));
   return <footer className="rv-timeline">
     <button className="play" onClick={() => viewer.togglePlay()} title={t('Play / pause (space)')} aria-label={viewer.playing ? t('Pause') : t('Play')}>
       {viewer.playing ? <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" /><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" /></svg> : <Icon name="play" size={14} />}
@@ -348,7 +369,8 @@ export function Timeline({ S }: { S: RoundState }) {
       {SPEEDS.map((v) => <option key={v} value={v}>{v}×</option>)}
     </select>
     <span className={`rv-clock ${clock.phase}`}>{clock.label}</span>
-    <div className="rv-track">
+    <div className={`rv-track up-${l} down-${r}`} title={t('The blocks show which team had more players alive')}>
+      <div className="rv-adv"><Advantage steps={steps} span={span} from={S.tMin} /></div>
       <div className="rv-marks">{marks.map((m, i) => <span key={i} className={m.cls} style={{ left: pos(m.t) }} title={m.title} onClick={() => viewer.seek(m.t - 2)} />)}</div>
       <input type="range" min={S.tMin} max={S.tMax} step={0.01} value={at} onChange={(e) => viewer.seek(Number(e.target.value))} aria-label={t('Round time')}
         style={{ ['--p' as string]: pos(at) }} />

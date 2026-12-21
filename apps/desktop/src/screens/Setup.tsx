@@ -51,24 +51,23 @@ export function Setup({ ctx }: { ctx: Ctx }) {
     ctx.go('improve');
   }
 
-  return <div className="setup">
+  return <div>
     <header className="page-head"><div>
-      <p className="eyebrow">{t('Welcome to R6 Replay')}</p>
       <h1>{t('Three steps, then play')}</h1>
       <p className="muted">{t(WEB ? 'R6 Replay reads the replays Siege saves after each match, in this browser only, and tells you what to work on. Nothing is uploaded.' : 'R6 Replay reads the replays Siege saves after each match, on this computer only, and tells you what to work on. It never touches the running game.')}</p>
     </div></header>
 
     <ol className="setup-steps">
-      <li className="card">
+      <li className={folders.length && mine?.matches.length ? 'done' : ''}>
         <h2>{t('Your replay folder')}</h2>
         {folders.length ? <ul className="paths">{folders.map((r) => <li key={r.path}><code>{r.path}</code></li>)}</ul>
           : !WEB && <p>{t('No Siege install found.')}</p>}
         <p className="muted small">{scanning ? (w.adding ? t('Reading your matches: {done}/{total} rounds', { done: w.adding.done, total: w.adding.total }) : t('Looking for replays…'))
           : t('{n} matches found.', { n: mine?.matches.length ?? 0 })} {t('Turn on “Match Replay” in Siege’s settings (Options → General) if it is off.')}</p>
-        <FolderButtons />
+        <FolderButtons quiet={folders.length > 0} />
       </li>
 
-      <li className="card">
+      <li className={chosen.length ? 'done' : ''}>
         <h2>{t('Which accounts are you?')}</h2>
         {found.length ? <>
           <p className="muted small">{t('These accounts recorded matches on this computer. Tick every one that is yours; they become one player.')}</p>
@@ -78,7 +77,7 @@ export function Setup({ ctx }: { ctx: Ctx }) {
         </> : <p className="muted">{t('Accounts appear here once a match is found.')}</p>}
       </li>
 
-      <li className="card">
+      <li>
         <h2>{t(WEB ? 'The desktop app' : 'In the background')}</h2>
         {WEB ? <WebNote /> : <BackgroundOptions />}
       </li>
