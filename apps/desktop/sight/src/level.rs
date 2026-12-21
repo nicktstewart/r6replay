@@ -72,10 +72,12 @@ enum Kind {
     Skip,
 }
 
-fn kind(name: &str) -> Kind {
+fn kind(name: &str, trees: bool) -> Kind {
     let n = name.to_lowercase();
     let skip = ["breakable:wall", "breakable:hatch", "breakable:window", "breakable:railing", "breakable:decor", "decor"];
     if skip.iter().any(|s| n.starts_with(s)) { return Kind::Skip; }
+    // trees (r6-maps format 12): they block sight, but leaves are no floor, and a plan leaves them out
+    if n.starts_with("foliage") { return if trees { Kind::Solid } else { Kind::Skip }; }
     if n.starts_with("breakable:object") { return Kind::Solid; }
     // structure, ground and plates: solid, and their upward faces are floors
     Kind::Floor
@@ -108,7 +110,12 @@ fn accessor<'a>(j: &Value, bin: &'a [u8], i: usize) -> (&'a [u8], usize, u64) {
 fn f(v: &Value) -> f32 { v.as_f64().unwrap_or(0.0) as f32 }
 fn p3(v: &Value) -> V3 { v3(f(&v[0]), f(&v[1]), f(&v[2])) }
 
-pub fn load(path: &Path) -> Result<Level, String> {
+pub fn load(path: &Path) -> Result<Level, String> { load_with(path, true) }
+
+/// The level without its trees, for floor plans: their canopies are not walls.
+pub fn load_without_trees(path: &Path) -> Result<Level, String> { load_with(path, false) }
+
+fn load_with(path: &Path, trees: bool) -> Result<Level, String> {
     let (j, bin) = read_glb(path)?;
     let mut solid: Vec<Tri> = Vec::new();
     let mut floors: Vec<Tri> = Vec::new();
@@ -119,7 +126,7 @@ pub fn load(path: &Path) -> Result<Level, String> {
         let Some(mi) = n["mesh"].as_u64() else { continue };
         let tag = names.len() as u32;
         names.push(n["name"].as_str().unwrap_or("").to_string());
-        let k = kind(n["name"].as_str().unwrap_or(""));
+        let k = kind(n["name"].as_str().unwrap_or(""), trees);
         if matches!(k, Kind::Skip) { continue; }
         // column-major 4x4
         let m: Vec<f32> = n["matrix"].as_array().map(|a| a.iter().map(f).collect()).unwrap_or_else(|| vec![1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.]);

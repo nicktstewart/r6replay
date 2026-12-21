@@ -11,7 +11,7 @@ use crate::geom::{Aabb, Tri, V3};
 use crate::level::Level;
 
 /// Bumped when plans are drawn differently: cached plans of an older version are drawn again.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// Pixels per metre.
 pub const PPM: f32 = 20.0;
@@ -87,10 +87,14 @@ pub fn draw_all(level: &Level, storeys: Option<Vec<Storey>>) -> Vec<Plan> {
         if let Some(top) = storeys.last_mut() { top.name = "Roof".into(); }
     }
     let split = |i: usize| (map == "skyscraper" && i == 1).then_some(5.5);
-    let mut drawn: Vec<Plan> = storeys.iter().enumerate().map(|(i, s)| match split(i) {
-        Some(alt) => draw_split(level, s, alt),
-        None => draw(level, s),
-    }).collect();
+    // the floors at once, one thread each
+    let mut drawn: Vec<Plan> = std::thread::scope(|sc| {
+        let jobs: Vec<_> = storeys.iter().enumerate().map(|(i, s)| sc.spawn(move || match split(i) {
+            Some(alt) => draw_split(level, s, alt),
+            None => draw(level, s),
+        })).collect();
+        jobs.into_iter().map(|j| j.join().expect("plan thread")).collect()
+    });
     // the site building and 8 m round it, more where the map's bounds say; then the bounds' cuts, and the frame
     // drawn in to what is left
     let bounds = bounds(&level.map);
