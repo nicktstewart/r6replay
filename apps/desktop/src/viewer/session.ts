@@ -5,8 +5,9 @@
 import { useSyncExternalStore } from 'react';
 import { t as tr } from '../i18n';
 import { parseRec } from '../store/parser';
-import { busiestFloor, floorOf, loadFloors, NEXT_PLAN, setPlanPick } from './floors';
-import { buildRound, cleanName, sampleAt, summarize, type RoundState, type Summary } from './model';
+import { WEB } from '../platform';
+import { busiestFloor, floorOf, hasPlans, loadFloors, NEXT_PLAN, objectiveFloor, setPlanPick } from './floors';
+import { buildRound, cleanName, recorderName, sampleAt, summarize, type RoundState, type Summary } from './model';
 
 /** A round to open: its file name (…-R03.json or .rec) and how to get its export (JSON text). */
 export type Source = { name: string; read: () => Promise<string> };
@@ -52,7 +53,13 @@ class Session {
   playing = false;
   speed = (() => { try { const v = Number(localStorage.getItem(SPEED_KEY)); return SPEEDS.includes(v) ? v : 4; } catch { return 4; } })();
   follow: string | null = null;
+  /** The player whose game recorded the round shown (followed by default in 3D). */
+  recorder: string | null = null;
   floor = 0;
+  /** True from open() until its first round is on show: the Replays screen keeps its loading cover up. */
+  opening = false;
+  /** Counts rounds put on show: the 3D view starts each one following the recording player. */
+  shows = 0;
   /** 2D pan and zoom: image px to CSS px. fit asks the map to fit the floor on its next draw. */
   view = { scale: 1, x: 0, y: 0, fit: true };
   status = '';
@@ -89,6 +96,12 @@ class Session {
     this.opens++;
     this.rounds = rounds;
     this.current = -1;
+    // the match shown before goes at once, so it is never mistaken for the one opening
+    this.pause();
+    this.S = null;
+    this.follow = null;
+    this.recorder = null;
+    this.opening = true;
     this.group = groupKey(this, rounds[0]);
     this.statsOpen = false;
     this.error = '';
@@ -133,12 +146,14 @@ class Session {
     if (r.status !== 'done') this.setStatus(tr('Reading {name}…', { name: r.name }));
     await this.loadRound(r, token);
     if (token !== this.token || this.current !== i) return;
-    if (r.status === 'error') { this.setStatus(tr('Could not open {name}: {error}', { name: r.name, error: r.error ?? '' })); return; }
+    if (r.status === 'error') { this.opening = false; this.setStatus(tr('Could not open {name}: {error}', { name: r.name, error: r.error ?? '' })); return; }
     try {
-      await this.show(JSON.parse(r.json!), r.name);
+      await this.show(JSON.parse(r.json!), r.name, token);
       this.updateMatchStatus();
     } catch (err) {
       console.error(err);
+      if (token !== this.token) return;
+      this.opening = false;
       this.setStatus(tr('Could not open {name}: {error}', { name: r.name, error: (err as Error).message || String(err) }));
     }
   }
@@ -149,15 +164,24 @@ class Session {
     if (k >= 0 && order[k + d] !== undefined) void this.selectRound(order[k + d]);
   }
 
-  private async show(raw: unknown, name: string) {
+  /** Puts a round on show. Each round starts at the action phase: in 3D following the player who recorded it, in 2D
+   * on the objective's floor. */
+  private async show(raw: unknown, name: string, token = this.token) {
     const S = buildRound(raw, name);
     const prev = this.S;
+    // a map's floor plans are drawn from its 3D level the first time it opens (a few seconds)
+    if (!WEB && !hasPlans(S.mapName)) this.setStatus(tr('Drawing the floor plans: the first time this map opens…'));
     await loadFloors(S, prev);
+    if (token !== this.token) return;
     const sameMap = !!prev && prev.mapName === S.mapName;
     this.S = S;
+    this.opening = false;
     this.t = Math.max(S.tMin, Math.min(0, S.tMax)); // the start of the action phase
-    this.follow = null;
-    this.floor = busiestFloor(S, this.t);
+    this.recorder = recorderName(S);
+    this.follow = this.mode === '3d' ? this.recorder : null;
+    const at = this.follow ? sampleAt(S.byName.get(this.follow)!, this.t) : null;
+    this.floor = at && !at.dead ? floorOf(S, at.z) : objectiveFloor(S, this.t);
+    this.shows++;
     if (!sameMap) this.view.fit = true; // keep the zoom between rounds of one match
     this.roundRev++;
     const round = S.round;

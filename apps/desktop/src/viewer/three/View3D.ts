@@ -194,6 +194,8 @@ export class View3D {
   setXray(on: boolean) { this.xray = on; keep(XRAY_KEY, on ? '1' : '0'); this.frame(); }
   setPlanUnder(on: boolean) { this.planUnder = on; keep(PLAN_UNDER_KEY, on ? '1' : '0'); this.applyFloors(); this.dirty = true; this.frame(); }
 
+  private lastShows = -1;
+
   setCamera(c: Camera) {
     const H = this.host.state();
     const S = H.S;
@@ -774,6 +776,16 @@ export class View3D {
     const S = H.S;
     if (!S) return;
     if (!this.built || this.builtRound !== S || this.builtRev !== H.rev) { this.builtRev = H.rev; this.buildRound(S); }
+    // each round, and the 3D view when it opens, starts behind the player who recorded the round
+    if (this.lastShows !== H.shows) {
+      this.lastShows = H.shows;
+      const who = H.follow ?? H.recorder;
+      if (who && S.byName.has(who)) {
+        if (H.follow !== who) this.host.setFollow(who);
+        this.setCamera('follow');
+        return;
+      }
+    }
     const t = H.t;
     const o = H.layers;
     const clipZ = this.shownFloorClip(S, H.floor);

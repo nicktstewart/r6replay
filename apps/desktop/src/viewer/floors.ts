@@ -34,6 +34,8 @@ function desktopPlans(map: string, floors: { name: string; z: Floor['z'] }[] | n
   }
   return p;
 }
+/** Whether a map's drawn plans are at hand (asked for in this session). */
+export function hasPlans(map: string) { return planCache.has(map); }
 /** Forget the drawn plans (after the 3D maps are built again). */
 export function clearPlanCache() { planCache.clear(); }
 
@@ -115,6 +117,19 @@ export function busiestFloor(S: RoundState, t: number): number {
     if (s) counts[floorOf(S, s.z)]++;
   }
   return counts.indexOf(Math.max(...counts));
+}
+
+/** The objective's floor at time t: where most living defenders are (they hold it at the start of the action phase);
+ * the busiest floor when no defender is placed (Team Deathmatch). */
+export function objectiveFloor(S: RoundState, t: number): number {
+  const counts = S.floors.map(() => 0);
+  for (const p of S.players) {
+    if (p.team !== 'Defense') continue;
+    const s = sampleAt(p, t);
+    if (s && !s.dead) counts[floorOf(S, s.z)]++;
+  }
+  const most = Math.max(...counts);
+  return most > 0 ? counts.indexOf(most) : busiestFloor(S, t);
 }
 
 /** A floor's size in image px. */

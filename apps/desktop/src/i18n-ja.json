@@ -728,6 +728,7 @@
   "from the library: opens at once, without reading the replay files again.": "ライブラリから。リプレイを読み直さずにすぐ開きます。",
   "Reading round {d} of {n}…": "{n} ラウンド中 {d} ラウンド目を読み込んでいます…",
   "Opening…": "開いています…",
+  "Drawing the floor plans: the first time this map opens…": "見取り図を描いています（このマップを初めて開くときだけ）…",
   "Pick one of your latest matches, or drop a match folder or .rec files on the viewer.": "最近の試合を選ぶか、試合のフォルダや .rec ファイルをビューアにドロップしてください。",
   "Open the empty viewer": "空のビューアを開く",
   "The web app reads your replay folder while this tab is open, and keeps your matches in this browser. Nothing is uploaded.": "Web 版は、このタブを開いている間にリプレイフォルダーを読み込み、試合はこのブラウザーに保存します。アップロードは一切しません。",

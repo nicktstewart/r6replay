@@ -89,6 +89,14 @@ export function teamRole(round: Raw, teamIndex: number): string {
   return team && team.role ? team.role : teamIndex === 0 ? 'Attack' : 'Defense';
 }
 
+/** The player whose game recorded the round (the header's recording profile), when they are in the round. */
+export function recorderName(S: RoundState): string | null {
+  const id = String(S.round.recordingProfileID ?? '');
+  const hp = id ? (S.round.players || []).find((p: Raw) => String(p.profileID) === id) : null;
+  const name = hp ? nm(hp.username ?? '') : '';
+  return name && S.byName.has(name) ? name : null;
+}
+
 /** tick -> round time (seconds; negative in prep), from every movement sample and timed record. */
 export function buildTickClock(round: Raw): (tick: number) => number {
   const pairs = new Map<number, number>();

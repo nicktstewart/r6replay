@@ -58,6 +58,9 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
   }, []);
   const loading = useLoading();
   const title = opened && opened.at === viewer.opens ? opened.title : null;
+  // the cover stays up from the click until the match's first round is on show: reading its rounds, then (the first
+  // time a map opens) drawing its floor plans
+  const cover = loading ?? (viewer.opening ? { title: title ?? t('Opening…'), done: 0, total: 0, error: undefined } : null);
 
   const s = status.value;
   const building = !!progress || !!s?.building;
@@ -98,12 +101,12 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
     </>}
     <div className="frame-wrap">
       <Viewer />
-      {picking && !viewer.S && !loading && <Pick onPick={(space, key, title) => { setPicking(false); void openInViewer(space, key, title, () => ctx.go('replays')); }} onClose={() => setPicking(false)} />}
-      {loading && <div className="frame-loading">
-        {loading.error
-          ? <div className="box"><b>{loading.title}</b><span className="warn">{loading.error}</span><button className="ghost" onClick={dismissLoading}>{t('Close')}</button></div>
-          : <div className="box"><span className="spinner" /><b>{loading.title}</b>
-            <span className="muted">{loading.total ? t('Reading round {d} of {n}…', { d: Math.min(loading.done + 1, loading.total), n: loading.total }) : t('Opening…')}</span></div>}
+      {picking && !viewer.S && !cover && <Pick onPick={(space, key, title) => { setPicking(false); void openInViewer(space, key, title, () => ctx.go('replays')); }} onClose={() => setPicking(false)} />}
+      {cover && <div className="frame-loading">
+        {cover.error
+          ? <div className="box"><b>{cover.title}</b><span className="warn">{cover.error}</span><button className="ghost" onClick={dismissLoading}>{t('Close')}</button></div>
+          : <div className="box"><span className="spinner" /><b>{cover.title}</b>
+            <span className="muted">{loading ? (loading.total ? t('Reading round {d} of {n}…', { d: Math.min(loading.done + 1, loading.total), n: loading.total }) : t('Opening…')) : viewer.status || t('Opening…')}</span></div>}
       </div>}
     </div>
   </div>;
