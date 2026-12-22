@@ -2,7 +2,7 @@
 //! The levels are Ubisoft's geometry: they stay in the app's data folder and are never uploaded or shared.
 
 use crate::{AppState, CmdResult};
-use r6_maps::{export, index, install};
+use r6_maps::{export, gadgets, index, install};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -96,6 +96,8 @@ fn build_all(app: &AppHandle, dir: &Path, game: Option<String>) -> CmdResult<Val
     let paths = index::select(&game).map_err(|e| format!("{e:#}"))?;
     say(format!("Reading {} game archives…", paths.len()), 0, 0);
     let lib = index::Library::build(&paths, &|m| say(m.to_string(), 0, 0)).map_err(|e| format!("{e:#}"))?;
+    say("Building the gadgets".into(), 0, 0);
+    let gadgets = gadgets::build(&lib, &game, dir).map_err(|e| format!("{e:#}"));
     let mut keys: Vec<String> = lib.maps.keys().cloned().collect();
     keys.sort();
     let (mut built, mut failed, mut empty) = (Vec::new(), Vec::new(), Vec::new());
@@ -109,7 +111,7 @@ fn build_all(app: &AppHandle, dir: &Path, game: Option<String>) -> CmdResult<Val
         }
     }
     let about = json!({
-        "game": game, "source": source, "built": built, "failed": failed, "empty": empty,
+        "game": game, "source": source, "built": built, "failed": failed, "empty": empty, "gadgets": gadgets.unwrap_or_else(|e| json!({ "error": e })),
         "seconds": t0.elapsed().as_secs(),
         "time": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
     });
@@ -137,6 +139,13 @@ pub async fn maps_level(state: State<'_, AppState>, map: String) -> CmdResult<ta
         Some(glb) => tauri::async_runtime::spawn_blocking(move || std::fs::read(&glb)).await.map_err(|e| e.to_string())?.map(tauri::ipc::Response::new).map_err(|e| e.to_string()),
         None => Ok(tauri::ipc::Response::new(Vec::new())),
     }
+}
+
+/// The game's models of gadgets, built with the levels, as raw bytes (empty when there are none).
+#[tauri::command]
+pub async fn maps_gadgets(state: State<'_, AppState>) -> CmdResult<tauri::ipc::Response> {
+    let file = levels_dir(&state).join(gadgets::FILE);
+    tauri::async_runtime::spawn_blocking(move || tauri::ipc::Response::new(std::fs::read(&file).unwrap_or_default())).await.map_err(|e| e.to_string())
 }
 
 /// A floor the viewer asks for: its name and replay z range (from r6-dissect's calibration), so the plans split the

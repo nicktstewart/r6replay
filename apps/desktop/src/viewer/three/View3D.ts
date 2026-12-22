@@ -14,12 +14,13 @@ import {
 import type { Layers } from '../session';
 
 import { CAMERAS, type Camera, type DroneInfo, type DroneMode, type Host, type Ui3D } from './api';
-import { boardCut, buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
+import { boardHit, buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
 import {
   BREAKS, buildGrid, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, PLATE_LIFT, playerFloorZ, walkGrid,
   plastered, type Grid, type Panel, type Part,
 } from './level';
-import { blackMirror, type BoardHole, boardsGeometry, boardsMaterial, deployableShield, kibaBarrier, rim, steelTexture, talonShield } from './props';
+import { BOMB, GadgetModels, gadgetObject, withoutPanes } from './models';
+import { blackMirror, type BoardHit, boardsGeometry, boardsMaterial, deployableShield, KIBA_RADIUS, kibaBarrier, mirrorGlass, REAL_MIRROR, rim, setBreaks, steelTexture, talonShield } from './props';
 import { picturesOf } from './skins';
 import { PlayerBody } from './figure';
 
@@ -39,6 +40,7 @@ const COLORS = { hole: 0x111111, floorHole: 0x000000, shield: 0x3b4656 };
 const COVER_SIZE = { deployable: [1.05, 0.95], talon: [1.0, 1.3] } as const;
 /** Carried shields (width, height) in front of the player, and Le Roc extended. */
 const CARRIED = { up: [0.62, 1.0], extended: [0.8, 1.85] } as const;
+const DEFUSER = 0xffc83d; // the defuser's outline
 const DRONE_MODE_KEY = 'r6replay.viewer.droneMode', XRAY_KEY = 'r6replay.viewer.xray', PLAN_UNDER_KEY = 'r6replay.viewer.planUnder';
 const HEAD = 1.6;
 const FLY_SPEED = 6, FLY_SLOW = 1.5; // m/s
@@ -106,6 +108,14 @@ export class View3D {
   private sheets = new Map<string, number[]>(); // the way each surface the game makes faces, by its id (r6-maps format 16)
   private inputs: Record<string, Input> = {}; // the game's destruction inputs by id (r6-maps)
   private clipZ = 1e6;
+  /** What players set down that is not cover, and the defuser once planted. */
+  private placed: { obj: THREE.Object3D; g: Gadget }[] = [];
+  /** The game's own models of gadgets (Gadgets.glb); null until loaded, or when there are none. */
+  private models: GadgetModels | null = null;
+  /** Where the map's bombs stand, two for each site: position and heading (r6-maps format 17). */
+  private bombs: number[][] = [];
+  private bombObjects: THREE.Object3D[] = [];
+  private uPixel = { value: new THREE.Vector2(0.001, 0.001) };
   private drones: { g: Gadget; group: THREE.Group }[] = [];
   private drone: Gadget | null = null; // the drone the drone camera looks through
   private droneLook = { yaw: 0, pitch: 0 }; // "pov": the user's look around from the drone's facing, radians
@@ -173,6 +183,16 @@ export class View3D {
     this.setCamera('orbit');
     this.resize();
     this.raf = requestAnimationFrame(this.tick);
+    void this.loadGadgets();
+  }
+
+  private async loadGadgets() {
+    const buf = await this.host.gadgets().catch(() => null);
+    const models = buf ? await GadgetModels.load(buf).catch(() => null) : null;
+    if (this.disposed || !models) return;
+    this.models = models;
+    this.builtRev = -1; // the round again, with them
+    this.frame();
   }
 
   dispose() {
@@ -208,6 +228,7 @@ export class View3D {
   setPlanUnder(on: boolean) { this.planUnder = on; keep(PLAN_UNDER_KEY, on ? '1' : '0'); this.applyFloors(); this.dirty = true; this.frame(); }
 
   private lastShows = -1;
+  private outlined: boolean | null = null;
 
   setCamera(c: Camera) {
     const H = this.host.state();
@@ -332,6 +353,7 @@ export class View3D {
     if (!r.width || !r.height) return;
     this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1)); // sharper costs a lot of fill on big screens
     this.renderer.setSize(r.width, r.height, false);
+    this.uPixel.value.set(2 / r.width, 2 / r.height);
     this.canvas.style.width = `${r.width}px`;
     this.canvas.style.height = `${r.height}px`;
     this.camera.aspect = r.width / Math.max(1, r.height);
@@ -353,7 +375,9 @@ export class View3D {
     this.covers = [];
     this.effects = [];
     this.drones = [];
+    this.placed = [];
     this.lastFloor = -1;
+    this.outlined = null;
     if (this.drone && !S.gadgets.includes(this.drone)) this.drone = null; // another round
     const r = S.round;
     const clippingPlanes = this.clipPlanes;
@@ -382,13 +406,13 @@ export class View3D {
 
     for (const g of S.gadgets) {
       if (!g.drone) continue;
-      const group = makeDrone(colorOf(S, g.owner), clippingPlanes);
+      const group = this.droneObject(S, g);
       group.visible = false;
       this.roundGroup.add(group);
       this.drones.push({ g, group });
     }
 
-    for (const g of S.gadgets) if (g.shield) this.addCover(S, g);
+    for (const g of S.gadgets) if (g.shield) this.addCover(S, g); else if (!g.drone && !g.fortify) this.addPlaced(S, g);
 
     // reinforcements and barricades: oriented panels (anchors measured on Y11S4 exports: reinforcements at the
     // floor, barricades at the top of the opening; the object's own axes are Y up)
@@ -405,6 +429,10 @@ export class View3D {
       } else if (g.type === 'hatch cover') this.addBoards(g, new THREE.Quaternion(), size[0], size[1]);
       else this.addSteel(g, q, size);
     }
+
+    this.bombObjects = [];
+    this.placeBombs();
+    this.fitGates();
 
     // players
     for (const p of S.players) {
@@ -493,11 +521,84 @@ export class View3D {
     return mesh;
   }
 
+  /** A gadget as the game models it, where and how it was set down. Clouds, fires and the like have a shape only for the
+   * game's own sums: not drawn. */
+  private addPlaced(S: RoundState, g: Gadget) {
+    const model = /gas|fire|cloud|swarm|effect|pipe/iu.test(g.type) ? null : this.models?.of(g.asset);
+    if (!model) return;
+    const obj = gadgetObject(model, new THREE.Color(colorOf(S, g.owner) || '#ffffff'), this.clipPlanes, this.uPixel);
+    if (g.type === 'defuser') (obj.children[obj.children.length - 1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.color.set(DEFUSER);
+    if (g.rotation) obj.quaternion.set(g.rotation[0], g.rotation[1], g.rotation[2], g.rotation[3]);
+    else obj.rotation.z = (g.pos.yaw * Math.PI) / 180;
+    obj.position.set(g.pos.x, g.pos.y, g.pos.z);
+    obj.visible = false;
+    this.roundGroup.add(obj);
+    this.placed.push({ obj, g });
+  }
+
+  /** Each Surya Gate's lasers, across the doorway its projector hangs over. The replay gives only the projector (its +z
+   * points out of the wall), so the level says how wide and tall the opening is. */
+  private fitGates() {
+    for (const { obj, g } of this.placed) {
+      if (g.asset !== SURYA) continue;
+      const old = obj.getObjectByName('lasers') as THREE.LineSegments | undefined;
+      if (old) { old.removeFromParent(); old.geometry.dispose(); }
+      if (!this.model) continue;
+      const into = new THREE.Vector3(0, 0, -1).applyQuaternion(obj.quaternion).setZ(0).normalize();
+      if (!into.lengthSq()) continue;
+      const across = new THREE.Vector3(-into.y, into.x, 0), from = obj.position.clone().addScaledVector(into, 0.15);
+      const reach = (d: THREE.Vector3, drop: number) => this.rayLevel(from.clone().setZ(from.z - drop), d, 3, null);
+      const left = reach(across.clone().negate(), 0.6), right = reach(across, 0.6), down = reach(new THREE.Vector3(0, 0, -1), 0.1);
+      if (left == null || right == null || down == null) continue; // no opening there to close
+      const pts: THREE.Vector3[] = [], low = from.z - 0.1 - down, high = from.z;
+      const put = (a: number, z: number) => { pts.push(from.clone().addScaledVector(across, a).setZ(z)); };
+      for (let z = low + 0.06; z < high; z += 0.12) { put(-left, z); put(right, z); }
+      for (let a = -left + 0.06; a < right; a += 0.12) { put(a, low); put(a, high); }
+      obj.updateMatrixWorld(true);
+      const inside = obj.matrixWorld.clone().invert();
+      const grid = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts.map((p) => p.applyMatrix4(inside))),
+        new THREE.LineBasicMaterial({ color: LASER, transparent: true, opacity: 0.75, depthWrite: false, clippingPlanes: this.clipPlanes }));
+      grid.name = 'lasers';
+      obj.add(grid);
+    }
+    this.dirty = true;
+  }
+
+  /** The two bombs of the site being played: of the map's, the ones nearest to where the defenders start. */
+  private placeBombs() {
+    for (const o of this.bombObjects.splice(0)) o.removeFromParent();
+    const S = this.builtRound, model = this.models?.of(BOMB);
+    if (!S || !model || !/bomb/iu.test(`${S.round.gamemode?.name ?? ''}`)) return;
+    for (const [x, y, z, yaw] of siteBombs(S, this.bombs)) {
+      const obj = gadgetObject(model, new THREE.Color(DEFUSER), this.clipPlanes, this.uPixel);
+      obj.position.set(x, y, z);
+      obj.rotation.z = yaw;
+      obj.children[obj.children.length - 1].visible = this.outlined ?? true;
+      this.roundGroup.add(obj);
+      this.bombObjects.push(obj);
+    }
+  }
+
+  private droneObject(S: RoundState, g: Gadget): THREE.Group {
+    const model = this.models?.of(g.asset);
+    if (!model) return makeDrone(colorOf(S, g.owner), this.clipPlanes);
+    const group = new THREE.Group(), obj = gadgetObject(model, new THREE.Color(colorOf(S, g.owner)), this.clipPlanes, this.uPixel);
+    obj.rotation.z = -Math.PI / 2; // the game's things face +y, and a drone's heading is from +x
+    group.add(obj);
+    return group;
+  }
+
   /** A deployable shield, a Talon-8, a Kiba Barrier or a Black Mirror, edged in its owner's team colour, so who can
    * fight from behind it reads at a glance. */
   private addCover(S: RoundState, g: Gadget) {
     const team = new THREE.Color(colorOf(S, g.owner)), clip = this.clipPlanes;
-    const obj = g.shield === 'mirror' ? blackMirror(team, clip) : g.shield === 'kiba' ? kibaBarrier(team, clip)
+    // the game's own shape when it is built. A Kiba Barrier's stands 3.09 m across before it is posed; bullets stop on one
+    // up to 1.18 m from its middle. A mirror keeps our glass: the game's file has it solid black from both sides
+    const own = this.models?.of(g.asset), model = own && g.shield === 'mirror' ? withoutPanes(own) : own;
+    const real = model && gadgetObject(model, team, clip, this.uPixel, g.shield !== 'mirror');
+    if (real && g.shield === 'kiba') real.scale.set(KIBA_RADIUS / 1.545, KIBA_RADIUS / 1.545, 1);
+    if (real && g.shield === 'mirror') real.add(...mirrorGlass(clip, REAL_MIRROR));
+    const obj = real ? real : g.shield === 'mirror' ? blackMirror(team, clip) : g.shield === 'kiba' ? kibaBarrier(team, clip)
       : g.shield === 'talon' ? talonShield(...COVER_SIZE.talon, team, clip) : deployableShield(...COVER_SIZE.deployable, team, clip);
     if (g.rotation) obj.quaternion.set(g.rotation[0], g.rotation[1], g.rotation[2], g.rotation[3]);
     obj.position.set(g.pos.x, g.pos.y, g.pos.z);
@@ -532,8 +633,6 @@ export class View3D {
     group.visible = false;
     group.userData.size = [w, h];
     this.roundGroup.add(group);
-    const wood = (group.children[0] as THREE.Mesh).material as THREE.Material;
-    if (g.broken) wood.userData.setFall(g.end, w / 2);
     this.fortify.push({ mesh: group, g });
   }
 
@@ -563,31 +662,32 @@ export class View3D {
       (line.material as THREE.Material).dispose();
       f.mesh.userData.size = [w, tall];
     }
+    this.breakBoards(); // (new boards: whole until told)
     this.dirty = true;
   }
 
-  /** Opens the holes the round's cuts made in each barricade and hatch cover, on its own boards. A barricade put up again
-   * in the same doorway is another object, so it starts whole. */
+  /** Breaks each barricade and hatch cover plank by plank where the round's cuts hit it. One put up again in the same
+   * doorway is another object, so it starts whole. */
   private breakBoards() {
     const S = this.builtRound;
     if (!S) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const byObject = new Map<string, any[]>();
     for (const c of S.round.cuts || []) if (c.on === 'barricade' || c.on === 'hatch cover') { const k = String(c.object), l = byObject.get(k); if (l) l.push(c); else byObject.set(k, [c]); }
-    const at = new THREE.Vector3(), turn = new THREE.Quaternion();
+    const at = new THREE.Vector3(), way = new THREE.Vector3(), turn = new THREE.Quaternion();
     for (const f of this.fortify) {
-      const set = ((f.mesh.children[0] as THREE.Mesh | undefined)?.material as THREE.Material | undefined)?.userData.setHoles as ((l: BoardHole[]) => void) | undefined;
-      if (!set) continue;
+      const size = f.mesh.userData.size as [number, number] | undefined;
+      if (!size) continue;
       turn.copy(f.mesh.quaternion).invert();
-      const holes: BoardHole[] = [];
+      const hits: BoardHit[] = [];
       for (const c of byObject.get(f.g.entity ?? '') || []) {
-        // (the sizes come with the 3D level: without one, boards stay whole until they fall)
-        const size = boardCut(this.inputs[c.source], c.scale || 1);
-        if (!size) continue;
+        const hit = boardHit(c, this.inputs[c.source]);
+        if (!hit) continue;
         at.set(c.position.x, c.position.y, c.position.z).sub(f.mesh.position).applyQuaternion(turn);
-        holes.push({ x: at.x, y: at.y, rx: size[0], ry: size[1], t: c.time.time });
+        if (c.direction) way.set(c.direction.x, c.direction.y, c.direction.z).applyQuaternion(turn); else way.set(0, 0, -1);
+        hits.push({ ...hit, x: at.x, y: at.y, t: c.time.time, from: way.z > 0 ? -1 : 1 });
       }
-      set(holes);
+      setBreaks(f.mesh.children[0] as THREE.Mesh, hits, size[0], size[1], f.g.broken ? f.g.end : null);
     }
   }
 
@@ -890,6 +990,14 @@ export class View3D {
       if (f.g.broken) f.mesh.children[1].visible = up; // broken boards leave stubs, without the line of what can break
     }
     for (const c of this.covers) c.obj.visible = t >= c.g.start && t <= c.g.end; // cover too: who can fight from behind it
+    for (const c of this.placed) {
+      c.obj.visible = t >= c.g.start && t <= c.g.end && (o.gadgets || c.g.type === 'defuser');
+      if (c.obj.visible && c.g.samples) { const p = gadgetPos(c.g, t); c.obj.position.set(p.x, p.y, p.z); }
+    }
+    if (this.outlined !== o.outlines) {
+      this.outlined = o.outlines;
+      this.roundGroup.traverse((x) => { if (x.name === 'outline') x.visible = o.outlines; });
+    }
 
     let followInfo: Info | null = null;
     for (const fig of this.players.values()) {
@@ -1257,6 +1365,7 @@ export class View3D {
         this.objects = new Set(((ex.r6maps && ex.r6maps.objects) || []).map(String));
         this.sheets = new Map(((ex.r6maps && ex.r6maps.sheets) || []).map((x: { entity: string; normal: number[] }) => [String(x.entity), x.normal]));
         this.inputs = (ex.r6maps && ex.r6maps.inputs) || {};
+        this.bombs = (ex.r6maps && ex.r6maps.bombs) || [];
         root.updateMatrixWorld(true);
         markRaised(this.panels, levelParts(root), r6?.format ?? 0);
         const slabs = this.panels.filter(isSlab).slice(0, 128);
@@ -1282,11 +1391,13 @@ export class View3D {
   private setModel(m: { name: string; scene: THREE.Object3D } | null) {
     (this.model?.scene.userData.pictures as THREE.Texture | undefined)?.dispose();
     clear(this.mapGroup);
-    if (!m) { this.grid = null; this.parts = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.sheets = new Map(); this.inputs = {}; this.U.uSlabCount.value = 0; }
+    if (!m) { this.grid = null; this.parts = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.sheets = new Map(); this.inputs = {}; this.bombs = []; this.U.uSlabCount.value = 0; }
     this.model = m;
     if (m) this.mapGroup.add(m.scene);
     this.applyFloors();
     this.fitFortify();
+    this.placeBombs();
+    this.fitGates();
     this.rebuildCuts();
     this.dirty = true;
     this.emitUi(this.droneInfo(null));
@@ -1356,6 +1467,27 @@ function makeDrone(color: string, clippingPlanes: THREE.Plane[]) {
   nose.position.set(0.12, 0, 0.03);
   group.add(body, nose);
   return group;
+}
+
+/** A Surya Gate's projector, and the colour of its lasers. */
+const SURYA = 'BDCE5F3C', LASER = 0xffb340;
+
+/** The two bombs of the site being played. A site's stand on one floor, so of every bomb with its nearest neighbour
+ * there, the pair nearest to the middle of the defenders' first positions (a floor up or down counts as 12 m more). */
+function siteBombs(S: RoundState, bombs: number[][]): number[][] {
+  const from = S.players.filter((p) => p.team === 'Defense' && p.samples.length).map((p) => p.samples[0]);
+  if (!from.length) return [];
+  const mid = (k: 'x' | 'y' | 'z') => from.map((s) => s[k]).sort((a, b) => a - b)[Math.floor(from.length / 2)];
+  const [x, y, z] = [mid('x'), mid('y'), mid('z')];
+  const off = (b: number[]) => Math.hypot(b[0] - x, b[1] - y) + 3 * Math.abs(b[2] - z);
+  let best: number[][] = [], least = Infinity;
+  for (const [i, a] of bombs.entries()) for (const b of bombs.slice(i + 1)) {
+    const apart = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (Math.abs(a[2] - b[2]) > 1.5 || apart < 2) continue; // (maps list some bombs twice)
+    const d = off(a) + off(b) + apart;
+    if (d < least) [best, least] = [[a, b], d];
+  }
+  return best;
 }
 
 function eyeHeight(stance: number) {

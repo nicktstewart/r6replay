@@ -99,7 +99,7 @@ this.
 
 - **Level:** structure, ground, plates and furniture block sight; glass, railings and decor do not. Soft-wall and
   hatch panels open where the round's holes, charges, shotgun and melee cuts reach them by that time. A barricade
-  blocks until it has three cuts.
+  blocks except within 25 cm of a plank that is gone.
 - **Seeing:** eye at 1.6, 1.1 or 0.35 m by stance, ±0.15 m to the sides, 0.4 m to the lean's side when leaning
   (lean +1 is right of the view). Of fights with a hit, about 80 % have the shooter seeing the target at the first
   shot; most of the rest are shots through walls and floors.

@@ -27,6 +27,7 @@ export async function invoke<T>(cmd: string, args?: unknown, opts?: { headers?: 
     case 'sight_version': return 1 as T;
     // the level built by the app, read from the app data folder (levels/<Map>.glb; dev only, never copied anywhere)
     case 'maps_level': return (await get(`/__preview/levels/${String(a.map).replace(/Y\d+$/u, '').replace(/([a-z])([A-Z])/gu, '$1-$2')}.glb`)) as T;
+    case 'maps_gadgets': return (await get('/__preview/levels/Gadgets.glb')) as T;
     case 'maps_plans': {
       const r = await fetch('/__plans/plans.json');
       if (!r.ok) return null as T;

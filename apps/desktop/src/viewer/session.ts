@@ -16,12 +16,12 @@ type RoundFile = {
   status: 'queued' | 'parsing' | 'done' | 'error'; json: string | null; summary: Summary | null; error?: string; promise?: Promise<void>;
 };
 
-export const LAYER_IDS = ['trails', 'aim', 'names', 'others', 'killLines', 'shots', 'effects', 'pings', 'gadgets', 'fortify', 'bullets', 'blood', 'heatmap'] as const;
+export const LAYER_IDS = ['trails', 'aim', 'names', 'others', 'killLines', 'shots', 'effects', 'pings', 'gadgets', 'outlines', 'fortify', 'bullets', 'blood', 'heatmap'] as const;
 export type LayerId = typeof LAYER_IDS[number];
 export type Layers = Record<LayerId, boolean>;
 const LAYER_DEFAULTS: Layers = {
   trails: true, aim: true, names: true, others: true, killLines: true, shots: true, effects: true, pings: true,
-  gadgets: true, fortify: false, bullets: false, blood: true, heatmap: false,
+  gadgets: true, outlines: true, fortify: false, bullets: false, blood: true, heatmap: false,
 };
 export const FEED_KINDS = ['kill', 'down', 'revive', 'defuser', 'gadget'] as const;
 export type FeedKind = typeof FEED_KINDS[number];

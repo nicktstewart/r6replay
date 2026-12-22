@@ -93,8 +93,65 @@ struct Barricade {
     c: V3,
     h: V3,
     ax: [V3; 3],
-    /// opened by this many cuts from these times (sorted)
-    cuts: Vec<f32>,
+    /// planks across, and each plank that broke (row * across + place) with when
+    edges: &'static [f32],
+    gone: HashMap<usize, f32>,
+}
+
+/// Barricades break plank by plank, as in the viewer (props.ts, `breakPlanks`, which says how this was measured): rows of
+/// 14.45 cm from 1.25 cm under the top, and where a row's planks end across a barricade `w` metres wide.
+const ROW: f32 = 0.1445;
+const ROW_TOP: f32 = 0.0125;
+fn plank_edges(w: f32) -> &'static [f32] {
+    if w < 1.3 { &[-0.45, -0.2, 0.2, 0.45] } else if w < 1.8 { &[-0.55, -0.2, 0.2, 0.55] } else if w < 2.4 { &[-0.95, -0.6, -0.2, 0.2, 0.6, 0.95] } else { &[-1.13, -0.7, -0.24, 0.24, 0.7, 1.13] }
+}
+fn plank_row(y: f32) -> usize { ((-y - ROW_TOP) / ROW).max(0.0) as usize }
+fn plank_col(edges: &[f32], x: f32) -> usize { edges.iter().filter(|&&e| x > e).count() }
+
+/// One hit on a barricade: x across, y up from its top edge. `plank`: the replay's id of the plank a bullet hit;
+/// `reach`: half sizes of what a knife or a blast breaks at once; `strong`: one bullet takes the plank.
+struct BoardHit { t: f32, x: f32, y: f32, plank: Option<u64>, strong: bool, reach: Option<(f32, f32)> }
+
+/// When each plank goes: with its second bullet, its first strong one, or the knife or blast that reaches it.
+fn break_planks(mut hits: Vec<BoardHit>, edges: &[f32]) -> HashMap<usize, f32> {
+    let n = edges.len() + 1;
+    let (mut gone, mut once, mut place) = (HashMap::new(), std::collections::HashSet::new(), HashMap::new());
+    hits.sort_by(|a, b| a.t.total_cmp(&b.t));
+    for h in hits {
+        if let Some((rx, ry)) = h.reach {
+            for r in plank_row(h.y + ry)..=plank_row(h.y - ry) {
+                for c in plank_col(edges, h.x - rx)..=plank_col(edges, h.x + rx) { gone.entry(r * n + c).or_insert(h.t); }
+            }
+            continue;
+        }
+        let here = plank_row(h.y) * n + plank_col(edges, h.x);
+        // hits near a plank's end: the plank its first hit was on (1 and 2 are single doors' posts, whole)
+        let p = h.plank.map(|id| *place.entry(id).or_insert(here)).unwrap_or(here);
+        let key = match h.plank { Some(id) if id > 2 => (0, id), _ => (1, p as u64) };
+        if h.strong || !once.insert(key) { gone.entry(p).or_insert(h.t); }
+    }
+    gone
+}
+
+impl Barricade {
+    /// Whether it stands between a and b at t: a line through a plank that is gone passes.
+    fn blocks(&self, a: V3, b: V3, t: f32) -> bool {
+        if t < self.from || t > self.to { return false; }
+        let (d, la) = (b.sub(a), a.sub(self.c));
+        let lo = v3(la.dot(self.ax[0]), la.dot(self.ax[1]), la.dot(self.ax[2]));
+        let ld = v3(d.dot(self.ax[0]), d.dot(self.ax[1]), d.dot(self.ax[2]));
+        let bb = Aabb { min: self.h.mul(-1.0), max: self.h };
+        let Some((t0, t1)) = bb.segment(lo, v3(1.0 / ld.x, 1.0 / ld.y, 1.0 / ld.z), 1.0) else { return false };
+        if t0 <= 1e-3 || t1 >= 1.0 - 1e-3 { return false; }
+        let at = lo.add(ld.mul((t0 + t1) / 2.0));
+        // An eye's place is a guess to some 25 cm, so a gap this close is looked through. Of 541 sides with a hit, 91 %
+        // see their enemy then; opening the whole barricade after 3 hits gave 92 %, but most of the difference is fights
+        // that began through whole boards, which broke within the next second (2026-12-22).
+        let near = 0.25;
+        let y = at.y - self.h.y;
+        !(plank_row(y + near)..=plank_row(y - near)).any(|r| (plank_col(self.edges, at.x - near)..=plank_col(self.edges, at.x + near))
+            .any(|c| self.gone.get(&(r * (self.edges.len() + 1) + c)).is_some_and(|&g| g <= t)))
+    }
 }
 
 /// A recorded hole, for opening solid geometry it lies on (floors over plates, walls the level keeps whole).
@@ -110,6 +167,9 @@ pub struct Round {
     /// reinforced panels: when, and the reinforcement's middle
     reinforced: Vec<(f32, V3)>,
 }
+
+/// A knife's destruction input.
+const KNIFE: u64 = 34118943362;
 
 fn quat_axis(q: &[f32], v: V3) -> V3 {
     // r6-dissect writes rotations as (x, y, z, w)
@@ -196,15 +256,15 @@ impl Round {
             let rect = h.get("gadget").filter(|g| !g.is_null()).map(|_| (f(&h["width"]) / 2.0, f(&h["height"]) / 2.0));
             openings.entry(pe).or_default().push(Opening::Discs { t, o, n: pos(&h["normal"]), u: pos(&h["u"]), v: pos(&h["v"]), discs, rect });
         }
-        let mut barricade_cuts: HashMap<u64, Vec<f32>> = HashMap::new();
+        let mut barricade_cuts: HashMap<u64, Vec<(f32, V3, Option<u64>, u64, f32)>> = HashMap::new();
         for c in d["cuts"].as_array().cloned().unwrap_or_default() {
             let Some(t) = time(&c["time"]) else { continue };
             let obj = c["object"].as_u64().unwrap_or(0);
+            let src: u64 = c["source"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0);
             if c["on"].as_str() != Some("map") {
-                barricade_cuts.entry(obj).or_default().push(t);
+                barricade_cuts.entry(obj).or_default().push((t, pos(&c["position"]), c["type"].as_u64(), src, c["scale"].as_f64().unwrap_or(1.0) as f32));
                 continue;
             }
-            let src: u64 = c["source"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0);
             let Some(inp) = level.inputs.get(&src) else { continue };
             // bullets leave pinholes: only charges, grenades, shotguns and melee open a sightline by a cut
             if inp.strength < 1000.0 || inp.reach < 0.15 { continue; }
@@ -231,9 +291,19 @@ impl Round {
             let drop = level.solid.first_hit(top.sub(v3(0.0, 0.0, 0.05)), top.sub(v3(0.0, 0.0, 2.6))).map(|x| 0.05 + x * 2.55).unwrap_or(2.2).clamp(0.8, 2.6);
             let w = e["width"].as_f64().map(|x| x as f32).unwrap_or(1.2);
             let c = top.sub(v3(0.0, 0.0, drop / 2.0));
-            let mut cuts = barricade_cuts.remove(&e["entity"].as_u64().unwrap_or(0)).unwrap_or_default();
-            cuts.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            barricades.push(Barricade { from, to, c, h: v3(w / 2.0, drop / 2.0, 0.08), ax: [across.norm(), v3(0.0, 0.0, 1.0), through.norm()], cuts });
+            let hits = barricade_cuts.remove(&e["entity"].as_u64().unwrap_or(0)).unwrap_or_default().into_iter().filter_map(|(t, p, plank, src, scale)| {
+                let (at, input) = (p.sub(top), level.inputs.get(&src));
+                let strength = input.map(|i| i.strength).unwrap_or(0.0);
+                let plank = plank.filter(|&id| id < u32::MAX as u64);
+                let reach = match (plank, input) {
+                    (Some(_), _) => None,
+                    (None, Some(i)) if src != KNIFE => { if strength < 100.0 { return None; } Some((i.half.0 * scale, i.half.1 * scale)) }
+                    _ => Some((0.1, 0.1)),
+                };
+                Some(BoardHit { t, x: at.dot(across.norm()), y: at.z, plank, strong: strength >= 500.0, reach })
+            }).collect();
+            let edges = plank_edges(w);
+            barricades.push(Barricade { from, to, c, h: v3(w / 2.0, drop / 2.0, 0.08), ax: [across.norm(), v3(0.0, 0.0, 1.0), through.norm()], edges, gone: break_planks(hits, edges) });
         }
         let reinforced = d["entities"].as_array().cloned().unwrap_or_default().iter()
             .filter(|e| e["type"].as_str() == Some("reinforcement"))
@@ -273,17 +343,7 @@ impl Round {
     pub fn clear(&self, level: &Level, a: V3, b: V3, t: f32) -> bool {
         let d = b.sub(a);
         let inv = v3(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
-        for bar in &self.barricades {
-            if t < bar.from || t > bar.to { continue; }
-            // 3 or more cuts make a peek hole: count it as open (the replay does not say where)
-            if bar.cuts.iter().filter(|&&c| c <= t).count() >= 3 { continue; }
-            // the segment in the barricade's frame
-            let la = a.sub(bar.c);
-            let lo = v3(la.dot(bar.ax[0]), la.dot(bar.ax[1]), la.dot(bar.ax[2]));
-            let ld = v3(d.dot(bar.ax[0]), d.dot(bar.ax[1]), d.dot(bar.ax[2]));
-            let bb = Aabb { min: bar.h.mul(-1.0), max: bar.h };
-            if bb.segment(lo, v3(1.0 / ld.x, 1.0 / ld.y, 1.0 / ld.z), 1.0).is_some_and(|(t0, t1)| t0 > 1e-3 && t1 < 1.0 - 1e-3) { return false; }
-        }
+        if self.barricades.iter().any(|bar| bar.blocks(a, b, t)) { return false; }
         for p in &level.panels {
             if let Some(r) = p.bb.segment(a, inv, 1.0) {
                 if r.0 > 1e-3 && r.1 < 1.0 - 1e-3 && !self.panel_open(p.entity, a, b, r, t) { return false; }
@@ -364,14 +424,7 @@ impl Round {
     pub fn blocker(&self, level: &Level, a: V3, b: V3, t: f32) -> &'static str {
         let d = b.sub(a);
         let inv = v3(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
-        for bar in &self.barricades {
-            if t < bar.from || t > bar.to || bar.cuts.iter().filter(|&&c| c <= t).count() >= 3 { continue; }
-            let la = a.sub(bar.c);
-            let lo = v3(la.dot(bar.ax[0]), la.dot(bar.ax[1]), la.dot(bar.ax[2]));
-            let ld = v3(d.dot(bar.ax[0]), d.dot(bar.ax[1]), d.dot(bar.ax[2]));
-            let bb = Aabb { min: bar.h.mul(-1.0), max: bar.h };
-            if bb.segment(lo, v3(1.0 / ld.x, 1.0 / ld.y, 1.0 / ld.z), 1.0).is_some_and(|(t0, t1)| t0 > 1e-3 && t1 < 1.0 - 1e-3) { return "barricade"; }
-        }
+        if self.barricades.iter().any(|bar| bar.blocks(a, b, t)) { return "barricade"; }
         for p in &level.panels {
             if let Some(r) = p.bb.segment(a, inv, 1.0) {
                 if r.0 > 1e-3 && r.1 < 1.0 - 1e-3 && !self.panel_open(p.entity, a, b, r, t) { return "panel"; }

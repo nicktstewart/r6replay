@@ -68,6 +68,8 @@ export type Gadget = {
   shield?: 'deployable' | 'talon' | 'kiba' | 'mirror';
   /** A barricade's width in metres: its doorway's or window's. */
   width?: number;
+  /** What the object is, as the replay numbers it: names the game's own model of it (three/models.ts). */
+  asset?: string;
   /** The object's id in the replay, which `cuts` name. */
   entity?: string;
   /** A barricade or hatch cover that was broken down (`end` is when). */
@@ -321,7 +323,7 @@ function buildGadgets(round: Raw): Gadget[] {
     const last = samples[samples.length - 1];
     out.push({
       type, owner: e.owner || e.ownerGuess || '', start, end: broken ? fell : endT == null ? Infinity : endT,
-      entity: e.entity === undefined ? undefined : String(e.entity), broken,
+      entity: e.entity === undefined ? undefined : String(e.entity), asset: e.asset || undefined, broken,
       shield: deployable ? 'deployable' : type === 'Talon-8 Shield' ? 'talon' : type === 'Kiba Barrier' ? 'kiba' : mirror ? 'mirror' : undefined, width: e.width || undefined,
       removed: !!e.removed, pos: { x: p.x, y: p.y, z: p.z, yaw: (deployable || /shield/iu.test(type)) && placedYaw != null ? placedYaw : last ? last.yaw : placedYaw ?? 0 }, rotation: e.rotation || null,
       // drones keep their path even when they only turn on the spot: the drone camera looks where they face

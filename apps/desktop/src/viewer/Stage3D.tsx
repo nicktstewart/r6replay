@@ -15,8 +15,8 @@ export const view3d: { current: View3D | null } = { current: null };
 // the web app has no 3D view: WEB is a build-time constant, so three.js is left out of its build
 const load3d = WEB ? null : () => import('./three/View3D');
 
-async function level(map: string): Promise<ArrayBuffer | null> {
-  const r = await invoke<ArrayBuffer | number[] | Uint8Array | null>('maps_level', { map });
+async function bytesOf(cmd: string, args?: Record<string, unknown>): Promise<ArrayBuffer | null> {
+  const r = await invoke<ArrayBuffer | number[] | Uint8Array | null>(cmd, args);
   if (!r) return null;
   const bytes = r instanceof Uint8Array ? r : new Uint8Array(r as ArrayBuffer);
   if (!bytes.byteLength) return null;
@@ -41,7 +41,8 @@ export function Stage3D({ onUi, onReady }: { onUi: (u: Ui3D) => void; onReady: (
           setFollow: (n) => viewer.setFollow(n),
           ui: onUi,
           status: (msg) => viewer.setStatus(t('Could not load the 3D map: {error}', { error: msg })),
-          level,
+          level: (map) => bytesOf('maps_level', { map }),
+          gadgets: () => bytesOf('maps_gadgets'),
         });
       } catch (e) {
         viewer.setStatus(t('The 3D view could not start: {error}', { error: String((e as Error).message ?? e) }));

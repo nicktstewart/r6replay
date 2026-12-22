@@ -5,7 +5,9 @@ Reinforced walls, barricades, Mira's Black Mirrors, Azami's barriers and shields
 Rugs and display cases are no longer shown as hatches.
 Rounds open in 2D unless you last used 3D.
 Soft walls in 3D now reach the ceiling, and bullet holes open where the game opens them.
-Floors, carpets, ceilings and stair panels are all there in 3D, outdoor ground too, and signs show their real pictures.
-Barricades break in 3D: knife and bullet holes, and boards that come down when they did in the round.
+Floors, carpets, ceilings and stair panels are all there in 3D, outdoor ground too.
+Barricades break plank by plank in 3D, as in the game.
+Every gadget, drone, bomb and the defuser shows in 3D with the game's own shape, and an outline you can turn off under Layers.
+Missing desks, tables and other furniture are back in 3D, and objects wear the right materials.
 Players in 3D are figures that stand, crouch, lie down, lean, aim, sprint, reload and rappel as they did.
 Rebuild your 3D maps once in Settings to get all of this.

@@ -18,6 +18,8 @@ export type Host = {
   status(msg: string): void;
   /** The level built from the user's game for this map (desktop), or null. */
   level(map: string): Promise<ArrayBuffer | null>;
+  /** The game's models of gadgets, built with the levels, or null. */
+  gadgets(): Promise<ArrayBuffer | null>;
 };
 /** The drone camera's panel: which drone, whose, when, and who is in its camera's line of sight. */
 export type DroneInfo = {

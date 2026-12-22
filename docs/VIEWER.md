@@ -34,12 +34,18 @@ Rounds open in 2D unless the user last used 3D.
 `skins.ts`): each vertex names a layer of one compressed texture array and a paint, and overlays (signs, cracks, leaves)
 are cut out where their picture ends. Without the graphics card's S3TC support a surface shows its average colour.
 Levels before format 13 get plain colours (`PART_COLORS`). From format 16 floors, ceilings, carpets and the low walls beside
-stairs are the game's own (`boards`, `sheet`), and signs and cracks (`decal`) open with the wall they lie on.
+stairs are the game's own (`boards`, `sheet`). From format 17 signs and cracks are left out.
 
 **What can be broken** wears no colour of its own: an amber outline (`BREAKS`) runs round every soft wall panel, hatch and
 barricade.
 
-**What players put up** is built in `props.ts` from simple shapes, nothing from the game: reinforcements in ribbed steel
+**Gadgets** wear the game's own models (`models.ts`, from `Gadgets.glb`, which r6-maps builds from the user's install beside
+the levels; `maps_gadgets`): everything placed that has a name and a model, drones, the defuser and the two bombs of the
+site being played (`siteBombs`: the pair nearest to where the defenders start, right for 199 of 200 plants). Each has an
+outline in its owner's team colour (yellow for the defuser and bombs), which the layer "Outlines around gadgets (3D)" turns
+off. Surya Gates get their laser grid, sized to the doorway by the level (`fitGates`); the replay does not say when one is off.
+
+**What players put up** without those models is built in `props.ts` from simple shapes: reinforcements in ribbed steel
 with a red frame, sized to their panel; barricades as boards, as wide as the replay says and as tall as the level's
 opening (`fitBarricades`), broken as the replay says (below); deployable shields and Talon-8s. In their owner's team colour:
 - Black Mirrors (r6-dissect's "Mira gadget", kind 146): clear from the side Mira set them from (their own +z), black
@@ -55,8 +61,11 @@ The round on the floor plans laid flat at each floor's height, or in the level b
 (`maps_level`; it never leaves the computer), with the round's holes and blasts cut into soft walls, hatches and
 floors.
 
-**Barricades** break in splinters where the replay's cuts hit them (`breakBoards`, sized by `boardCut`: a knife hit opens a
-0.7 x 0.6 m hole, bullets pinholes) and come down when the game marks the object collapsed (`cutObjects`), leaving stubs
+**Barricades** break plank by plank (`breakPlanks` in `props.ts`), measured on 3,896 barricades hit in 681 rounds
+(2026-12-22): rows 14.45 cm tall, three planks across a single door or window and five across a double one, plus stubs on
+the posts. A plank goes with its second bullet, or its first of strength 500 and more; a knife takes the planks within
+10 cm of its point (2, 3, 4 or 6). The whole barricade goes with 3 knife hits or 20 bullets, or when vaulted, which the game
+records itself: they come down when it marks the object collapsed (`cutObjects`), leaving stubs
 at the sides. In 120 rounds players crossed a barricade 887 times: 861 after its collapse, 11 after it was removed, 15
 through two knife holes one over the other, none through a whole one (2026-12-22).
 

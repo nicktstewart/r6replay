@@ -64,80 +64,134 @@ const woodTexture = () => (wood ??= Object.assign(canvasTexture(512, 512, (c) =>
   }
 }), { userData: { shared: true } }));
 
-/** A hole in a barricade: its middle on the boards (x across, y up from their top edge), half sizes and when it opens. */
-export type BoardHole = { x: number; y: number; rx: number; ry: number; t: number };
-const BOARD_HOLES = 96;
+// Barricades break plank by plank. Measured on 3,900 barricades hit in 681 rounds (2026-12-22): rows 14.45 cm tall from
+// 1.25 cm under the top; across, a stub on each post and three planks between them on single doors and windows, five on
+// double ones. Bullets name the plank they hit (a cut's `type`), a knife its point.
+const ROW = 0.1445, ROW_TOP = 0.0125;
+/** Where a row's planks end, across a barricade `w` metres wide. */
+export function plankEdges(w: number): number[] {
+  return w < 1.3 ? [-0.45, -0.2, 0.2, 0.45] : w < 1.8 ? [-0.55, -0.2, 0.2, 0.55] : w < 2.4 ? [-0.95, -0.6, -0.2, 0.2, 0.6, 0.95] : [-1.13, -0.7, -0.24, 0.24, 0.7, 1.13];
+}
+const planksIn = (w: number) => plankEdges(w).length + 1; // the stubs too
+/** The planks (row x planks across + place) that a box of half sizes `rx`, `ry` around a point reaches. */
+export function planksAt(x: number, y: number, w: number, h: number, rx = 0, ry = 0): number[] {
+  const e = plankEdges(w), n = planksIn(w), rows = Math.max(1, Math.ceil((h - ROW_TOP) / ROW)), out: number[] = [];
+  const row = (v: number) => Math.min(rows - 1, Math.max(0, Math.floor((-v - ROW_TOP) / ROW))), col = (v: number) => e.filter((k) => v > k).length;
+  for (let r = row(y + ry); r <= row(y - ry); r++) for (let c = col(x - rx); c <= col(x + rx); c++) out.push(r * n + c);
+  return out;
+}
+const isStub = (plank: number, w: number) => { const c = plank % planksIn(w); return c === 0 || c === planksIn(w) - 1; };
 
-/** Boards nailed over an opening of `w` by `h` metres, hanging from its top: uneven boards, gaps between them, and two
- * battens on each side. */
+/** One hit on a barricade, on its own boards (x across, y up from the top edge). `plank`: the replay's id of the plank a
+ * bullet hit. `reach`: half sizes of what it breaks at once (a knife, a blast); `strong`: one hit takes the plank.
+ * `from`: which side it came from (1 or -1), so planks fly the other way. */
+export type BoardHit = { t: number; x: number; y: number; plank?: number; strong?: boolean; reach?: [number, number]; from: number };
+const PINS = 48;
+/** When each plank goes (time, and the way it flies), and the bullet holes in planks still up. A plank goes with its
+ * second bullet, or its first from a shotgun or a heavy rifle; a knife takes every plank within its reach. */
+export function breakPlanks(hits: BoardHit[], w: number, h: number): { gone: Map<number, [number, number]>; pins: { x: number; y: number; t: number }[] } {
+  const gone = new Map<number, [number, number]>(), once = new Set<string>(), place = new Map<string, number>(), pins: { x: number; y: number; t: number }[] = [];
+  const take = (p: number, q: BoardHit) => { if (!gone.has(p)) gone.set(p, [q.t, -q.from]); };
+  for (const q of [...hits].sort((a, b) => a.t - b.t)) {
+    if (q.reach) { for (const p of planksAt(q.x, q.y, w, h, q.reach[0], q.reach[1])) take(p, q); continue; }
+    const id = q.plank === undefined ? '' : `#${q.plank}`;
+    const p = (id && place.get(id)) || planksAt(q.x, q.y, w, h)[0]; // hits near an end: the plank its first hit was on
+    const key = id && id !== '#1' && id !== '#2' ? id : `@${p}`; // (1 and 2 are single doors' posts, whole)
+    if (id) place.set(id, p);
+    pins.push({ x: q.x, y: q.y, t: q.t });
+    if (q.strong || once.has(key)) take(p, q); else once.add(key);
+  }
+  return { gone, pins };
+}
+
+/** Planks nailed over an opening of `w` by `h` metres, hanging from its top, between two posts. Each vertex has its
+ * plank's number, middle and seed (`aPlank`), which `setBreaks` turns into when it goes (`aGone`). */
 export function boardsGeometry(w: number, h: number): THREE.BufferGeometry {
-  const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
-  const box = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, shade: number, along: boolean, seed: number, tilt = 0) => {
+  const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [], plank: number[] = [];
+  const box = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, shade: number, along: boolean, seed: number, id: number, ends?: [number, number]) => {
     const g = new THREE.BoxGeometry(sx, sy, sz);
-    if (tilt) g.rotateZ(tilt);
-    g.translate(cx, cy, cz);
     const p = g.attributes.position, base = pos.length / 3, du = noise(seed) * 3, dv = noise(seed + 9) * 3;
     for (let i = 0; i < p.count; i++) {
-      pos.push(p.getX(i), p.getY(i), p.getZ(i));
-      const [a, b] = along ? [p.getX(i), p.getY(i)] : [p.getY(i), p.getX(i)];
+      // broken ends: each joint slants its own way
+      const x = p.getX(i) + cx + (ends ? ends[p.getX(i) < 0 ? 0 : 1] * (p.getY(i) < 0 ? -1 : 1) : 0), y = p.getY(i) + cy;
+      pos.push(x, y, p.getZ(i) + cz);
+      const [a, b] = along ? [x, y] : [y, x];
       uv.push(a / 1.2 + du, b / 1.2 + p.getZ(i) + dv);
       col.push(shade, shade * 0.98, shade * 0.95);
+      plank.push(id, cx, cy, noise(seed + 61));
     }
     for (const i of g.index!.array) idx.push(i + base);
     g.dispose();
   };
-  const n = Math.max(3, Math.round(h / 0.21)), each = h / n;
-  for (let i = 0; i < n; i++) {
-    box(0, -each * (i + 0.5), (noise(i) - 0.5) * 0.008, w - noise(i + 3) * 0.02, each - 0.016, 0.03, 0.78 + noise(i + 40) * 0.3, true, i, (noise(i + 80) - 0.5) * 0.012);
+  const n = planksIn(w), ends = [-w / 2 + 0.01, ...plankEdges(w), w / 2 - 0.01], rows = Math.max(1, Math.ceil((h - ROW_TOP) / ROW));
+  for (let r = 0; r < rows; r++) {
+    const top = -ROW_TOP - r * ROW, tall = Math.min(ROW, h + top) - 0.008;
+    if (tall < 0.02) continue;
+    const joint = (k: number) => (k === 0 || k === n ? 0 : (noise(r * 13 + k * 5) - 0.5) * 0.05), slant = (k: number) => (k === 0 || k === n ? 0 : (noise(r * 17 + k * 3) - 0.5) * 0.03);
+    for (let c = 0; c < n; c++) {
+      const a = ends[c] + joint(c), b = ends[c + 1] + joint(c + 1);
+      box((a + b) / 2, top - tall / 2, (noise(r) - 0.5) * 0.008, b - a - 0.006, tall, 0.03, 0.8 + noise(r + 40) * 0.2 + noise(r * 7 + c) * 0.08, true, r * 7 + c, r * n + c, [slant(c), slant(c + 1)]);
+    }
   }
-  for (const s of [-1, 1]) for (const z of [-0.028, 0.028]) box(s * w * 0.32, -h / 2, z, 0.09, h * 0.97, 0.024, 0.66, false, s * 7 + z * 100);
+  for (const s of [-1, 1]) box(s * (w / 2 - 0.045), -h / 2, 0.034, 0.09, h * 0.99, 0.036, 0.62, false, s * 7 + 100, -1); // the posts stay up
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aPlank', new THREE.Float32BufferAttribute(plank, 4));
+  g.setAttribute('aGone', new THREE.Float32BufferAttribute(new Float32Array(plank.length / 2).map((_, i) => (i % 2 ? 1 : 1e9)), 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
 }
-/** The boards' wood, with holes that open as time passes (`uTime`, shared with the level's cuts). Wood splits along
- * its grain: a hole takes whole splinters, long across the boards and a third of a board high. */
+/** The boards' wood. As time passes (`uTime`, shared with the level's cuts) planks fly off, away from what hit them, and
+ * bullets leave holes in the ones still up. */
 export const boardsMaterial = (clippingPlanes: Clip, uTime: { value: number }) => {
   const map = woodTexture();
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   const mat = new THREE.MeshLambertMaterial({ map, vertexColors: true, clippingPlanes, side: THREE.DoubleSide });
-  const uHoles = { value: Array.from({ length: BOARD_HOLES }, () => new THREE.Vector4()) }, uOpen = { value: new Array<number>(BOARD_HOLES).fill(1e9) }, uHoleCount = { value: 0 }, uFall = { value: new THREE.Vector2(1e9, 1) };
+  const uPins = { value: Array.from({ length: PINS }, () => new THREE.Vector3()) }, uPinCount = { value: 0 };
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime, uHoles, uOpen, uHoleCount, uFall });
-    sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vBoard;\nvoid main() {\n  vBoard = position.xy;');
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec2 vBoard;
-uniform float uTime; uniform vec4 uHoles[${BOARD_HOLES}]; uniform float uOpen[${BOARD_HOLES}]; uniform int uHoleCount; uniform vec2 uFall;
-float splinter(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
+    Object.assign(sh.uniforms, { uTime, uPins, uPinCount });
+    sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec4 aPlank; attribute vec2 aGone; uniform float uTime;
+varying vec2 vBoard; varying float vGone;
 void main() {
-  // broken down: only stubs stay on the nails at the sides
-  if (uTime >= uFall.x && uFall.y - abs(vBoard.x) > 0.03 + 0.11 * splinter(vec2(floor(vBoard.y / 0.035), sign(vBoard.x) + 3.0))) discard;
-  if (uHoleCount > 0) {
-    float row = floor(vBoard.y / 0.035), x = vBoard.x / 0.16 + splinter(vec2(row, 7.0)) * 5.0;
-    float ragged = 0.74 + 0.5 * splinter(vec2(row, floor(x))) - 0.12 * abs(fract(x) - 0.5);
-    for (int i = 0; i < ${BOARD_HOLES}; i++) {
-      if (i >= uHoleCount) break;
-      if (uTime < uOpen[i]) continue;
-      vec2 d = (vec2(vBoard.x, (row + 0.5) * 0.035) - uHoles[i].xy) / uHoles[i].zw;
-      if (uHoles[i].z < 0.07) d = (vBoard - uHoles[i].xy) / uHoles[i].zw; // a bullet's: round
-      if (dot(d, d) < ragged * ragged) discard;
-    }
+  vBoard = position.xy; vGone = uTime - aGone.x;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  if (vGone > 0.0) {
+    float s = aPlank.w * 2.0 - 1.0, a = vGone * (6.0 + 5.0 * s);
+    vec3 q = transformed - vec3(aPlank.yz, 0.0);
+    q.yz = mat2(cos(a), sin(a), -sin(a), cos(a)) * q.yz;
+    q.xy = mat2(cos(a * s), sin(a * s), -sin(a * s), cos(a * s)) * q.xy;
+    transformed = q + vec3(aPlank.yz, 0.0) + vec3(s * 0.8 * vGone, 0.9 * vGone - 4.9 * vGone * vGone, aGone.y * (2.2 + s) * vGone);
+  }`);
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec2 vBoard; varying float vGone;
+uniform float uTime; uniform vec3 uPins[${PINS}]; uniform int uPinCount;
+void main() {
+  if (vGone > 0.55) discard;
+  for (int i = 0; i < ${PINS}; i++) {
+    if (i >= uPinCount) break;
+    vec2 d = vBoard - uPins[i].xy;
+    if (uTime >= uPins[i].z && dot(d, d) < 0.0003) discard;
   }`);
   };
   mat.customProgramCacheKey = () => 'boards';
-  /** When they come down, and half their width. */
-  mat.userData.setFall = (t: number, half: number) => { uFall.value.set(t, half); };
-  mat.userData.setHoles = (list: BoardHole[]) => {
-    // the largest when there are too many: small ones lie inside them or matter least
-    const l = [...list].sort((a, b) => b.rx * b.ry - a.rx * a.ry).slice(0, BOARD_HOLES);
-    l.forEach((h, i) => { uHoles.value[i].set(h.x, h.y, h.rx, h.ry); uOpen.value[i] = h.t; });
-    uHoleCount.value = l.length;
-  };
+  mat.userData.setPins = (l: { x: number; y: number; t: number }[]) => { l.slice(0, PINS).forEach((p, i) => uPins.value[i].set(p.x, p.y, p.t)); uPinCount.value = Math.min(PINS, l.length); };
   return mat;
 };
+/** Sets when each plank of a barricade goes. All that are left go when it comes down (`fell`), but the stubs at its posts. */
+export function setBreaks(mesh: THREE.Mesh, hits: BoardHit[], w: number, h: number, fell: number | null) {
+  const { gone, pins } = breakPlanks(hits, w, h), way = hits.length ? -hits[hits.length - 1].from : 1;
+  const id = mesh.geometry.attributes.aPlank as THREE.BufferAttribute, at = mesh.geometry.attributes.aGone as THREE.BufferAttribute;
+  for (let i = 0; i < id.count; i++) {
+    const p = id.getX(i), own = p < 0 ? undefined : gone.get(p);
+    let [t, d] = own ?? [1e9, 1];
+    if (fell !== null && p >= 0 && !isStub(p, w) && fell < t) { t = fell; d = way; }
+    at.setXY(i, t, d);
+  }
+  at.needsUpdate = true;
+  (mesh.material as THREE.Material).userData.setPins(pins);
+}
 
 /** The edge of an opening's cover, in the colour of everything that breaks. */
 export function rim(w: number, h: number, color: THREE.ColorRepresentation, clippingPlanes: Clip): THREE.Mesh {
@@ -153,6 +207,25 @@ export function rim(w: number, h: number, color: THREE.ColorRepresentation, clip
 /** The opening a Black Mirror cuts, in metres (the game's own destruction input), and its depth through the wall. */
 export const MIRROR = { w: 1.34, h: 0.6, back: -0.35, front: 0.03 };
 
+/** The mirror's two sides of glass alone. */
+export function mirrorGlass(clippingPlanes: Clip, { w, h, back, front } = MIRROR): THREE.Mesh[] {
+  // the outside: black glass with the sky's sheen across it (seen only from outside, so hers stays clear)
+  const sheen = canvasTexture(256, 128, (c) => {
+    const k = c.createLinearGradient(0, 0, 256, 128);
+    k.addColorStop(0, '#0b0f14'); k.addColorStop(0.3, '#1a222b'); k.addColorStop(0.42, '#46535f'); k.addColorStop(0.47, '#5d6c79'); k.addColorStop(0.5, '#27313b'); k.addColorStop(0.62, '#3a4753'); k.addColorStop(0.66, '#161d25'); k.addColorStop(1, '#0a0e13');
+    c.fillStyle = k; c.fillRect(0, 0, 256, 128);
+  });
+  const out = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: sheen, clippingPlanes }));
+  out.position.z = back + 0.03;
+  out.rotation.y = Math.PI;
+  const inside = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0x9fd8d2, transparent: true, opacity: 0.14, depthWrite: false, clippingPlanes }));
+  inside.position.z = front - 0.03;
+  inside.renderOrder = 6;
+  return [out, inside];
+}
+
+/** The panes in the game's own model of it, which stand together in the middle of its frame. */
+export const REAL_MIRROR = { w: 1.46, h: 0.48, back: -0.045, front: 0.045 };
 /** One-way glass through a wall: from Mira's side (+z) a clear, faintly tinted window; from the other a black mirror.
  * Its steel frame carries its owner's team colour on both sides, and the gas canister sits under the glass on hers. */
 export function blackMirror(team: THREE.Color, clippingPlanes: Clip): THREE.Group {
@@ -169,16 +242,7 @@ export function blackMirror(team: THREE.Color, clippingPlanes: Clip): THREE.Grou
     add(new THREE.BoxGeometry(w + 2 * f, 0.016, 0.008), line, 0, s * (h / 2 + f), z);
     add(new THREE.BoxGeometry(0.016, h + 2 * f, 0.008), line, s * (w / 2 + f), 0, z);
   }
-  // the outside: black glass with the sky's sheen across it (seen only from outside, so hers stays clear)
-  const sheen = canvasTexture(256, 128, (c) => {
-    const k = c.createLinearGradient(0, 0, 256, 128);
-    k.addColorStop(0, '#0b0f14'); k.addColorStop(0.3, '#1a222b'); k.addColorStop(0.42, '#46535f'); k.addColorStop(0.47, '#5d6c79'); k.addColorStop(0.5, '#27313b'); k.addColorStop(0.62, '#3a4753'); k.addColorStop(0.66, '#161d25'); k.addColorStop(1, '#0a0e13');
-    c.fillStyle = k; c.fillRect(0, 0, 256, 128);
-  });
-  const out = add(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: sheen, clippingPlanes }), 0, 0, back + 0.03);
-  out.rotation.y = Math.PI;
-  const inside = add(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0x9fd8d2, transparent: true, opacity: 0.14, depthWrite: false, clippingPlanes }), 0, 0, front - 0.03);
-  inside.renderOrder = 6;
+  g.add(...mirrorGlass(clippingPlanes));
   const can = add(new THREE.CylinderGeometry(0.045, 0.045, 0.26, 14), new THREE.MeshLambertMaterial({ color: 0xc8452f, clippingPlanes }), 0, -h / 2 - 0.035, front + 0.05);
   can.rotation.z = Math.PI / 2;
   return g;

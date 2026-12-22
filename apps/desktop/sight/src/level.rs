@@ -21,6 +21,8 @@ pub struct Panel {
 pub struct Input {
     /// the input's reach in metres at scale 1: its radius, or its box's largest half size
     pub reach: f32,
+    /// half sizes across and up of what it cuts out of a flat face
+    pub half: (f32, f32),
     pub strength: f32,
 }
 
@@ -196,7 +198,8 @@ fn load_with(path: &Path, trees: bool) -> Result<Level, String> {
             let radius = f(&v["radius"]);
             let boxr = v["box"].as_array().map(|a| a.iter().map(f).fold(0.0f32, f32::max)).unwrap_or(0.0);
             let strength = v["strength"].as_array().and_then(|a| a.first()).map(f).unwrap_or(0.0);
-            inputs.insert(id, Input { reach: radius.max(boxr), strength });
+            let half = v["box"].as_array().filter(|a| a.len() > 1).map(|a| (f(&a[0]), f(&a[1]))).unwrap_or((radius, radius));
+            inputs.insert(id, Input { reach: radius.max(boxr), half, strength });
         }
     }
     let map = ex["map"].as_str().unwrap_or("").to_string();
