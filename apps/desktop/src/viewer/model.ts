@@ -49,7 +49,7 @@ export type Player = {
   damage: { t: number; amount: number; source: string; weapon: string; headshot: boolean }[];
   postures: Posture[];
   reloads: { t0: number; t1: number; weapon: string; refilled: unknown }[];
-  board: Raw; actions: Action[]; shotTimes: number[];
+  board: Raw; actions: Action[]; shotTimes: number[]; views: View[];
   /** A shield the player carries (Montagne, Blitz, Clash, Blackbeard, a ballistic shield) or holds up (Osa's Talon),
    * read with shieldAt(). */
   shield: CarriedShield | null;
@@ -58,6 +58,10 @@ export type Player = {
  * their hands on something else. `extended`: Montagne's Le Roc extended; `held`: a deployable shield carried up. */
 export type CarriedShield = { name: string; primary: boolean; extended: Span[]; held: Span[]; busy: Span[]; secondary: number[] };
 type Span = { t0: number; t1: number };
+/** A stretch in which a player looks through a camera or drone (r6-dissect's `views`). `pos`: where a camera of the map
+ * stands; `gadget`: the drone or camera gadget otherwise. `rest`: heading and tilt before the player turns it (degrees),
+ * null for drones, which look where they face; `guess`: that heading is not known. `look`: time, degrees to add. */
+export type View = Span & { tool: string; pos: Pos | null; gadget: Gadget | null; rest: [number, number] | null; guess: boolean; look: [number, number, number][] };
 export type Ev = {
   kind: 'kill' | 'down' | 'revive' | 'gadget' | 'defuser'; t: number; actor: string; target?: string; weapon?: string; headshot?: boolean;
   credited?: string; from?: string; sub?: string; item?: string; position?: Raw; hitZone?: string; hitSide?: string; hitDamage?: string;
@@ -186,7 +190,7 @@ function buildPlayers(round: Raw, tickTime: (t: number) => number): Player[] {
       reloads: (round.reloads || []).filter((r: Raw) => (r.username || '') === (m.username || ''))
         .map((r: Raw) => ({ t0: r.start.time, t1: r.end ? r.end.time : Infinity, weapon: r.weaponName || r.slot, refilled: r.refilled })),
       board: board.get(m.username || '') || null,
-      actions: [], shotTimes: [],
+      actions: [], shotTimes: [], views: [],
       shield: carriedShield(round, m.username || '', hp.loadout),
     };
   });
@@ -372,6 +376,12 @@ export function buildRound(round: Raw, name: string): RoundState {
   for (const p of players) {
     p.actions = (round.actions || []).filter((a: Raw) => nm(a.username ?? '') === p.name && a.start)
       .map((a: Raw) => ({ action: a.action, item: a.item || '', t0: a.start.time, t1: a.end ? a.end.time : Infinity, steps: (a.steps || []).map((x: Raw) => ({ step: x.step, t: x.time })), source: a.source || '' }));
+    p.views = (round.views || []).filter((v: Raw) => nm(v.username ?? '') === p.name && v.start)
+      .map((v: Raw): View => ({
+        t0: v.start.time, t1: v.end ? v.end.time : Infinity, tool: String(v.tool), pos: v.position || null,
+        gadget: v.position ? null : S.gadgets.find((g) => g.entity === String(v.tool)) || null,
+        rest: v.rest || null, guess: !!v.restGuess, look: v.look || [],
+      }));
     p.shotTimes = shots.filter((q) => q.player === p.name).map((q) => q.t);
   }
   const all = players.filter((p) => p.samples.length).flatMap((p) => [p.samples[0].time, p.samples[p.samples.length - 1].time]);
@@ -455,6 +465,30 @@ export function gadgetPos(g: Gadget, t: number): { x: number; y: number; z: numb
   const a = s[lo], b = s[hi], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
   const turn = ((((b.yaw ?? 0) - (a.yaw ?? 0)) % 360) + 540) % 360 - 180;
   return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f, yaw: (a.yaw ?? 0) + turn * f };
+}
+
+/** The camera or drone a player looks through at time t. Null too when the replay does not say where it is. */
+export function viewAt(p: Player, t: number): View | null {
+  const v = p.views.find((x) => t >= x.t0 && t < x.t1);
+  return v && (v.pos || (v.gadget && t >= v.gadget.start - 0.5)) ? v : null;
+}
+
+/** Where that camera or drone is at time t and where it points: heading (counterclockwise from +X) and tilt, degrees. */
+export function viewPose(v: View, t: number): Pos & { yaw: number; pitch: number } {
+  const at = v.gadget ? gadgetPos(v.gadget, Math.min(Math.max(t, v.gadget.start), v.gadget.end)) : { ...v.pos!, yaw: 0 };
+  let yaw = v.rest ? v.rest[0] : at.yaw ?? 0, pitch = v.rest ? v.rest[1] : 0;
+  const l = v.look;
+  let i = l.length - 1;
+  while (i >= 0 && l[i][0] > t) i--;
+  if (i >= 0) {
+    // the angles are sent when they change: between two close ones the camera was turning, else it stood still until just
+    // before the next
+    const a = l[i], b = l[i + 1], from = b ? Math.max(a[0], b[0] - 0.25) : 0;
+    const f = b && t > from ? (t - from) / (b[0] - from) : 0;
+    yaw += b ? lerpAngle(a[1], b[1], f) : a[1];
+    pitch += b ? a[2] + (b[2] - a[2]) * f : a[2];
+  }
+  return { x: at.x, y: at.y, z: at.z, yaw, pitch };
 }
 
 export function colorOf(S: RoundState, name: string) {

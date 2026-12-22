@@ -111,6 +111,12 @@ finds 94 % of the open points and wrongly opens 14 % of the closed ones; the old
   slower, `Shift` and `Ctrl` a floor up and down, double-click a spot to glide there, `F` to frame the round.
 - **Follow**: behind the followed player's shoulder, looking along their aim; drag to swing, wheel for distance.
 - **Eyes**: the followed player's own view.
+
+  While the followed player looks through a camera or drone, both go there: Follow just behind and over a drone, or
+  through a camera; Eyes through either. The replay names the camera and where it is turned (r6-dissect's `views`), so
+  rounds stored before that keep the player's own view until they are read again from their `.rec`. A drone's tilt while
+  it drives is not in the replay (it looks level), and neither is the heading of a camera gadget lying on a floor: the
+  player's card says so.
 - **Drone**: over the drone (whatever lies between the camera and the drone is cut away) or through its camera (`C`
   switches); `Up` and `Down` flip through the drones out; the panel says whose drone it is, when it was out and who
   is in its line of sight. **End of prep** goes to the start of the action phase.
