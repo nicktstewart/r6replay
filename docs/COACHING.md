@@ -90,6 +90,10 @@ death. The kinds below were checked by hand on random moments against the export
 - **Drones unused:** two minus the drones that were out, plus the ones picked up again (16 of 16 plausible), from 30 s in.
   Twitch is left out.
 - **Defuser:** the export's carrier, dead with it, and the metres to the nearest living teammate (10 of 10).
+- **Entry time (`et`):** the first second on a floor the 3D map calls indoors. Roofs near a spawn count as indoors too: only 4 of
+  161 entries before 10 s were near ground that defenders had walked in prep, against 85 % of those after 30 s. Entries before
+  10 s are therefore unknown, for the drone at the entry and the repeated way in as well. Some between 10 and 20 s may
+  still be a roof outside.
 - **Plant attempts (`pa`):** within 15 m of the planter, in a fight, or throwing something. Attempts under 2 s are left out as
   fakes. A plant that stops is not credited to anyone, as planters often break off by themselves; only killing the
   planter is (6 checked after the fix; one was near, but busy with another fight).

@@ -974,7 +974,8 @@ function withHabitSight(f: RoundFacts, r: Any, habits: Any) {
       else if (until < t + 1.5) late++; // dead or over before they could answer
       else missed.push(Math.round(t * 10) / 10);
     }
-    const en = x.entry as { t: number; at: [number, number, number] } | null;
+    // no one is inside before 10 s: an earlier entry is a roof near the spawn (a gate, a truck), so the way in is not known
+    const en0 = x.entry as { t: number; at: [number, number, number] } | null, en = en0 && en0.t >= 10 ? en0 : null;
     let ed: 0 | 1 | 2 | undefined;
     if (p.side === 'A' && en) {
       const team = new Set(f.players.filter((q) => q.t === p.t).map((q) => q.u));

@@ -5,6 +5,7 @@ import { memo, type Row } from './coach';
 import { deathReview, goodShots, type ReasonId } from './deaths';
 import { engaged } from './gunfights';
 import { AREA, type AreaId, type Measure } from './focus';
+import { LESSONS } from './lessons';
 
 export type NoteId = 'risky' | 'stayed' | 'notGone' | 'still' | 'noTrade' | 'flash' | 'trap' | 'passive' | 'plantFar' | 'blind'
   | 'trade' | 'droneKill' | 'flashKill' | 'trapKill' | 'planter' | 'shot';
@@ -65,12 +66,12 @@ export function roundNotes(rows: Row[]): RoundNotes[] {
 export type LessonId = ReasonId | 'still' | 'notGone' | 'noTrade' | 'act' | 'trap' | 'passive' | 'blind';
 /** Its title as an instruction, the measure whose words it uses, and the area to work on it in. `usual`: how much it
  * takes to stand out, as nearly every match has some of the common ones. */
-const HABITS: Record<LessonId, { title: string; area: AreaId; measure: string; usual?: number }> = {
+const HABITS: Record<LessonId, { title: string; area: AreaId; measure: string; usual?: number; /** when the area's own does not fit */ why?: string }> = {
   sprint: { title: 'Walk the last corner', area: 'angles', measure: 'sprintFight' },
   exposed: { title: 'Fight where only one of them can see you', area: 'angles', measure: 'exposed' },
   needless: { title: 'Ahead? Let them come to you', area: 'fights', measure: 'needless' },
   refrag: { title: 'Move after every kill', area: 'after', measure: 'refrag' },
-  away: { title: 'Close the angle behind you first', area: 'angles', measure: 'lookThere' },
+  away: { title: 'Close the angle behind you first', area: 'angles', measure: 'lookThere', why: 'An enemy you are not looking at gets the first shots for free. Turning, finding them and aiming takes longer than they need.' },
   spotted: { title: 'Move when they mark you', area: 'predict', measure: 'spotted' },
   repeek: { title: 'Never the same peek twice', area: 'angles', measure: 'sameAngle' },
   reload: { title: 'Move first, reload later', area: 'after', measure: 'diedReloading' },
@@ -93,7 +94,7 @@ const HABITS: Record<LessonId, { title: string; area: AreaId; measure: string; u
 const FROM_NOTE: Partial<Record<NoteId, LessonId>> = { stayed: 'spotted', notGone: 'notGone', still: 'still', noTrade: 'noTrade', flash: 'act', trap: 'trap', passive: 'passive', blind: 'blind' };
 
 export type MatchLesson = {
-  id: LessonId; title: string; area: AreaId; measure: Measure; rounds: number;
+  id: LessonId; title: string; why: string; area: AreaId; measure: Measure; rounds: number;
   /** each round's moment, in order */
   at: { row: Row; t: number; what: string; values?: Record<string, string | number> }[];
 };
@@ -115,5 +116,5 @@ export function matchLesson(rows: Row[], focus?: AreaId): MatchLesson | null {
   }
   if (!best || best.score < 2) return null;
   const h = HABITS[best.id], measure = AREA.get(h.area)!.measures.find((m) => m.id === h.measure)!;
-  return { id: best.id, title: h.title, area: h.area, measure, rounds: best.l.length, at: best.l.sort((a, b) => a.row.rf.n - b.row.rf.n || a.t - b.t).map(({ row, t, what, values }) => ({ row, t, what, values })) };
+  return { id: best.id, title: h.title, why: h.why ?? LESSONS[h.area].why, area: h.area, measure, rounds: best.l.length, at: best.l.sort((a, b) => a.row.rf.n - b.row.rf.n || a.t - b.t).map(({ row, t, what, values }) => ({ row, t, what, values })) };
 }

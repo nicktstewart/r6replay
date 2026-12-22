@@ -26,7 +26,7 @@ export function LessonCard({ l, rounds, focus, onWatch, onFocus, short }: { l: M
     <div className="card-head"><h2>{t('Take this into your next match')}</h2>
       <button className="link" onClick={onFocus}>{t(AREA.get(l.area)!.label)}<Icon name="right" size={14} /></button></div>
     <div className="lesson-body">
-      <div>{head}<p className="muted">{t(LESSONS[l.area].why)}</p></div>
+      <div>{head}<p className="muted">{t(l.why)}</p></div>
       <div className="lesson-do">
         <div className="todo"><Icon name="bulb" size={20} /><div><b>{t('Do this instead')}</b><p>{t(l.measure.advice ?? AREA.get(l.area)!.todo)}</p></div></div>
         {l.measure.drill && <div className="todo"><Icon name="focus" size={20} /><div><b>{t('Practice')}</b><p>{t(l.measure.drill)}</p></div></div>}
