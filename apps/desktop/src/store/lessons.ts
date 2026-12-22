@@ -185,6 +185,6 @@ export const TEACH: Record<string, { advice: string; drill: string }> = {
   sameSpot: { advice: 'Have two spots for every site and take the other one the second time.', drill: 'Before the round, say where they saw you last, and pick somewhere else.' },
   sameEntry: { advice: 'If it worked twice, they are waiting there now. Use the next window, or let a teammate keep them busy at the old one.', drill: 'On the third attack round, start from another side.' },
   clutch: { advice: 'Do not rush to meet them. Get to cover first, then take the one who is alone.', drill: 'After each clutch, won or lost, watch it once from the enemy’s side.' },
-  clutchOne: { advice: 'If two can see you, do not shoot: move. Use a wall or a doorway so they have to come through one at a time.', drill: 'Free-for-all deathmatch, one game: leave every fight in which a second enemy appears.' },
+  clutchOne: { advice: 'If two can see you, do not shoot: move. Use a wall or a doorway so they have to come through one at a time.', drill: 'Team Deathmatch, one game: leave every fight in which a second enemy appears.' },
   lastDefender: { advice: 'They have to come to you or plant. Find a spot that sees the likely plant and wait for the first of them.', drill: 'For one session, do not move for the first 10 s after you become the last defender, unless they already see you.' },
 };
