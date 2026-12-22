@@ -224,7 +224,7 @@ export function drawMap(ctx: CanvasRenderingContext2D, dpr: number, w: number, h
         ctx.fill(); ctx.stroke();
       }
       hit(x, y, 6 * px, [[g.type, ...(g.owner ? [' · ', { n: g.owner }] : [])],
-        [{ m: `${t('placed {t}', { t: fmtT(g.start) })}${g.end !== Infinity ? ` · ${g.removed ? t('removed {t}', { t: fmtT(g.end) }) : t('last seen {t}', { t: fmtT(g.end) })}` : ''}` }]]);
+        [{ m: `${t('placed {t}', { t: fmtT(g.start) })}${g.end !== Infinity ? ` · ${g.broken ? t('broken {t}', { t: fmtT(g.end) }) : g.removed ? t('removed {t}', { t: fmtT(g.end) }) : t('last seen {t}', { t: fmtT(g.end) })}` : ''}` }]]);
     }
   }
 
@@ -375,7 +375,7 @@ function drawCovers(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, 
       shieldBar(ctx, floor, g.pos.x, g.pos.y, g.pos.yaw - 90, COVER_WIDTH[g.shield], c, (g.shield === 'talon' ? 5 : 7) * px);
     }
     hit(x, y, 8 * px, [[t(COVER_NAMES[g.shield]), ...(g.owner ? [' · ', { n: g.owner }] : [])],
-      [{ m: `${t('placed {t}', { t: fmtT(g.start) })}${g.end !== Infinity ? ` · ${g.removed ? t('removed {t}', { t: fmtT(g.end) }) : t('last seen {t}', { t: fmtT(g.end) })}` : ''}` }]]);
+      [{ m: `${t('placed {t}', { t: fmtT(g.start) })}${g.end !== Infinity ? ` · ${g.broken ? t('broken {t}', { t: fmtT(g.end) }) : g.removed ? t('removed {t}', { t: fmtT(g.end) }) : t('last seen {t}', { t: fmtT(g.end) })}` : ''}` }]]);
   }
 }
 

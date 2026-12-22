@@ -12,7 +12,7 @@ code is ported from r6-dissect's own viewer (MIT, see [NOTICE.md](../NOTICE.md))
 | `floors.ts` | floor plans: r6-dissect's calibration (`public/r6-dissect/calibration.json`), plans drawn from the user's 3D level (`maps_plans`, desktop), published plans (siegemaps), or a 5 m grid |
 | `session.ts` | the open rounds, the round shown and playback, outside React so the screen finds the same moment when the user comes back |
 | `draw2d.ts`, `Map2D.tsx` | the 2D map on a canvas, with hover tips |
-| `three/` | the 3D view (desktop only, loaded on first use): `View3D.ts` the scene and cameras, `level.ts` the user's level and rays against it, `cuts.ts` the round's destruction cut into the level by a shader, `skins.ts` the game's pictures on its surfaces, `props.ts` what players put up |
+| `three/` | the 3D view (desktop only, loaded on first use): `View3D.ts` the scene and cameras, `level.ts` the user's level and rays against it, `cuts.ts` the round's destruction cut into the level by a shader, `skins.ts` the game's pictures on its surfaces, `props.ts` what players put up, `figure.ts` the players' figures |
 | `Viewer.tsx`, `panels.tsx`, `viewer.css` | the screen: the match and its rounds, scoreboard, floors, layers (with what the marks mean), kill feed, player card, drone panel, match stats, timeline (which team had more players alive, behind the scrubber) |
 
 Rounds arrive from the library (`store/viewer.ts` `openInViewer`) or as files dropped on the viewer (`.json`
@@ -33,14 +33,15 @@ Rounds open in 2D unless the user last used 3D.
 **Surfaces** wear the game's own pictures and paint, soft walls and breakable floors included (r6-maps format 15,
 `skins.ts`): each vertex names a layer of one compressed texture array and a paint, and overlays (signs, cracks, leaves)
 are cut out where their picture ends. Without the graphics card's S3TC support a surface shows its average colour.
-Levels before format 13 get plain colours (`PART_COLORS`).
+Levels before format 13 get plain colours (`PART_COLORS`). From format 16 floors, ceilings, carpets and the low walls beside
+stairs are the game's own (`boards`, `sheet`), and signs and cracks (`decal`) open with the wall they lie on.
 
 **What can be broken** wears no colour of its own: an amber outline (`BREAKS`) runs round every soft wall panel, hatch and
 barricade.
 
 **What players put up** is built in `props.ts` from simple shapes, nothing from the game: reinforcements in ribbed steel
 with a red frame, sized to their panel; barricades as boards, as wide as the replay says and as tall as the level's
-opening (`fitBarricades`); deployable shields and Talon-8s. In their owner's team colour:
+opening (`fitBarricades`), broken as the replay says (below); deployable shields and Talon-8s. In their owner's team colour:
 - Black Mirrors (r6-dissect's "Mira gadget", kind 146): clear from the side Mira set them from (their own +z), black
   from the other, in the 1.34 x 0.6 m opening the game's destruction input cuts;
 - Kiba Barriers: a flat disc 2.3 m across and 8 cm thick in the plane their rotation gives. In six rounds, all 32
@@ -53,6 +54,16 @@ in the browser preview (2026-12-22): the old grid used a Map, covered the whole 
 The round on the floor plans laid flat at each floor's height, or in the level built from the user's own game
 (`maps_level`; it never leaves the computer), with the round's holes and blasts cut into soft walls, hatches and
 floors.
+
+**Barricades** break in splinters where the replay's cuts hit them (`breakBoards`, sized by `boardCut`: a knife hit opens a
+0.7 x 0.6 m hole, bullets pinholes) and come down when the game marks the object collapsed (`cutObjects`), leaving stubs
+at the sides. In 120 rounds players crossed a barricade 887 times: 861 after its collapse, 11 after it was removed, 15
+through two knife holes one over the other, none through a whole one (2026-12-22).
+
+**Players** (`figure.ts`) are low-poly figures of our own, posed from the replay: stance, lean, aim, aiming down sights,
+sprinting, reloading, shots, vaulting, rappelling, drones and cameras, shields, downed and dead. A pose is a set of joints
+worked out for the time shown, so scrubbing works both ways, and steps follow the ground covered, so feet hold it.
+The replay does not say which weapon is in hand: everyone holds the same rifle, shield carriers a pistol.
 
 **Soft walls** are drawn as high as their plaster (r6-maps format 14), which often goes on to a ceiling 0.5 to 1 m over
 the studs; reinforcements cover the studs only. Bullets open a face when their damage adds up: strength times scale of

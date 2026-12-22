@@ -64,6 +64,10 @@ const woodTexture = () => (wood ??= Object.assign(canvasTexture(512, 512, (c) =>
   }
 }), { userData: { shared: true } }));
 
+/** A hole in a barricade: its middle on the boards (x across, y up from their top edge), half sizes and when it opens. */
+export type BoardHole = { x: number; y: number; rx: number; ry: number; t: number };
+const BOARD_HOLES = 96;
+
 /** Boards nailed over an opening of `w` by `h` metres, hanging from its top: uneven boards, gaps between them, and two
  * battens on each side. */
 export function boardsGeometry(w: number, h: number): THREE.BufferGeometry {
@@ -95,10 +99,44 @@ export function boardsGeometry(w: number, h: number): THREE.BufferGeometry {
   g.computeVertexNormals();
   return g;
 }
-export const boardsMaterial = (clippingPlanes: Clip) => {
+/** The boards' wood, with holes that open as time passes (`uTime`, shared with the level's cuts). Wood splits along
+ * its grain: a hole takes whole splinters, long across the boards and a third of a board high. */
+export const boardsMaterial = (clippingPlanes: Clip, uTime: { value: number }) => {
   const map = woodTexture();
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  return new THREE.MeshLambertMaterial({ map, vertexColors: true, clippingPlanes });
+  const mat = new THREE.MeshLambertMaterial({ map, vertexColors: true, clippingPlanes, side: THREE.DoubleSide });
+  const uHoles = { value: Array.from({ length: BOARD_HOLES }, () => new THREE.Vector4()) }, uOpen = { value: new Array<number>(BOARD_HOLES).fill(1e9) }, uHoleCount = { value: 0 }, uFall = { value: new THREE.Vector2(1e9, 1) };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uTime, uHoles, uOpen, uHoleCount, uFall });
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vBoard;\nvoid main() {\n  vBoard = position.xy;');
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec2 vBoard;
+uniform float uTime; uniform vec4 uHoles[${BOARD_HOLES}]; uniform float uOpen[${BOARD_HOLES}]; uniform int uHoleCount; uniform vec2 uFall;
+float splinter(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+  // broken down: only stubs stay on the nails at the sides
+  if (uTime >= uFall.x && uFall.y - abs(vBoard.x) > 0.03 + 0.11 * splinter(vec2(floor(vBoard.y / 0.035), sign(vBoard.x) + 3.0))) discard;
+  if (uHoleCount > 0) {
+    float row = floor(vBoard.y / 0.035), x = vBoard.x / 0.16 + splinter(vec2(row, 7.0)) * 5.0;
+    float ragged = 0.74 + 0.5 * splinter(vec2(row, floor(x))) - 0.12 * abs(fract(x) - 0.5);
+    for (int i = 0; i < ${BOARD_HOLES}; i++) {
+      if (i >= uHoleCount) break;
+      if (uTime < uOpen[i]) continue;
+      vec2 d = (vec2(vBoard.x, (row + 0.5) * 0.035) - uHoles[i].xy) / uHoles[i].zw;
+      if (uHoles[i].z < 0.07) d = (vBoard - uHoles[i].xy) / uHoles[i].zw; // a bullet's: round
+      if (dot(d, d) < ragged * ragged) discard;
+    }
+  }`);
+  };
+  mat.customProgramCacheKey = () => 'boards';
+  /** When they come down, and half their width. */
+  mat.userData.setFall = (t: number, half: number) => { uFall.value.set(t, half); };
+  mat.userData.setHoles = (list: BoardHole[]) => {
+    // the largest when there are too many: small ones lie inside them or matter least
+    const l = [...list].sort((a, b) => b.rx * b.ry - a.rx * a.ry).slice(0, BOARD_HOLES);
+    l.forEach((h, i) => { uHoles.value[i].set(h.x, h.y, h.rx, h.ry); uOpen.value[i] = h.t; });
+    uHoleCount.value = l.length;
+  };
+  return mat;
 };
 
 /** The edge of an opening's cover, in the colour of everything that breaks. */

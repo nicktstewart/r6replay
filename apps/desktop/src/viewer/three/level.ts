@@ -142,6 +142,8 @@ export function partOf(o: THREE.Object3D, levelHasHatches: boolean): string {
   if (/breakablefloor/u.test(n)) return levelHasHatches ? 'floor' : 'hatch';
   if (/breakablewindow/u.test(n)) return 'window';
   if (/breakableobject/u.test(n)) return 'object';
+  if (/^decal/u.test(n)) return 'decal'; // signs, cracks and paint on a surface (level format 16)
+  if (/^sheet/u.test(n)) return 'sheet'; // upright surfaces the game makes: low walls beside stairs, skirting (level format 16)
   if (/^plateboards/u.test(n)) return 'boards'; // the boards r6-maps lays over a floor's joists (level format 8 lifted the whole plate; 9 lays boards only over the joists)
   if (/^plate/u.test(n)) return 'plate';
   if (/^ground/u.test(n)) return 'ground';
@@ -174,11 +176,13 @@ export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUni
   if (part === 'window') return new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
   const m = new THREE.MeshLambertMaterial({ color, vertexColors: real, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
   if (part === 'soft' || part === 'hatch' || part === 'floor') cutMaterial(m, 2, U); // studs and joists: only what breaks them
+  else if (part === 'decal' || part === 'sheet') cutMaterial(m, 0, U); // open with whatever they lie on
   else if (part === 'railing') cutMaterial(m, 0, U); // banisters break under every cut, bullets included
   else if (part === 'plate') cutMaterial(m, 3, U); // the boards of floors over joists
   else if (part === 'structure') cutMaterial(m, 5, U); // panelling and skirting on a soft wall: only inside damaged soft walls
   else if (part === 'boards') cutMaterial(m, 4, U); // the same, drawn wherever they are: r6-maps found the joists under them
   else cutMaterial(m, 9, U); // furniture, ground: only the drone camera's peek
+  if (part === 'decal') { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
   if (skins) wearSkins(m, skins.pictures);
   return m;
 }

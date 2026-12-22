@@ -190,10 +190,19 @@ type Cut = {
   t: number; o: V3; u: V3; v: V3; n: V3; r: number; r2?: number; depth: number; kind: number; flags: number;
   cell?: number; discs: number[][]; half?: number; b?: number; p?: number; ball?: boolean; reach?: number; bits?: Uint8Array;
 };
+/** What one of the game's cuts takes out of a barricade: half its width and height in metres. A knife hit opens a hole a
+ * crouched player's shoulders fit: two of them, one over the other, let players through (15 of 15 times in 120 rounds). */
+export function boardCut(inp: Input | undefined, scale: number): [number, number] | null {
+  if (!inp) return null;
+  if (inp.box) return inp.fragments ? null : [Math.max(0.36, inp.box[0] * scale * 1.2), Math.max(0.29, inp.box[1] * scale * 1.2)];
+  if (inp.fragments) { const strong = Math.max(...(inp.strength || [0])) >= 1000; const r = strong ? Math.max(0.1, inp.fragments * scale) : 0.035; return [strong ? r * 1.4 : r, r]; }
+  return inp.radius > 0 ? [Math.max(0.1, inp.radius * scale * 1.2), Math.max(0.08, inp.radius * scale)] : null;
+}
+
 /** The game's destruction inputs by id (r6-maps): strength, box, radius, fragments. */
 export type Input = { strength?: number[]; box?: number[]; offset?: number[]; radius: number; fragments?: number; minChunks?: number; pieces?: number[] };
 export type CutContext = {
-  S: RoundState; hasModel: boolean; panels: Panel[]; objects: Set<string>; inputs: Record<string, Input>;
+  S: RoundState; hasModel: boolean; panels: Panel[]; objects: Set<string>; sheets: Map<string, number[]>; inputs: Record<string, Input>;
   fortify: Gadget[];
 };
 
@@ -385,7 +394,9 @@ function recordCuts(cuts: Cut[], r: any, low: number, C: CutContext) {
     if (onReinforcement) reinforced.push(c.position);
     const pn = onReinforcement ? null : panelOf(c.object, c.position);
     if (pn && (pn.shape === 'window' || pn.shape === 'decor')) continue;
-    const slab = pn ? isSlab(pn) : Math.abs(c.direction.z) > 0.8;
+    // a floor, ceiling or low wall the game makes (r6-maps format 16) says which way it faces
+    const faces = byId.has(String(c.object)) || byFace.has(String(c.object)) ? undefined : C.sheets.get(String(c.object));
+    const slab = faces ? Math.abs(faces[2]) > 0.7 : pn ? isSlab(pn) : Math.abs(c.direction.z) > 0.8;
     if (slab && c.position.z <= low) continue; // the ground outside: nothing to break
     const s = c.scale || 1;
     const frame = !!pn && layered.has(pn) && byId.has(String(c.object)); // on a layered panel's frame
@@ -394,7 +405,7 @@ function recordCuts(cuts: Cut[], r: any, low: number, C: CutContext) {
     // chunk size: two grids only, so that holes overlapping on a wall take the same cells and leave no slivers:
     // 4 cm chunks for bullet and pellet holes, 20 cm chunks for blasts (an impact grenade's 0.7 m hole in about 40)
     const cellOf = (R: number) => (R < 0.3 ? 0.04 : 0.2);
-    const plane = basis(normalOf(pn, slab, c.position)); // the wall's or floor's plane, so all its holes share one grid
+    const plane = basis(faces && !slab ? { x: faces[0], y: faces[1], z: faces[2] } : normalOf(pn, slab, c.position)); // the wall's or floor's plane, so all its holes share one grid
     if (inp.fragments) {
       const { n, u, v } = plane;
       const strong = strength >= STRONG || !inp.minChunks; // levels before minChunks: every hit opens

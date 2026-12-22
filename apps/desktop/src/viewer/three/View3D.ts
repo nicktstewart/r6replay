@@ -14,13 +14,14 @@ import {
 import type { Layers } from '../session';
 
 import { CAMERAS, type Camera, type DroneInfo, type DroneMode, type Host, type Ui3D } from './api';
-import { buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
+import { boardCut, buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
 import {
   BREAKS, buildGrid, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, PLATE_LIFT, playerFloorZ, walkGrid,
   plastered, type Grid, type Panel, type Part,
 } from './level';
-import { blackMirror, boardsGeometry, boardsMaterial, deployableShield, kibaBarrier, rim, steelTexture, talonShield } from './props';
+import { blackMirror, type BoardHole, boardsGeometry, boardsMaterial, deployableShield, kibaBarrier, rim, steelTexture, talonShield } from './props';
 import { picturesOf } from './skins';
+import { PlayerBody } from './figure';
 
 
 const DRONE_EYE = 0.12; // the drone camera over the drone's recorded position, metres
@@ -46,8 +47,8 @@ const WALL_CELL = 0.12; // metres
 
 
 type Figure = {
-  group: THREE.Group; body: THREE.Mesh; head: THREE.Mesh; nose: THREE.Mesh; facing: THREE.Group; aim: THREE.Line; ring: THREE.Mesh;
-  mark: THREE.Mesh; corpse: THREE.Mesh; label: HTMLDivElement; outline: THREE.ShaderMaterial; p: Player; away?: boolean;
+  group: THREE.Group; body: PlayerBody; dead: boolean; aim: THREE.Line; ring: THREE.Mesh;
+  mark: THREE.Mesh; label: HTMLDivElement; p: Player; away?: boolean;
   shield: THREE.Group | null;
 };
 type FloorMesh = THREE.Object3D & { material: { opacity: number }; walls?: THREE.InstancedMesh | null };
@@ -102,6 +103,7 @@ export class View3D {
   private focus: { target: THREE.Vector3; pos: THREE.Vector3 } | null = null; // double-click: the free camera glides there
   private panels: Panel[] = []; // the level's breakable wall and floor panels (r6-maps)
   private objects = new Set<string>(); // ids of the level's breakable furniture and decor (r6-maps)
+  private sheets = new Map<string, number[]>(); // the way each surface the game makes faces, by its id (r6-maps format 16)
   private inputs: Record<string, Input> = {}; // the game's destruction inputs by id (r6-maps)
   private clipZ = 1e6;
   private drones: { g: Gadget; group: THREE.Group }[] = [];
@@ -523,13 +525,15 @@ export class View3D {
   /** A barricade over a doorway, a window or a hatch: boards, edged in the colour of what breaks. */
   private addBoards(g: Gadget, q: THREE.Quaternion, w: number, h: number) {
     const group = new THREE.Group();
-    group.add(new THREE.Mesh(boardsGeometry(w, h), boardsMaterial(this.clipPlanes)), rim(w, h, BREAKS, this.clipPlanes));
+    group.add(new THREE.Mesh(boardsGeometry(w, h), boardsMaterial(this.clipPlanes, this.U.uTime)), rim(w, h, BREAKS, this.clipPlanes));
     group.quaternion.copy(q);
     group.position.set(g.pos.x, g.pos.y, g.pos.z);
     if (g.type === 'hatch cover') group.position.y += h / 2; // hung from its middle
     group.visible = false;
     group.userData.size = [w, h];
     this.roundGroup.add(group);
+    const wood = (group.children[0] as THREE.Mesh).material as THREE.Material;
+    if (g.broken) wood.userData.setFall(g.end, w / 2);
     this.fortify.push({ mesh: group, g });
   }
 
@@ -560,6 +564,31 @@ export class View3D {
       f.mesh.userData.size = [w, tall];
     }
     this.dirty = true;
+  }
+
+  /** Opens the holes the round's cuts made in each barricade and hatch cover, on its own boards. A barricade put up again
+   * in the same doorway is another object, so it starts whole. */
+  private breakBoards() {
+    const S = this.builtRound;
+    if (!S) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const byObject = new Map<string, any[]>();
+    for (const c of S.round.cuts || []) if (c.on === 'barricade' || c.on === 'hatch cover') { const k = String(c.object), l = byObject.get(k); if (l) l.push(c); else byObject.set(k, [c]); }
+    const at = new THREE.Vector3(), turn = new THREE.Quaternion();
+    for (const f of this.fortify) {
+      const set = ((f.mesh.children[0] as THREE.Mesh | undefined)?.material as THREE.Material | undefined)?.userData.setHoles as ((l: BoardHole[]) => void) | undefined;
+      if (!set) continue;
+      turn.copy(f.mesh.quaternion).invert();
+      const holes: BoardHole[] = [];
+      for (const c of byObject.get(f.g.entity ?? '') || []) {
+        // (the sizes come with the 3D level: without one, boards stay whole until they fall)
+        const size = boardCut(this.inputs[c.source], c.scale || 1);
+        if (!size) continue;
+        at.set(c.position.x, c.position.y, c.position.z).sub(f.mesh.position).applyQuaternion(turn);
+        holes.push({ x: at.x, y: at.y, rx: size[0], ry: size[1], t: c.time.time });
+      }
+      set(holes);
+    }
   }
 
   /** Sizes each reinforcement to the wall panel (or hatch) of the level it sits on: the replay gives only its anchor,
@@ -622,19 +651,7 @@ export class View3D {
     const clippingPlanes = this.clipPlanes;
     const color = new THREE.Color(p.color);
     const group = new THREE.Group();
-    // the figure is cut away above the shown floor like the level; its outline (ghost) is not, and shows through
-    const bodyMat = new THREE.MeshLambertMaterial({ color, clippingPlanes });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1, 4, 10), bodyMat);
-    body.rotation.x = Math.PI / 2; // capsule axis along z
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), bodyMat);
-    const outline = ghostMaterial(color);
-    for (const part of [body, head]) {
-      const g = new THREE.Mesh(part.geometry, outline);
-      g.renderOrder = 20;
-      part.add(g);
-    }
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.35, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, clippingPlanes }));
-    nose.rotation.z = -Math.PI / 2; // points along +x
+    const body = new PlayerBody(p, clippingPlanes);
     const aimGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]);
     const aim = new THREE.Line(aimGeo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 }));
     aim.frustumCulled = false;
@@ -643,13 +660,7 @@ export class View3D {
     const mark = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.04, 6, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
     mark.renderOrder = 21;
     mark.visible = false; // the player the followed player is aiming at
-    const ghostMat = new THREE.MeshLambertMaterial({ color: 0x5b636e, transparent: true, opacity: 0.6, clippingPlanes });
-    const corpse = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 1, 4, 8), ghostMat);
-    corpse.rotation.z = Math.PI / 2;
-    corpse.visible = false;
-    const facing = new THREE.Group(); // turns with yaw
-    facing.add(nose);
-    group.add(body, head, facing, aim, ring, mark, corpse);
+    group.add(body.group, aim, ring, mark);
     // a carried shield: a plate in front of the player, along their aim (sized each frame: up or extended)
     let shield: THREE.Group | null = null;
     if (p.shield) {
@@ -666,7 +677,7 @@ export class View3D {
     label.className = `rv-lbl3d side-${p.side}`;
     label.textContent = p.name;
     this.labels.appendChild(label);
-    return { group, body, head, nose, facing, aim, ring, mark, corpse, label, outline, p, shield };
+    return { group, body, dead: false, aim, ring, mark, label, p, shield };
   }
 
   private updateFigure(S: RoundState, fig: Figure, t: number, o: Layers, clipZ: number, follow: string | null): Info | null {
@@ -679,33 +690,16 @@ export class View3D {
     const dead = !!s.dead || st.dead;
     const above = s.z > clipZ + 0.2; // on a floor that is cut away: only the outline shows
     const xray = this.xray && this.camKind !== 'drone'; // the drone camera shows only what it could see
-    fig.outline.visible = xray && !dead;
-    for (const part of [fig.body, fig.head]) part.children[0].visible = xray && !dead;
     fig.away = above || floorOf(S, s.z + 0.3) !== this.host.state().floor;
     g.position.set(s.x, s.y, s.z);
     const followed = follow === p.name;
     const prone = s.stance < -0.5 || st.downed;
     const h = dead ? 0 : prone ? 0.5 : eyeHeight(s.stance) + 0.2;
-    fig.body.visible = fig.head.visible = fig.facing.visible = !dead;
-    fig.corpse.visible = dead;
+    fig.dead = dead;
+    fig.body.group.visible = !(followed && this.camKind === 'eyes');
+    fig.body.update(t, s, dead, xray, above);
+    fig.body.fade(1); // chase() fades it when its camera is pressed against this player
     fig.aim.visible = !dead && o.aim && !above && !(followed && this.camKind === 'eyes');
-    if (dead) {
-      fig.corpse.position.set(0, 0, 0.2);
-      fig.corpse.rotation.set(0, 0, ((s.yaw || 0) * Math.PI) / 180 - Math.PI / 2);
-    } else if (prone) {
-      const yaw = ((s.yaw || 0) * Math.PI) / 180;
-      fig.body.rotation.set(0, 0, yaw - Math.PI / 2); // the capsule's axis (y) along the facing
-      fig.body.scale.set(1, 1, 1);
-      fig.body.position.set(-Math.cos(yaw) * 0.2, -Math.sin(yaw) * 0.2, 0.3);
-      fig.head.position.set(Math.cos(yaw) * 0.75, Math.sin(yaw) * 0.75, 0.35);
-    } else {
-      fig.body.rotation.set(Math.PI / 2, 0, 0);
-      const H = Math.max(0.5, h - 0.25); // the body below the head; the capsule is 1.56 m tall unscaled
-      fig.body.scale.set(1, H / 1.56, 1);
-      fig.body.position.set(0, 0, H / 2);
-      fig.head.position.set(0, 0, h - 0.05);
-    }
-    fig.facing.rotation.z = ((s.yaw || 0) * Math.PI) / 180;
     if (fig.shield) {
       const how = dead || prone ? null : shieldAt(p, t);
       fig.shield.visible = !!how;
@@ -722,11 +716,6 @@ export class View3D {
         pm.transparent = clear; pm.opacity = clear ? 0.3 : 1; pm.depthWrite = !clear;
       }
     }
-    fig.facing.position.set(0, 0, Math.max(0.3, h - 0.45));
-    fig.nose.position.set(0.38, 0, 0);
-    fig.nose.visible = true; // chase() hides it, and fades the body, when its camera is pressed against this player
-    const bm = fig.body.material as THREE.MeshLambertMaterial;
-    if (bm.opacity !== 1) { bm.opacity = 1; bm.transparent = false; }
     fig.ring.visible = st.downed && !dead;
     fig.ring.position.set(0, 0, 0.05);
     const eye = new THREE.Vector3(0, 0, prone ? 0.35 : h - 0.12);
@@ -738,9 +727,6 @@ export class View3D {
       pos.setXYZ(1, eye.x + d.x, eye.y + d.y, eye.z + d.z);
       pos.needsUpdate = true;
     }
-    const scale = followed ? 1.2 : 1;
-    fig.body.scale.x = scale;
-    fig.body.scale.z = scale;
     return { s, dead, eye: eye.add(g.position), followed };
   }
 
@@ -898,7 +884,11 @@ export class View3D {
 
     for (const h of this.holes) h.mesh.visible = !this.model && t >= h.t;
     this.U.uTime.value = t;
-    for (const f of this.fortify) f.mesh.visible = t >= f.g.start && t <= f.g.end; // panels are the structure in 3D: always on
+    for (const f of this.fortify) { // panels are the structure in 3D: always on
+      const up = t <= f.g.end;
+      f.mesh.visible = t >= f.g.start && (up || !!f.g.broken);
+      if (f.g.broken) f.mesh.children[1].visible = up; // broken boards leave stubs, without the line of what can break
+    }
     for (const c of this.covers) c.obj.visible = t >= c.g.start && t <= c.g.end; // cover too: who can fight from behind it
 
     let followInfo: Info | null = null;
@@ -975,7 +965,7 @@ export class View3D {
     let best: { fig: Figure; along: number } | null = null;
     const toward = new THREE.Vector3();
     for (const fig of this.players.values()) {
-      if (fig.p.name === follow || !fig.group.visible || fig.corpse.visible) continue;
+      if (fig.p.name === follow || !fig.group.visible || fig.dead) continue;
       toward.copy(fig.group.position).setZ(fig.group.position.z + 1.2).sub(f.eye);
       const along = toward.dot(d);
       if (along <= 0 || (this.aimHit && along > this.aimHit.dist + 0.5)) continue;
@@ -1021,10 +1011,7 @@ export class View3D {
     const fig = this.players.get(this.host.state().follow ?? '');
     if (fig) {
       const near = !eyes && this.camera.position.distanceTo(f.eye) < 1.5;
-      const bm = fig.body.material as THREE.MeshLambertMaterial;
-      bm.transparent = near;
-      bm.opacity = near ? 0.25 : 1;
-      fig.nose.visible = !near && !eyes;
+      fig.body.fade(near ? 0.25 : 1);
     }
     return this.camPos.distanceToSquared(pos) > 1e-5 || this.camTarget.distanceToSquared(target) > 1e-5;
   }
@@ -1075,15 +1062,15 @@ export class View3D {
       const show = (o.names || drone) && fig.group.visible && !(this.camKind === 'eyes' && H.follow === fig.p.name);
       if (!show) { fig.label.hidden = true; continue; }
       if (drone && !this.inSight(fig)) { fig.label.hidden = true; continue; }
-      if (seen && !fig.corpse.visible) seen.push(fig.p.name);
+      if (seen && !fig.dead) seen.push(fig.p.name);
       tmp.copy(fig.group.position);
-      tmp.z += 2.1;
+      tmp.z += Math.max(0.6, fig.body.head.z + 0.45);
       tmp.project(this.camera);
       if (tmp.z > 1 || Math.abs(tmp.x) > 1.1 || Math.abs(tmp.y) > 1.1) { fig.label.hidden = true; continue; }
       if (drone && !o.names) { fig.label.hidden = true; continue; }
       fig.label.hidden = false;
       fig.label.style.transform = `translate(${((tmp.x + 1) / 2) * r.width}px, ${((1 - tmp.y) / 2) * r.height}px) translate(-50%, -100%)`;
-      fig.label.classList.toggle('dead', fig.corpse.visible);
+      fig.label.classList.toggle('dead', fig.dead);
       fig.label.classList.toggle('followed', H.follow === fig.p.name);
       fig.label.classList.toggle('away', !!fig.away);
       fig.label.classList.toggle('aimed', fig.mark.visible);
@@ -1098,9 +1085,8 @@ export class View3D {
     const D = this.droneSight;
     if (!D) return false;
     const from = D.pos, to = new THREE.Vector3(), dir = new THREE.Vector3();
-    for (const part of [fig.head, fig.body, fig.corpse]) {
-      if (!part.visible) continue;
-      part.getWorldPosition(to);
+    for (const part of [fig.body.head, fig.body.chest]) {
+      to.copy(fig.group.position).add(part);
       dir.copy(to).sub(from);
       const dist = dir.length();
       if (dist < 0.01) return true;
@@ -1269,6 +1255,7 @@ export class View3D {
         const ex = json.asset?.extras || {};
         this.panels = (ex.r6maps && ex.r6maps.panels) || [];
         this.objects = new Set(((ex.r6maps && ex.r6maps.objects) || []).map(String));
+        this.sheets = new Map(((ex.r6maps && ex.r6maps.sheets) || []).map((x: { entity: string; normal: number[] }) => [String(x.entity), x.normal]));
         this.inputs = (ex.r6maps && ex.r6maps.inputs) || {};
         root.updateMatrixWorld(true);
         markRaised(this.panels, levelParts(root), r6?.format ?? 0);
@@ -1295,7 +1282,7 @@ export class View3D {
   private setModel(m: { name: string; scene: THREE.Object3D } | null) {
     (this.model?.scene.userData.pictures as THREE.Texture | undefined)?.dispose();
     clear(this.mapGroup);
-    if (!m) { this.grid = null; this.parts = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.inputs = {}; this.U.uSlabCount.value = 0; }
+    if (!m) { this.grid = null; this.parts = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.sheets = new Map(); this.inputs = {}; this.U.uSlabCount.value = 0; }
     this.model = m;
     if (m) this.mapGroup.add(m.scene);
     this.applyFloors();
@@ -1317,7 +1304,8 @@ export class View3D {
   private rebuildCuts() {
     const S = this.builtRound;
     if (!S) return;
-    buildCuts({ S, hasModel: !!this.model, panels: this.panels.map(plastered), objects: this.objects, inputs: this.inputs, fortify: this.fortify.map((f) => f.g) }, this.U);
+    buildCuts({ S, hasModel: !!this.model, panels: this.panels.map(plastered), objects: this.objects, sheets: this.sheets, inputs: this.inputs, fortify: this.fortify.map((f) => f.g) }, this.U);
+    this.breakBoards();
     this.dirty = true;
   }
 
@@ -1368,18 +1356,6 @@ function makeDrone(color: string, clippingPlanes: THREE.Plane[]) {
   nose.position.set(0.12, 0, 0.03);
   group.add(body, nose);
   return group;
-}
-
-/** A see-through outline, strongest at the silhouette's edge, drawn over walls and floors. */
-function ghostMaterial(color: THREE.Color) {
-  return new THREE.ShaderMaterial({
-    uniforms: { color: { value: new THREE.Color(color) }, strength: { value: 1 } },
-    vertexShader: `varying vec3 vN; varying vec3 vV;
-      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform vec3 color; uniform float strength; varying vec3 vN; varying vec3 vV;
-      void main() { float rim = 1.0 - abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(color, strength * (0.1 + 0.9 * pow(rim, 1.5))); }`,
-    transparent: true, depthTest: false, depthWrite: false,
-  });
 }
 
 function eyeHeight(stance: number) {

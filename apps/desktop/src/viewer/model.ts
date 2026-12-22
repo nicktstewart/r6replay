@@ -68,6 +68,10 @@ export type Gadget = {
   shield?: 'deployable' | 'talon' | 'kiba' | 'mirror';
   /** A barricade's width in metres: its doorway's or window's. */
   width?: number;
+  /** The object's id in the replay, which `cuts` name. */
+  entity?: string;
+  /** A barricade or hatch cover that was broken down (`end` is when). */
+  broken?: boolean;
 };
 export type Pos = { x: number; y: number; z: number };
 export type Ping = { t: number; kind: string; player: string; pos: Pos; floor?: number };
@@ -288,6 +292,9 @@ export function shieldAt(p: Player, t: number): 'extended' | 'up' | null {
 function buildGadgets(round: Raw): Gadget[] {
   const out: Gadget[] = [];
   const placings = shieldPlacings(round);
+  // boards go when the game marks them collapsed (enough hits, a blast, someone vaulting through): in 120 rounds 861 of
+  // 887 crossings of a barricade came after that, and the replay removes the object itself for only 1 in 20
+  const collapsed = new Map<string, number>((round.cutObjects || []).filter((o: Raw) => o.collapsed).map((o: Raw) => [String(o.object), o.collapsed.time]));
   for (const e of round.entities || []) {
     // r6-dissect names deployable shields after their owner ("Wamai gadget") or not at all: kind 150, set down by
     // its owner's Deployable Shield action within 2 s
@@ -301,6 +308,8 @@ function buildGadgets(round: Raw): Gadget[] {
     // lastSeen is only the last position update (a static object sends one): an object stays until removed
     const endT = (e.removed || {}).time;
     if (start == null) continue;
+    const fell = e.type === 'barricade' || e.type === 'hatch cover' ? collapsed.get(String(e.entity)) : undefined;
+    const broken = fell !== undefined && fell <= (endT ?? Infinity);
     const drone = /drone/iu.test(e.type);
     const samples = (e.samples || []).filter((s: Raw) => Number.isFinite(s.x)).map((s: Raw) => ({ t: s.time, x: s.x, y: s.y, z: s.z, yaw: s.yaw || 0 }))
       .sort((a: { t: number }, b: { t: number }) => a.t - b.t);
@@ -311,7 +320,8 @@ function buildGadgets(round: Raw): Gadget[] {
     if (!p) continue;
     const last = samples[samples.length - 1];
     out.push({
-      type, owner: e.owner || e.ownerGuess || '', start, end: endT == null ? Infinity : endT,
+      type, owner: e.owner || e.ownerGuess || '', start, end: broken ? fell : endT == null ? Infinity : endT,
+      entity: e.entity === undefined ? undefined : String(e.entity), broken,
       shield: deployable ? 'deployable' : type === 'Talon-8 Shield' ? 'talon' : type === 'Kiba Barrier' ? 'kiba' : mirror ? 'mirror' : undefined, width: e.width || undefined,
       removed: !!e.removed, pos: { x: p.x, y: p.y, z: p.z, yaw: (deployable || /shield/iu.test(type)) && placedYaw != null ? placedYaw : last ? last.yaw : placedYaw ?? 0 }, rotation: e.rotation || null,
       // drones keep their path even when they only turn on the spot: the drone camera looks where they face
@@ -372,6 +382,12 @@ function deadWindowAt(p: Player, t: number) {
 
 export function isDead(p: Player, t: number) {
   return (p.deathTime !== null && t >= p.deathTime) || !!deadWindowAt(p, t);
+}
+
+/** When the death a player lies dead of at time t came, null while alive. */
+export function deathStart(p: Player, t: number): number | null {
+  const w = deadWindowAt(p, t);
+  return w ? w.t0 : p.deathTime !== null && t >= p.deathTime ? p.deathTime : null;
 }
 
 /** Where a player is at time t (interpolated), null before their first sample. */

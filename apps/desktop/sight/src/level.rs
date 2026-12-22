@@ -74,11 +74,13 @@ enum Kind {
 
 fn kind(name: &str, trees: bool) -> Kind {
     let n = name.to_lowercase();
-    let skip = ["breakable:wall", "breakable:hatch", "breakable:window", "breakable:railing", "breakable:decor", "decor"];
+    let skip = ["breakable:wall", "breakable:hatch", "breakable:window", "breakable:railing", "breakable:decor", "decor", "decal"];
     if skip.iter().any(|s| n.starts_with(s)) { return Kind::Skip; }
     // trees (r6-maps format 12): they block sight, but leaves are no floor, and a plan leaves them out
     if n.starts_with("foliage") { return if trees { Kind::Solid } else { Kind::Skip }; }
     if n.starts_with("breakable:object") { return Kind::Solid; }
+    // upright surfaces the game makes: low walls beside stairs, skirting (r6-maps format 16)
+    if n.starts_with("sheet") { return Kind::Solid; }
     // structure, ground and plates: solid, and their upward faces are floors
     Kind::Floor
 }
