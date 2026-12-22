@@ -40,7 +40,7 @@ fn median(mut v: Vec<f32>) -> f32 {
     if v.is_empty() { 0.0 } else { v[v.len() / 2] }
 }
 
-fn site(r: &Round, d: &Value, def_team: Option<i64>) -> Option<V3> {
+pub(crate) fn site(r: &Round, d: &Value, def_team: Option<i64>) -> Option<V3> {
     let p3 = |p: &Value| Some(v3(p["x"].as_f64()? as f32, p["y"].as_f64()? as f32, p["z"].as_f64()? as f32));
     for a in d["defuserActions"].as_array().cloned().unwrap_or_default() {
         if a["kind"].as_str() == Some("plant") && a["completed"].as_bool() == Some(true) {

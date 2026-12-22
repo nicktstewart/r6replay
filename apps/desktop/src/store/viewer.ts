@@ -3,14 +3,14 @@
 import { useSyncExternalStore } from 'react';
 import { openMatch, type OpenedRound, type Space } from './library';
 
-type Request = { rounds: OpenedRound[]; select?: string; title: string; at?: number };
+type Request = { rounds: OpenedRound[]; select?: string; title: string; at?: number; follow?: string; eyes?: boolean };
 let pending: Request | null = null;
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 
 /** Asks the viewer to open these rounds: `select` (a round's file name) is shown first, `at` its moment. */
-export function requestOpen(rounds: OpenedRound[], title: string, select?: string, at?: number) {
-  pending = { rounds, title, select, at };
+export function requestOpen(rounds: OpenedRound[], title: string, select?: string, at?: number, follow?: string, eyes?: boolean) {
+  pending = { rounds, title, select, at, follow, eyes };
   emit();
 }
 export function onOpenRequest(f: () => void) { subs.add(f); return () => { subs.delete(f); }; }
@@ -30,10 +30,11 @@ let latest = 0;
 /**
  * Opens a stored match in the viewer: `go` switches to the Replays screen at once, which shows the progress while
  * the rounds are read. `round` selects that round number once open; `at` (seconds into the action phase) moves the
- * viewer to 3 s before that moment, so a review chip shows what led up to it. A later call wins: a match clicked
+ * viewer to 3 s before that moment, so a review chip shows what led up to it. `follow` is the player to follow, and
+ * `eyes` shows the round in 3D through that player's eyes. A later call wins: a match clicked
  * while another is still being read replaces it, and the first one never opens.
  */
-export async function openInViewer(space: Space, key: string, title: string, go: () => void, round?: number, at?: number) {
+export async function openInViewer(space: Space, key: string, title: string, go: () => void, round?: number, at?: number, follow?: string, eyes?: boolean) {
   const mine = ++latest;
   pending = null;
   setLoading({ title, done: 0, total: 0 });
@@ -42,7 +43,7 @@ export async function openInViewer(space: Space, key: string, title: string, go:
     const rounds = await openMatch(space, key, (done, total) => { if (mine === latest) setLoading({ title, done, total }); });
     if (mine !== latest) return;
     const sel = round === undefined ? undefined : rounds.find((x) => x.name.endsWith(`-R${String(round).padStart(2, '0')}.json`))?.name;
-    requestOpen(rounds, title, sel, at);
+    requestOpen(rounds, title, sel, at, follow, eyes);
   } catch (e) {
     if (mine === latest) setLoading({ title, done: 0, total: 0, error: String((e as Error).message ?? e) });
   }

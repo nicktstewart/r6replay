@@ -6,7 +6,9 @@ import type { Ctx } from '../App';
 import { t } from '../i18n';
 import { DEFAULT_FILTER, select, typeGroup, TYPE_LABEL, type Row } from '../store/coach';
 import { AREA, fmtMeasure, progress, type Moment } from '../store/focus';
+import { deathReview, goodShots, reviewable } from '../store/deaths';
 import { matchReport, type Finding } from '../store/home';
+import { DeathList, type Watch } from '../DeathReview';
 import { useIndex, useLibraryRev, type MatchEntry, type Space } from '../store/library';
 import { choosePlayer } from '../store/player';
 import { halfOf, matchResult, playerOf, roundCells, scoreboard, teamOf, type Line } from '../store/match';
@@ -47,12 +49,14 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
   const cells = useMemo(() => (match ? roundCells(match, account) : []), [match, account, rev]);
   const prog = useMemo(() => (me?.focus && sel ? progress(me.focus, sel.subject) : null), [me, sel]);
   const plan = usePlan(match?.map);
+  const deaths = useMemo(() => (report && reviewable(report.rows) ? deathReview(report.rows) : null), [report]);
+  const good = useMemo(() => (report ? goodShots(report.rows) : []), [report]);
 
   if (!ix) return <p className="muted">{t('Loading…')}</p>;
   if (!match || !board) return <Empty icon="list" title={t('This match is no longer in the library')} />;
 
   const title = `${mapName(match.map)}, ${when(match.time)}`;
-  const watch = (round?: number, at?: number | null) => void openInViewer(space, match.key, round ? `${title}, R${round}` : title, () => ctx.go('replays'), round, at ?? undefined);
+  const watch = (round?: number, at?: number | null, follow?: string, eyes?: boolean) => void openInViewer(space, match.key, round ? `${title}, R${round}` : title, () => ctx.go('replays'), round, at ?? undefined, follow, eyes);
   const r = matchResult(match, account);
   const us = teamOf(match, account) === 1 ? 1 : 0;
   const result = r.result, won = r.us, lost = r.them;
@@ -65,6 +69,7 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
     ...report.findings.filter((f) => f.kind === 'bad').flatMap((f) => f.moments.slice(0, 2).map((mo) => ({ mo, tag: t(f.area.label) }))),
   ].slice(0, 6) : [];
 
+  const watchDeath: Watch = (row, at, follow, eyes) => watch(row.rf.n, at, follow, eyes);
   const seen = report && report.earlier < 5
     ? t('After five matches this compares each one with your usual and picks out what stood out.')
     : t('Nothing stood out from your usual numbers. Keep going with your focus.');
@@ -109,17 +114,20 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
         {report.findings.length ? <div className="findings">{report.findings.map((f) => <FindingRow key={f.m.id} f={f} onWatch={(r, at) => watch(r.rf.n, at)} />)}</div>
           : <p className="muted">{seen}</p>}
       </section>
-      <section className="card">
-        <div className="card-head"><h2>{t('Moments to review')}</h2></div>
-        {moments.length ? <ul className="moments">{moments.map(({ mo, tag, focus }, i) => <li key={i}>
-          <button className="moment" onClick={() => watch(mo.row.rf.n, mo.t)} title={`${tag}. ${t('Watch from 3 s before')}`}><Icon name="play" size={18} />
-            <span><b>{t('Round {n}', { n: mo.row.rf.n })}{mo.t !== null && mo.t >= 0 ? `, ${mmss(mo.t)}` : ''}</b><span className="muted small">{t(mo.what)}</span></span>
-            {focus && <><span className="grow" /><span className="muted small nowrap" title={tag}>{t('Your focus')}</span></>}</button>
-        </li>)}</ul>
-          : <p className="muted">{t('Nothing to review here: no first deaths left untraded and no moments from your focus.')}</p>}
-      </section>
+      {compact ? <section className="card">
+        <div className="card-head"><h2>{t('Deaths to learn from')}</h2>
+          {deaths && deaths.length > 0 && <button className="link" onClick={() => ctx.go('match', { match: { space, key: match.key } })}>{t('All {n}', { n: deaths.length })}<Icon name="right" size={14} /></button>}</div>
+        {deaths ? deaths.length ? <DeathList deaths={deaths} onWatch={watchDeath} max={3} short /> : <p className="muted">{t('You did not die to an enemy in this match.')}</p>
+          : <p className="muted">{t('This match is being read again for the death review. It appears here in a few minutes.')}</p>}
+      </section> : <Moments moments={moments} good={good} onWatch={watch} />}
       {aside}
     </div> : aside}
+
+    {!compact && report && <section className="card">
+      <div className="card-head"><h2>{t('Your deaths')}</h2><span className="muted small">{t('Most avoidable first')}</span></div>
+      {deaths ? deaths.length ? <DeathList deaths={deaths} onWatch={watchDeath} /> : <p className="muted">{t('You did not die to an enemy in this match.')}</p>
+        : <p className="muted">{t('This match is being read again for the death review. It appears here in a few minutes.')}</p>}
+    </section>}
 
     {compact ? null : <section className="card flush">
       <div className="card-head"><h2>{t('Scoreboard')}</h2></div>
@@ -127,6 +135,21 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
         score={board.score[i]} me={account} />)}</div></div>
     </section>}
   </div>;
+}
+
+/** The moments of a match beside what stood out: the ones to fix, and the shots worth repeating. */
+function Moments({ moments, good, onWatch }: { moments: { mo: Moment; tag: string; focus?: boolean }[]; good: Moment[]; onWatch: (round: number, at: number | null) => void }) {
+  const row = (mo: Moment, key: string, tag: string, focus?: boolean, ok?: boolean) => <li key={key}>
+    <button className="moment" onClick={() => onWatch(mo.row.rf.n, mo.t)} title={`${tag}. ${t('Watch from 3 s before')}`}><Icon name="play" size={18} className={ok ? 'ok' : ''} />
+      <span><b>{t('Round {n}', { n: mo.row.rf.n })}{mo.t !== null && mo.t >= 0 ? `, ${mmss(mo.t)}` : ''}</b><span className="muted small">{t(mo.what)}</span></span>
+      {focus && <><span className="grow" /><span className="muted small nowrap" title={tag}>{t('Your focus')}</span></>}</button>
+  </li>;
+  return <section className="card">
+    <div className="card-head"><h2>{t('Moments to review')}</h2></div>
+    {moments.length ? <ul className="moments">{moments.map(({ mo, tag, focus }, i) => row(mo, `m${i}`, tag, focus))}</ul>
+      : <p className="muted">{t('Nothing to review here beyond your deaths.')}</p>}
+    {good.length > 0 && <><h3 className="good-head">{t('Worth repeating')}</h3><ul className="moments">{good.slice(0, 4).map((mo, i) => row(mo, `g${i}`, t('Worth repeating'), false, true))}</ul></>}
+  </section>;
 }
 
 function usePlan(map?: string) {

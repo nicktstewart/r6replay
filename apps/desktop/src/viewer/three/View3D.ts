@@ -843,7 +843,7 @@ export class View3D {
       const who = H.follow ?? H.recorder;
       if (who && S.byName.has(who)) {
         if (H.follow !== who) this.host.setFollow(who);
-        this.setCamera('follow');
+        this.setCamera(H.eyes ? 'eyes' : 'follow');
         return;
       }
     }

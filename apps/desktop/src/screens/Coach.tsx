@@ -4,13 +4,15 @@ import { matchDay, t } from '../i18n';
 import { playerOf } from '../store/match';
 import { choosePlayer, useActivePlayer } from '../store/player';
 import {
-  breakdown, DEFAULT_FILTER, fmt, mainContext, METRICS, proRows, select, stat, TYPE_LABEL, typeGroup, zScore,
+  breakdown, DEFAULT_FILTER, fmt, METRICS, proRows, select, stat, TYPE_LABEL, typeGroup, zScore,
   type Filter, type Row, type TypeGroup,
 } from '../store/coach';
 import { useIndex, useLibraryRev, type Space } from '../store/library';
 import { addPerson, findAccounts, mergePeople, removePerson, savePerson, splitAccount, useProfiles, type Person } from '../store/profiles';
 import { Gunfights } from './Gunfights';
-import { coach } from '../store/rules';
+import { causes, reviewable } from '../store/deaths';
+import { evaluate, fmtMeasure, toWorkOn } from '../store/focus';
+import { Causes } from '../DeathReview';
 import { openInViewer } from '../store/viewer';
 import { displayName, shortId, useNames, type AccountNames } from '../store/names';
 import { mapName, when } from './Matches';
@@ -82,16 +84,19 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
   const pros = useMemo(() => proRows(tier1), [tier1, rev]);
   const [tab, setTabState] = useState<Tab>(loadTab);
   const setTab = (x: Tab) => { setTabState(x); document.querySelector('.main')?.scrollTo({ top: 0 }); try { sessionStorage.setItem(TAB_KEY, x); } catch { /* private mode */ } };
-  const context = sel ? mainContext(sel.subject) : 'solo';
-  const advice = useMemo(() => (sel ? coach(sel.subject, sel.lobby, context) : null), [sel, context]);
+  // the same areas and measures as My focus, over the matches these filters keep
+  const areas = useMemo(() => (sel ? evaluate(sel.subject, sel.lobby, pros, current?.tier) : []), [sel, pros, current?.tier]);
+  const work = useMemo(() => (sel ? toWorkOn(areas, sel.subject) : []), [areas, sel]);
+  const judged = areas.reduce((n, a) => n + a.judged, 0);
+  const dying = useMemo(() => (sel && reviewable(sel.subject) ? causes(sel.subject, sel.lobby) : []), [sel]);
 
   const found = useMemo(() => findAccounts([mine, tier1].filter(Boolean) as NonNullable<typeof mine>[], q), [mine, tier1, rev, q]);
   const allMaps = useMemo(() => [...new Set([...(mine?.matches ?? []), ...(tier1?.matches ?? [])].map((m) => m.map))].sort(), [mine, tier1, rev]);
   const allTags = useMemo(() => [...new Set((mine?.matches ?? []).flatMap((m) => m.tags))].sort(), [mine, rev]);
   const allTypes = useMemo(() => [...new Set((mine?.matches ?? []).map((m) => typeGroup(m, 'mine')))], [mine, rev]);
 
-  function openRound(r: Row, at?: number | null) {
-    void openInViewer(r.space, r.m.key, `${r.m.title ?? mapName(r.m.map)}, ${when(r.m.time)}, R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined);
+  function openRound(r: Row, at?: number | null, follow?: string, eyes?: boolean) {
+    void openInViewer(r.space, r.m.key, `${r.m.title ?? mapName(r.m.map)}, ${when(r.m.time)}, R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined, follow, eyes);
   }
 
   const s = sel?.subject ?? [];
@@ -164,7 +169,7 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
 
     {!subject ? <Empty icon="chart" title={t('Choose a player')}><p className="muted">{t('Pick a player, or find one by name.')}</p></Empty>
       : !s.length ? <Empty icon="chart" title={t('No rounds fit these filters')}><p className="muted">{t('No rounds of {name} fit these filters.', { name: subject.name })}</p></Empty>
-      : tab === 'gunfights' ? <Gunfights subject={s} lobby={sel!.lobby} pros={pros} name={subject.name} onOpen={openRound} />
+      : tab === 'gunfights' ? <Gunfights subject={s} lobby={sel!.lobby} pros={pros} name={subject.name} />
       : tab === 'where' ? <div className="two">
         <Breakdowns title={t('By operator')} rows={breakdown(s, (r) => r.pf.op || '?')} />
         <Breakdowns title={t('By map')} rows={breakdown(s, (r) => mapName(r.rf.map))} />
@@ -179,17 +184,24 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
 
         <section className="card">
           <div className="card-head"><h2>{t('What to work on')}</h2>
-            {advice && <span className="muted small">{t('{n} checks had enough rounds to judge.', { n: advice.checked })}</span>}</div>
-          {!advice?.findings.length ? <p className="muted">{t('Nothing stands out against the players in these rounds. Play more rounds, or widen the filters, for more checks.')}</p>
-            : advice.findings.slice(0, 6).map((f) => <article key={f.id} className="advice">
-              <div className="advice-head"><h3>{t(f.title)}</h3><span className="nums"><b>{f.value}</b> <span className="muted">{t('lobby {v}', { v: f.base })}, {t('{n} rounds', { n: f.n })}</span></span></div>
-              <p>{t(f.advice)}</p>
-              {f.examples.length > 0 && <div className="examples"><span className="muted small">{t('Watch:')}</span>
-                {f.examples.map((r) => <button key={`${r.m.key}${r.rf.n}`} className="chip" onClick={() => openRound(r)}
-                  title={`${when(r.m.time)}, ${mapName(r.rf.map)}, ${r.pf.op}`}>{mapName(r.rf.map)} R{r.rf.n}{r.pf.dt !== null ? ` ${mmss(r.pf.dt)}` : ''} <span className="muted">{day(r.m.time)}</span></button>)}</div>}
-              <p className="muted small">{t('From')}: {f.source}</p>
+            {s.length > 0 && <span className="muted small">{t('{n} measures had enough rounds to judge.', { n: judged })}</span>}
+            {current && <button className="link" onClick={() => ctx.go('improve')}>{t('Choose one as your focus')}<Icon name="right" size={14} /></button>}</div>
+          {!work.length ? <p className="muted">{t('Nothing stands out against the players in these rounds. Play more rounds, or widen the filters, for more checks.')}</p>
+            : work.map(({ area, r, moments }) => <article key={area.id} className="advice">
+              <div className="advice-head"><h3>{t(r.m.label)}</h3><span className="nums"><b>{fmtMeasure(r.m, r.me.v)}</b> <span className="muted">{t('lobby {v}', { v: fmtMeasure(r.m, r.lobby) })}, {r.m.per === 'fight' ? t('{n} fights', { n: r.me.n }) : t('{n} rounds', { n: r.me.n })}</span></span></div>
+              <p>{t(r.m.advice ?? area.todo)}</p>
+              <p className="muted small">{t(r.m.plain)}</p>
+              {r.m.drill && <p className="small"><b>{t('Practice')}:</b> {t(r.m.drill)}</p>}
+              {moments.length > 0 && <div className="examples"><span className="muted small">{t('Watch:')}</span>
+                {moments.map((x) => <button key={`${x.row.m.key}${x.row.rf.n}${x.t}`} className="chip" onClick={() => openRound(x.row, x.t, x.row.pf.u)}
+                  title={`${when(x.row.m.time)}, ${mapName(x.row.rf.map)}, ${x.row.pf.op}`}>{mapName(x.row.rf.map)} R{x.row.rf.n}{x.t !== null ? ` ${mmss(x.t)}` : ''} <span className="muted">{day(x.row.m.time)}</span></button>)}</div>}
             </article>)}
         </section>
+
+        {dying.length > 0 && <section className="card">
+          <div className="card-head"><h2>{t('How you die')}</h2><span className="muted small">{t('Share of your deaths with each reason. The mark is the lobby.')}</span></div>
+          <Causes list={dying} onWatch={openRound} />
+        </section>}
 
         <EveryNumber s={s} lobby={sel!.lobby} pros={pros} name={subject.name} />
       </>}

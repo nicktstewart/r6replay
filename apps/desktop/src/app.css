@@ -494,3 +494,33 @@ li.fresh .mrow { background: var(--row-on); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .set a.btn-link, .setup-steps a.btn-link { justify-self: start; }
+
+/* ---------- the death review ---------- */
+.deaths { list-style: none; margin: 0; padding: 0; display: grid; }
+.death { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 6px 20px; padding: 16px 0; border-top: 1px solid var(--rule); }
+.death:first-child { border-top: 0; padding-top: 0; }
+.death p { margin: 0; max-width: 78ch; }
+.death-when { display: grid; align-content: start; font-variant-numeric: tabular-nums; }
+.death-why { display: grid; gap: 9px; }
+.death-what { font-weight: 600; }
+.death-watch { display: flex; gap: 6px; align-items: flex-start; }
+.deaths + .link { margin-top: 14px; }
+.deaths.short .death { grid-template-columns: minmax(0, 1fr); padding: 12px 0; gap: 6px; }
+.deaths.short .death:first-child { padding-top: 0; }
+.deaths.short .death-when { display: flex; gap: 8px; }
+.good-head { margin: 18px 0 6px; }
+.causes { list-style: none; margin: 0; padding: 0; display: grid; }
+.causes li { display: grid; grid-template-columns: minmax(150px, 230px) minmax(80px, 1fr) 44px 76px 110px; gap: 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rule); }
+.causes li:first-child { border-top: 0; }
+.causes b, .causes .small { font-variant-numeric: tabular-nums; } .causes b { text-align: right; }
+.causes .link { justify-self: end; }
+.cause-bar { position: relative; height: 8px; border-radius: 4px; background: var(--plate); }
+.cause-bar i { position: absolute; left: 0; top: 0; bottom: 0; min-width: 2px; border-radius: 4px; background: var(--faint); }
+.cause-bar i.bad { background: var(--bad); } .cause-bar i.ok { background: var(--good); }
+.cause-bar em { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.tilt { display: flex; gap: 16px; align-items: flex-start; } .tilt p { margin: 4px 0 0; max-width: 78ch; } .tilt > .icon { color: var(--warn); margin-top: 2px; }
+@media (max-width: 900px) {
+  .death { grid-template-columns: minmax(0, 1fr); }
+  .death-when { display: flex; gap: 8px; }
+  .causes li { grid-template-columns: minmax(0, 1fr) 44px 76px; } .causes .cause-bar { grid-column: 1 / -1; grid-row: 2; } .causes .link { display: none; }
+}

@@ -1,7 +1,7 @@
 // Playstyle analytics for one player (a person's accounts, or any account found by name) over a chosen set of
 // matches. Every number is measured from the replays; nothing is guessed by a model. Each metric is compared with
 // the other players of the same rounds (the lobby: people of about the same level) and, when the Tier 1 pack is
-// there, with pro players, and the coaching rules (rules.ts) turn clear differences into advice.
+// there, with pro players, and the focus areas (focus.ts) turn clear differences into advice.
 import { PLANT_FACTS, type PlayerFacts, type RoundFacts, type Side } from './facts';
 import { libraryRev, type Index, type MatchEntry, type RoundEntry, type Space } from './library';
 

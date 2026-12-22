@@ -6,10 +6,10 @@ import { useSyncExternalStore } from 'react';
 import { api } from '../api';
 import type { Index } from './library';
 import { nameDirectory, shortId } from './names';
-import type { Focus, FocusDone, MeasureValue } from './focus';
+import type { Focus, FocusDone, MeasureValue, Tier } from './focus';
 
 /** The area a player chose to improve (focus.ts), with their numbers when they chose it, and the ones before. */
-export type Person = { id: string; name: string; accounts: string[]; me?: boolean; auto?: boolean; focus?: Focus; focusHistory?: FocusDone[] };
+export type Person = { id: string; name: string; accounts: string[]; me?: boolean; auto?: boolean; focus?: Focus; focusHistory?: FocusDone[]; tier?: Tier };
 type Profiles = { v: 1; people: Person[] };
 
 let data: Profiles | null = null;
@@ -116,6 +116,14 @@ export async function setFocus(personId: string, focus: Focus | null, final: Rec
   if (!p) return;
   if (p.focus) p.focusHistory = [...(p.focusHistory ?? []), { ...p.focus, until: new Date().toISOString(), final }].slice(-20);
   if (focus) p.focus = focus; else delete p.focus;
+  await save();
+}
+
+/** Sets a person's rank, roughly (undefined: not said). Keeps `auto`, like setFocus. */
+export async function setTier(personId: string, tier?: Tier) {
+  const p = (await loadProfiles()).people.find((x) => x.id === personId);
+  if (!p) return;
+  if (tier) p.tier = tier; else delete p.tier;
   await save();
 }
 

@@ -8,7 +8,7 @@ import { ImproveScreen } from './screens/Improve';
 import { SettingsScreen } from './screens/Settings';
 import { DEFAULT_FILTER, proRows, select } from './store/coach';
 import { evaluate, fmtMeasure } from './store/focus';
-import { duels, gunFindings, gunStat, GUN_METRICS } from './store/gunfights';
+import { duels, gunStat, gunStrengths, GUN_METRICS } from './store/gunfights';
 import { installCloseToTray, notifyMatch } from './store/background';
 import { lastMatch } from './store/home';
 import { playerOf } from './store/match';
@@ -98,10 +98,9 @@ export function App() {
     const ranked = () => { const r = select({ mine, tier1 }, accounts, { ...DEFAULT_FILTER, spaces: ['mine'], types: ['ranked', 'soloduo'] }); return r.matches.length ? r : all(); };
     const steps = [
       () => duels(proRows(tier1)),
-      () => evaluate(ranked().subject, ranked().lobby, proRows(tier1)),
-      () => gunFindings(duels(all().subject), duels(all().lobby), duels(proRows(tier1))),
-      () => evaluate(all().subject, all().lobby, proRows(tier1)),
-      () => { const s = select({ mine, tier1 }, accounts, loadFilter()); const d = [duels(s.subject), duels(s.lobby), duels(proRows(tier1))] as const; gunFindings(...d); for (const m of GUN_METRICS) gunStat(...d, m); },
+      () => evaluate(ranked().subject, ranked().lobby, proRows(tier1), me.tier),
+      () => evaluate(all().subject, all().lobby, proRows(tier1), me.tier),
+      () => { const s = select({ mine, tier1 }, accounts, loadFilter()); const d = [duels(s.subject), duels(s.lobby), duels(proRows(tier1))] as const; gunStrengths(...d); for (const m of GUN_METRICS) gunStat(...d, m); },
     ];
     let stop = false;
     const ric = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 50));

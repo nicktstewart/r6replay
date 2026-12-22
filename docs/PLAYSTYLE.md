@@ -67,10 +67,9 @@ one mark per round (`RoundPips`), and the viewer draws the same shape behind its
 - The replay does not say who queued together.
 - **Regular mates:** a teammate seen in two or more of the player's matches is a regular mate.
 - **Classification:** a match with one regular mate is a duo, with two or more a stack (3–5); otherwise solo queue.
-- Advice is ordered for the context the player mostly plays in. Rules marked solo or stack are weighted down
-  outside it.
+- The party changes one measure: cameras at round start (COACHING.md).
 
-## Metrics and rules
+## Metrics
 
 `store/coach.ts`:
 
@@ -78,37 +77,8 @@ one mark per round (`RoundPips`), and the viewer draws the same shape behind its
   about the same level. The z-score uses the lobby's spread and the player's number of rounds.
 - **Pro column:** shown when the Tier 1 pack is installed.
 
-`store/rules.ts`:
-
-- **Rules:** coaching lessons turned into numbers with thresholds.
-- **When a rule fires:** the player is past its absolute threshold, or clearly worse than the lobby, with enough rounds.
-- **Examples:** each finding lists rounds where it happened, and they open in the viewer.
-
-Implemented rules and their sources:
-
-| Rule | Measure | Fires at |
-| --- | --- | --- |
-| Untraded first deaths | first death of the round, not traded within 5 s | > 12% attack or > 10% defence, or 1.5× lobby |
-| Losing the opening duels | (opening kills − opening deaths) per round | < −0.05 |
-| Dying alone | deaths with no living teammate within 12 m | > 45%, or lobby + 15 points |
-| Few deaths traded | traded deaths ÷ deaths | < 25%, or < 0.75× lobby |
-| Not trading teammates | teammates killed within 15 m that the player traded | < 30% and below lobby |
-| Last alive without joining the fight | last alive against 2+ on attack, with fewer opening duels than the lobby | > 35% |
-| Kills without round impact | K/D ≥ 1.1× lobby with KOST 5 points below it | |
-| Dying when your team is well ahead | deaths while 2+ players up against 2 or fewer | > 15% |
-| Riskier after a bad start | early-death rate when the running K−D is −3 or worse, against otherwise | ratio > 1.5 |
-| Early deaths on defence | died in the first 25 s on defence | > 15%, or 1.4× lobby |
-| Fighting without droning first | attack rounds with a fight but no drone or camera use before it | > 50% |
-| Attack rounds lost on time | attack rounds lost on time with no plant | > 15% |
-| Late plants | plants begun with < 20 s left | > 40% |
-| Pushing after the plant | attacker deaths after the plant, before a disable began, in lost rounds | > 30% |
-| Quick deaths as the last defender | died within 10 s of becoming the last defender | > 50% |
-| Roams that end early with nothing | roam rounds (> 15 m from the team's centre) lost in the first 60 s with no kill and no trade | > 35% |
-| Peeking again from the same spot | died within 10 s of an own kill, within 2 m of it | > 35% of deaths after a kill |
-| Too close to teammates when you die | nearest teammate under 2 m at death | > 25% |
-| Rarely alive at the end of a round | survival, with KOST below the lobby | < 20% |
-| Rounds with no contribution | KOST | < 60%, or lobby − 8 points |
-| Dying while reloading | deaths during a reload | > 12%, or 1.5× lobby |
+Advice comes from the focus areas ([COACHING.md](COACHING.md)), which replaced a second set of threshold rules in
+December 2026: the two could disagree about the same player.
 
 Sources:
 
@@ -136,25 +106,6 @@ Sources:
   - a solo queue guide ([EqYshvv11Ag](https://www.youtube.com/watch?v=EqYshvv11Ag))
   - entry and support explainers ([RvOiLXUvlgo](https://www.youtube.com/watch?v=RvOiLXUvlgo), [R06Dlzc394s](https://www.youtube.com/watch?v=R06Dlzc394s))
 
-**Still to build:**
-
-- **Needs a site position per map and site:**
-  - anchor rules: roaming before contact, being alive at the plant, time off site;
-  - late rotation;
-  - flank deaths.
-- **Needs room or building outlines:**
-  - deaths outside in the first seconds;
-  - ground lost.
-- **Needs fight grouping:**
-  - coordinated swings (3-2-1);
-  - post-plant spacing;
-  - double-kill exposure.
-- **Needs gadget and breach timing:**
-  - early use of plant-denial utility;
-  - setup still going after prep;
-  - breach success.
-- **Needs comparing rounds:** role stability and repeated looks.
-
 **Gunfights** (`store/gunfights.ts`; [COACHING.md](COACHING.md)): duel numbers from the
 export's `duels`, shown once the rounds have them. Accuracy, first bullet, head hits, crosshair before the first
 shot, shooting and hitting first, caught looking away, ADS, one fight at a time, fights taken hurt; the lobby
@@ -162,7 +113,6 @@ compared by weapon class and pros by gun, in the player's own weapon mix.
 
 **Not measurable from replays:**
 
-- crosshair placement before the enemy is in sight, and reaction time (needs line of sight; see [COACHING.md](COACHING.md));
 - comms;
 - mental habits;
 - gadget placement quality;

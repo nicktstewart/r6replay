@@ -8,8 +8,9 @@ export type DroneMode = 'over' | 'pov';
 
 /** What the 3D view needs from the viewer session. */
 export type Host = {
-  /** `shows` counts rounds put on show (each starts following `recorder`, the player who recorded it). */
-  state(): { S: RoundState | null; t: number; floor: number; follow: string | null; layers: Layers; rev: number; shows: number; recorder: string | null };
+  /** `shows` counts rounds put on show (each starts following `follow`, else
+   * `recorder`, the player who recorded it; through their eyes when `eyes`). */
+  state(): { S: RoundState | null; t: number; floor: number; follow: string | null; layers: Layers; rev: number; shows: number; recorder: string | null; eyes: boolean };
   seek(t: number): void;
   setFloor(i: number): void;
   setFollow(name: string | null): void;

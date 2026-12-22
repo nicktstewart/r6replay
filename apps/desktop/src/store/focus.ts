@@ -9,7 +9,11 @@ import { idOf, memo, METRIC, stat, zScore, type Row } from './coach';
 import { PLANT_FACTS } from './facts';
 import { duels, engaged, GUN_METRIC, gunStat, type Duel } from './gunfights';
 
-export type AreaId = 'angles' | 'trading' | 'fights' | 'gunfights' | 'info' | 'utility' | 'roaming' | 'attack' | 'clutch';
+export type AreaId = 'angles' | 'trading' | 'fights' | 'gunfights' | 'info' | 'utility' | 'roaming' | 'attack' | 'clutch' | 'after' | 'predict' | 'impact';
+
+/** The player's rank, roughly: the replay does not say it, so the player does. */
+export type Tier = 'low' | 'mid' | 'high';
+export const TIERS: [Tier, string][] = [['low', 'Gold and lower'], ['mid', 'Platinum and Emerald'], ['high', 'Diamond and up']];
 
 /** One number of an area, on any rows: the value, how many rounds or fights it rests on, and the moments that show
  * the problem. */
@@ -26,6 +30,10 @@ export type Measure = {
   compare: (me: Row[], lobby: Row[], pros: Row[]) => { me: MeasureValue; lobby: number; pros: number; good: number };
   /** moments to watch: a round (and the time in it) where the problem showed */
   moments: (rows: Row[]) => Moment[];
+  /** how to improve this one number, when it needs its own words, and a practice routine */
+  advice?: string; drill?: string;
+  /** something to know about the player's own rounds that is neither good nor bad */
+  note?: (rows: Row[]) => { text: string; values: Record<string, string | number> } | null;
 };
 export type Moment = { row: Row; t: number | null; what: string };
 
@@ -35,6 +43,10 @@ export type Area = {
   weight: number;
   /** one thing to do in the next matches, and a practice note */
   todo: string; practice: string;
+  /** the todo in a few words, to read just before queuing */
+  cue: string;
+  /** how much more or less the area matters below Platinum and from Diamond up (Platinum and Emerald: 1) */
+  tier?: { low: number; high: number };
   measures: Measure[];
 };
 
@@ -71,21 +83,27 @@ function rate(id: string, label: string, plain: string, better: 'high' | 'low', 
   };
 }
 
-/** Teammates killed within 15 m of the player: the share whose killer the player then fought within 5 s, won or
- * lost. Going for the trade is what counts; getting the kill is the separate 'Trade kills'. */
-function tryTrade(): Measure {
-  const id = 'tryTrade';
-  const val = (rows: Row[]) => memo(rows, `rate:${id}`, () => { let n = 0, k = 0; for (const r of rows) if (r.pf.nearTry !== undefined) { n += r.pf.nearMD; k += r.pf.nearTry; } return { v: pct(k, n), n }; });
+/** A share of a total over the rounds: events (of the teammates who died, those you could trade) or seconds (of the
+ * time on the move, the part with no cover). Compared by how much single rounds differ from the lobby's share. */
+function ratio(id: string, label: string, plain: string, better: 'high' | 'low', num: (r: Row) => number | null | undefined, den: (r: Row) => number | null | undefined,
+  minN: number, what = '', bad?: (r: Row) => boolean, seconds = false): Measure {
+  type S = { v: number; n: number; rounds: number; sq: number };
+  const st = (rows: Row[]) => memo(rows, `ratio:${id}`, (): S => {
+    let a = 0, b = 0, rounds = 0; const ps: [number, number][] = [];
+    for (const r of rows) { const x = num(r), y = den(r); if (x == null || !y) continue; a += x; b += y; rounds++; ps.push([x, y]); }
+    const v = pct(a, b);
+    return { v, n: seconds ? rounds : b, rounds, sq: rounds ? ps.reduce((s, [x, y]) => s + (x - v * y) ** 2, 0) / rounds : 0 };
+  });
+  const of = (rows: Row[]) => { const s = st(rows); return { v: s.v, n: s.n }; };
   return {
-    id, label: 'Went for the trade', better: 'high', unit: '%', per: 'round', minN: 15, of: val,
-    plain: 'Of the teammates killed within 15 m of you, how often you then fought their killer within 5 s, whether or not you got the kill. Peeking for the refrag and losing is far better than not peeking.',
+    id, label, plain, better, unit: '%', per: 'round', minN, of,
     compare: (me, lobby, pros) => {
-      const a = val(me), b = val(lobby), p = val(pros);
-      const sd = Math.sqrt(Math.max(0, b.v * (1 - b.v)));
-      const z = a.n && sd > 0 && Number.isFinite(b.v) ? (a.v - b.v) / (sd / Math.sqrt(a.n)) : 0;
-      return { me: a, lobby: b.v, pros: p.n ? p.v : NaN, good: z };
+      const a = st(me), b = st(lobby), p = st(pros);
+      const total = me.reduce((s, r) => s + (num(r) == null ? 0 : den(r) ?? 0), 0);
+      const z = a.rounds && b.sq > 0 && Number.isFinite(b.v) ? ((a.v - b.v) * total) / Math.sqrt(b.sq * a.rounds) : 0;
+      return { me: of(me), lobby: b.v, pros: p.n ? p.v : NaN, good: better === 'low' ? -z : z };
     },
-    moments: (rows) => rows.filter((r) => r.pf.nearTry !== undefined && r.pf.nearMD > r.pf.nearTry).sort(newest).map((row) => ({ row, t: null, what: 'A teammate died near you and you did not fight their killer' })),
+    moments: (rows) => (bad ? rows.filter((r) => num(r) != null && den(r) && bad(r)).sort(newest).map((row) => ({ row, t: row.pf.dt, what })) : []),
   };
 }
 
@@ -97,6 +115,7 @@ function gun(id: string, label?: string, plain?: string, what = ''): Measure {
   const of = (rows: Row[]) => { const g = gunStat(ds(rows), [], [], m); return { v: g.shown, n: g.duels }; };
   return {
     id, label: label ?? m.label, plain: plain ?? m.plain, better: m.better === 'low' ? 'low' : 'high',
+    advice: m.advice, drill: m.drill,
     unit: m.unit === '°' ? '°' : m.unit === '%' ? '%' : m.unit === 's' ? 's' : '', per: 'fight', minN: 20, of,
     compare: (me, lobby, pros) => {
       const g = gunStat(ds(me), ds(lobby), ds(pros), m);
@@ -133,11 +152,11 @@ function sightRate(id: string, label: string, plain: string, better: 'high' | 'l
   };
 }
 
-/** A per-round mean from the space facts (PlayerFacts.spc: the map's 3D level), compared by the spread of rounds. */
-function spaceMean(id: string, label: string, plain: string, better: 'high' | 'low', unit: Measure['unit'], of: (r: Row) => boolean,
+/** A per-round mean, compared by the spread of rounds. */
+function mean(id: string, label: string, plain: string, better: 'high' | 'low', unit: Measure['unit'], of: (r: Row) => boolean,
   value: (r: Row) => number, minN = 12, bad?: (r: Row) => boolean, what = ''): Measure {
-  const vals = (rows: Row[]) => rows.filter((r) => r.pf.spc && of(r)).map(value).filter(Number.isFinite);
-  const st = (rows: Row[]) => memo(rows, `space:${id}`, () => {
+  const vals = (rows: Row[]) => rows.filter(of).map(value).filter(Number.isFinite);
+  const st = (rows: Row[]) => memo(rows, `mean:${id}`, () => {
     const v = vals(rows), n = v.length, mean = n ? v.reduce((a, b) => a + b, 0) / n : NaN;
     const sd = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : NaN;
     return { v: mean, n, sd };
@@ -149,131 +168,230 @@ function spaceMean(id: string, label: string, plain: string, better: 'high' | 'l
       const z = a.n && b.sd > 0 ? (a.v - b.v) / (b.sd / Math.sqrt(a.n)) : 0;
       return { me: { v: a.v, n: a.n }, lobby: b.v, pros: p.n ? p.v : NaN, good: better === 'low' ? -z : z };
     },
-    moments: (rows) => (bad ? rows.filter((r) => r.pf.spc && of(r) && bad(r)).sort(newest).map((row) => ({ row, t: row.pf.dt, what })) : []),
+    moments: (rows) => (bad ? rows.filter((r) => of(r) && bad(r)).sort(newest).map((row) => ({ row, t: row.pf.dt, what })) : []),
   };
 }
 
 const died = (r: Row) => r.pf.d === 1;
 const atk = (r: Row) => r.pf.side === 'A';
 const def = (r: Row) => r.pf.side === 'D';
+const sight = (r: Row) => r.pf.dth?.sg;
+
+/** Rounds that opened the way an earlier one of the match did: the same site held from the same spot on defence, or
+ * the same way in on attack, for the third time or more. Null: nothing to compare. */
+function repeated(rows: Row[], kind: 'spot' | 'entry'): Map<Row, boolean> {
+  return memo(rows, `repeated:${kind}`, () => {
+    const out = new Map<Row, boolean>(), by = new Map<string, Row[]>();
+    for (const r of rows) {
+      if (kind === 'spot' ? !r.pf.hb?.sp : !r.pf.hs3?.en) continue;
+      const k = `${r.m.key}/${r.pf.p}/${kind === 'spot' ? r.rf.site : ''}`;
+      const g = by.get(k); if (g) g.push(r); else by.set(k, [r]);
+    }
+    const at = (r: Row) => (kind === 'spot' ? r.pf.hb!.sp! : r.pf.hs3!.en!);
+    for (const g of by.values()) {
+      g.sort((a, b) => a.rf.n - b.rf.n);
+      g.forEach((r, i) => {
+        if (i < (kind === 'spot' ? 1 : 2)) return;
+        const p = at(r), same = g.slice(0, i).filter((q) => { const x = at(q); return Math.hypot(x[0] - p[0], x[1] - p[1], (x[2] - p[2]) * 1.5) <= 4; }).length;
+        out.set(r, same >= (kind === 'spot' ? 1 : 2));
+      });
+    }
+    return out;
+  });
+}
+function repeats(id: string, kind: 'spot' | 'entry', label: string, plain: string, what: string): Measure {
+  const val = (rows: Row[]) => { const m = repeated(rows, kind); let k = 0; for (const x of m.values()) if (x) k++; return { v: pct(k, m.size), n: m.size }; };
+  return {
+    id, label, plain, better: 'low', unit: '%', per: 'round', minN: 12, of: val,
+    compare: (me, lobby, pros) => {
+      const a = val(me), b = val(lobby), p = val(pros), sd = Math.sqrt(Math.max(0, b.v * (1 - b.v)));
+      return { me: a, lobby: b.v, pros: p.n ? p.v : NaN, good: a.n && sd > 0 ? -(a.v - b.v) / (sd / Math.sqrt(a.n)) : 0 };
+    },
+    moments: (rows) => [...repeated(rows, kind)].filter(([, x]) => x).map(([row]) => ({ row, t: null, what })).sort((a, b) => newest(a.row, b.row)),
+  };
+}
+
+/** Cameras at the start of a defence round. In a stack where a teammate looked, the round is left out: that is a way to
+ * split the work, not a mistake. */
+const camRound = (r: Row) => def(r) && r.pf.hb?.cam !== undefined && !(r.party === 'stack' && r.pf.hb.camM && !r.pf.hb.cam);
+const cameras: Measure = {
+  ...rate('camStart', 'Cameras at round start', 'Defence rounds in which you looked at a camera in the first 15 s of the action phase. Rounds in a stack where a teammate did it for you are left out.', 'high',
+    camRound, (r) => !!r.pf.hb!.cam, 15, 'Started the round without a look at a camera'),
+  advice: 'As soon as the action phase starts, take 3 s on the camera nearest their spawn: you learn where the push comes from before you move.',
+  note: (rows) => {
+    const d = rows.filter((r) => def(r) && r.pf.hb?.cam !== undefined), left = d.filter((r) => !r.pf.hb!.cam && r.pf.hb!.camM).length;
+    return d.length >= 15 && left / d.length >= 0.15 ? { text: 'In {p}% of your defence rounds a teammate checked the cameras and you did not. That is fine when you are in a call with them; in solo queue, look yourself.', values: { p: Math.round((left / d.length) * 100) } } : null;
+  },
+};
 
 export const AREAS: Area[] = [
   {
-    id: 'angles', label: 'Holding and checking angles', weight: 1.0,
-    plain: 'Looking where the enemy will come from, and not being caught by an angle you did not check. In pro and ranked rounds, a player who holds the angle the enemy uses wins about 6 fights in 10; held on the wrong angle, 1 or 2 in 10.',
-    todo: 'Hold one angle, not two. When you stop, pick the one entry an enemy must use and put your crosshair on it; if you hear them elsewhere, move rather than turning your back on it. After a kill, change spot before you peek again.',
-    practice: 'In your next matches, before each fight ask: which angles can see me right now? Close all but one with cover, a teammate or a gadget.',
-    measures: [
-      sightRate('lookThere', 'Looking where they came from', 'Of your fights where the enemy came into sight (not through a wall), how often your crosshair was within 20° of them at that moment (3D maps).',
-        'high', (d) => d.sg!.s !== null && d.sg!.lk !== null, (d) => d.sg!.lk! <= 20, 20, 'Enemy came from where you were not looking'),
-      gun('caught', 'Caught looking away', undefined, 'Hit first while looking away'),
-      gun('shotFirst', undefined, undefined, 'Shot at first'),
-      rate('repeek', 'Peeking again from the same spot', 'Of your deaths after a kill, how often you died within 10 s from the spot of that kill.', 'low',
-        (r) => died(r) && r.pf.k > 0, (r) => r.pf.repeek, 8, 'Died re-peeking after a kill'),
-    ],
-  },
-  {
-    id: 'trading', label: 'Crossfires and trading', weight: 1.0,
-    plain: 'Fighting next to a teammate so that every death can be traded, and trading theirs. Pros fight in a crossfire on a third of their fights and win 5 to 13 points more of them.',
-    todo: 'Take your fights with a teammate close enough to swing right after you, from a different angle onto the same spot. When a teammate fights near you, aim where they are aiming and swing the moment the enemy shows.',
-    practice: 'Before you peek, tell a teammate where you are going; after a teammate dies near you, look at the spot their killer shot from.',
-    measures: [
-      sightRate('crossfire', 'Fights in a crossfire', 'Of your fights, how often a teammate also had the enemy in sight from a different angle (40° or more apart; 3D maps).',
-        'high', () => true, (d) => d.sg!.cx > 0, 20, 'Fought with no teammate covering'),
-      metric('traded', 'Deaths traded', 'Of your deaths, how many a teammate traded within 5 s.', 12, (r) => died(r) && !r.pf.tr, 'Death not traded'),
-      metric('alone', 'Died alone', 'Of your deaths with teammates alive, how often none was within 10 m.', 12, (r) => died(r) && (r.pf.iso ?? 0) > 10, 'Died with no one near'),
-      tryTrade(),
-      metric('trades', 'Trade kills', 'Kills per round that traded a teammate’s death within 5 s.', 20),
-      rate('untraded', 'Untraded first deaths', 'Rounds in which you died first and no one traded you.', 'low', () => true, (r) => r.pf.ed && !r.pf.tr, 20, 'First death, not traded'),
-    ],
-  },
-  {
-    id: 'fights', label: 'Which fights you take', weight: 0.9,
-    plain: 'Taking fights you can win and avoiding the ones you cannot: one enemy at a time, with information, and only when you need to. Fighting two at once loses most of the time, even for pros.',
-    todo: 'Before you peek, cut the other angles so only one enemy can see you. When your team has more players and time is on your side, hold a cross with a teammate and make them come to you; when a teammate dies next to you, go for the trade.',
-    practice: 'Each round, count how many enemies could shoot you at your next peek. If it is more than one, wait, reposition or use a gadget first.',
-    measures: [
-      sightRate('exposed', 'Seen by two or more', 'Of your fights, how often two or more enemies had you in sight when it began (3D maps).',
-        'low', () => true, (d) => d.sg!.ex >= 2, 20, 'Fought in sight of two or more'),
-      gun('isolated', undefined, undefined, 'Fought two at once and lost'),
-      metric('openingWin', 'Opening duels won', 'Of the round’s first kills you were part of, how many you got.', 20, (r) => r.pf.ed, 'Lost the opening duel'),
-      rate('advantage', 'Dying when your team is well ahead', 'Rounds your team was 2+ players up in which you died anyway.', 'low', (r) => r.pf.advR, (r) => r.pf.adv, 8, 'Died while well ahead'),
-      gun('needless', undefined, undefined, 'Peeked when they had to come to you'),
-    ],
-  },
-  {
-    id: 'gunfights', label: 'Aim and gunfights', weight: 0.9,
-    plain: 'Winning the fight once it starts: crosshair placement, first shot, headshots. The Gunfights card on the Playstyle screen has every number.',
+    id: 'gunfights', label: 'Crosshair and aim', weight: 1.0, tier: { low: 1.3, high: 0.9 }, cue: 'Crosshair at head height, always.',
+    plain: 'Having the crosshair at head height and on the angle before the enemy is there, so that seeing them and shooting are one motion.',
     todo: 'Keep your crosshair at head height on the edge of each angle you clear, and stop moving before your first shot.',
     practice: 'Shooting range, 10 minutes before you queue: one tap per target only once the crosshair is still on the head, then 5 bursts of 5 at 20 m.',
     measures: [
-      gun('duelWin', undefined, undefined, 'Lost a fight'),
-      gun('head', undefined, undefined, 'Won without a headshot'),
+      gun('height', undefined, undefined, 'Crosshair well below head height'),
       gun('preAim', undefined, undefined, 'Crosshair far off before shooting'),
+      gun('reaction', undefined, undefined, 'Slow to shoot'),
       gun('firstBullet', undefined, undefined, 'First shot missed'),
+      gun('prefireHit', undefined, undefined, 'A pre-fire that hit nobody'),
+      ratio('lowView', 'Looking at the floor on the move', 'Of the time you moved with your gun up on level ground, the share with your view more than 10° below level: a head at any distance is then above your crosshair.', 'low',
+        (r) => r.pf.hb?.low, (r) => r.pf.hb?.mv, 15, 'Moved with the crosshair low', (r) => (r.pf.hb?.low ?? 0) > 12, true),
     ],
   },
   {
-    id: 'info', label: 'Droning and information', weight: 0.8,
-    plain: 'Knowing where the enemy is before you fight: drones and cameras on attack, sound and cameras on defence.',
-    todo: 'On attack, drone the room before you walk into it and keep one drone for the plant. Peek only on a drone spot, a sound or a teammate’s call.',
-    practice: 'This week, launch both drones every attack round, and say one thing you saw on each.',
+    id: 'angles', label: 'Peeking and holding angles', weight: 1.0, tier: { low: 1.2, high: 1.0 }, cue: 'One angle at a time, and walk the last corner.',
+    plain: 'Fighting one angle at a time, looking where the enemy will come from, and not giving them the easy shot. In pro and ranked rounds, a player who holds the angle the enemy uses wins about 6 fights in 10; held on the wrong angle, 1 or 2 in 10.',
+    todo: 'Before you peek, cut the other angles so only one enemy can see you. Stop sprinting a corner early, step back from the edge, and do not peek the same spot twice.',
+    practice: 'In your next matches, before each fight ask: which angles can see me right now? Close all but one with cover, a teammate or a gadget.',
+    measures: [
+      sightRate('exposed', 'Seen by two or more', 'Of your fights, how often two or more enemies had you in sight when it began (3D maps).',
+        'low', () => true, (d) => d.sg!.ex >= 2, 20, 'Fought in sight of two or more'),
+      sightRate('lookThere', 'Looking where they came from', 'Of your fights where the enemy came into sight (not through a wall), how often your crosshair was within 20° of them at that moment (3D maps).',
+        'high', (d) => d.sg!.s !== null && d.sg!.lk !== null, (d) => d.sg!.lk! <= 20, 20, 'Enemy came from where you were not looking'),
+      gun('sprintFight', undefined, undefined, 'Sprinted into a fight'),
+      gun('hug', undefined, undefined, 'Hugged the corner and was seen first'),
+      gun('stillSwung', undefined, undefined, 'Stood still in full view'),
+      rate('sameAngle', 'Same peek twice', 'Of your deaths, how often you had peeked your killer just before from the same spot and height (3D maps).', 'low',
+        (r) => !!sight(r), (r) => sight(r)!.rp, 15, 'Peeked the same angle again'),
+      ratio('noCover', 'Moving with no cover', 'Of the time you moved inside with an enemy within 20 m, the share with nothing to hide behind within 1.5 m (3D maps). Crouch-walking there is worse still: you are slow as well.', 'low',
+        (r) => r.pf.hs3?.nc, (r) => r.pf.hs3?.mo, 15, 'Crossed open ground', (r) => (r.pf.hs3?.nc ?? 0) >= 10 && died(r), true),
+    ],
+  },
+  {
+    id: 'after', label: 'Right after a fight', weight: 0.8, tier: { low: 1.1, high: 1.0 }, cue: 'Got a kill? Move.',
+    plain: 'A fight is usually followed by another one: someone comes to trade the kill, or you follow a hurt enemy into a worse fight.',
+    todo: 'After every kill, move before you do anything else, then reload behind cover. Let a hurt enemy go unless you know they are alone.',
+    practice: 'For one session, say “move” out loud after every kill.',
+    measures: [
+      rate('refrag', 'Killed right after your own kill', 'Of your deaths in rounds where you had a kill, how often you died within 5 s of it and within 2 m of the spot.', 'low',
+        (r) => !!r.pf.dth && r.pf.dth.sk !== null, (r) => !!r.pf.hb?.rf, 12, 'Stayed on the spot after a kill'),
+      metric('diedReloading', 'Died reloading', 'Of your deaths, how often you were in the middle of a reload.', 15, (r) => r.pf.dRl, 'Died in the middle of a reload'),
+      rate('chase', 'Chasing a hurt enemy', 'Of your deaths, how often you were following an enemy you had just hurt.', 'low', (r) => !!r.pf.dth, (r) => r.pf.dth!.ch, 25, 'Followed a hurt enemy and died'),
+    ],
+  },
+  {
+    id: 'fights', label: 'Player count and the clock', weight: 0.9, tier: { low: 0.9, high: 1.2 }, cue: 'Ahead: wait for them. Behind: make something happen.',
+    plain: 'Playing the numbers: patient when your team is ahead and time is yours, active when it is not.',
+    todo: 'When your team has more players and time is on your side, hold a cross with a teammate and make them come to you. When you are behind and the clock is against you, go and force a one-on-one.',
+    practice: 'After every death in the round, say the count (4v3) and whose side the clock is on before you move.',
+    measures: [
+      rate('advantage', 'Dying when your team is well ahead', 'Rounds your team was 2+ players up in which you died anyway.', 'low', (r) => r.pf.advR, (r) => r.pf.adv, 8, 'Died while well ahead'),
+      gun('needless', undefined, undefined, 'Peeked when they had to come to you'),
+      rate('passive', 'Too passive when behind', 'Rounds you were alive for 10 s or more with fewer players and the clock against you (under a minute left on attack, the defuser down on defence) in which you took no fight.', 'low',
+        (r) => r.pf.hb?.psv != null, (r) => !!r.pf.hb!.psv, 12, 'Behind with the clock running, and took no fight'),
+      rate('clock', 'Attack rounds that ran out of time', 'Attack rounds lost on time with no plant, or planted with under 20 s left.', 'low', atk,
+        (r) => (!r.pf.won && r.rf.how === 'Time' && r.rf.plant === null) || (r.rf.plantLeft !== null && r.rf.plantLeft < 20), 15, 'The clock ran down before the plant'),
+    ],
+  },
+  {
+    id: 'trading', label: 'Crossfires and trading', weight: 1.0, tier: { low: 0.9, high: 1.2 }, cue: 'Fight where a teammate can trade you.',
+    plain: 'Fighting where a teammate can answer, from another angle, and being there to answer for them. Distance alone is not enough: a hard wall between you makes a trade impossible.',
+    todo: 'Take your fights with a teammate close enough to swing right after you, from a different angle onto the same spot. When a teammate fights near you, aim where they are aiming and swing the moment the enemy shows.',
+    practice: 'Before you peek, tell a teammate where you are going; after a teammate dies near you, look at the spot their killer shot from.',
+    measures: [
+      rate('tradeable', 'Deaths a teammate could trade', 'Of your deaths with teammates alive, how often one saw your killer, was within 10 m on foot, or had a shot at them through a soft wall (3D maps). Walls that cannot be shot through count as far away.', 'high',
+        (r) => !!sight(r) && sight(r)!.mt !== '-', (r) => sight(r)!.mt !== 'x', 15, 'Died where no teammate could trade'),
+      sightRate('crossfire', 'Fights in a crossfire', 'Of your fights, how often a teammate also had the enemy in sight from a different angle (40° or more apart; 3D maps).',
+        'high', () => true, (d) => d.sg!.cx > 0, 20, 'Fought with no teammate covering'),
+      ratio('position', 'In position to trade', 'Of the teammates who died while you were alive, how often you saw their killer, were within 10 m on foot, or had a shot through a soft wall (3D maps).', 'high',
+        (r) => r.pf.hs3?.tp[1], (r) => r.pf.hs3?.tp[0], 30),
+      ratio('tradeTry', 'Went for the trade', 'Of the teammates you were in position to trade, how often you then fought their killer within 5 s, whether or not you got the kill. Peeking for the refrag and losing is far better than not peeking (3D maps).', 'high',
+        (r) => r.pf.hs3?.tp[2], (r) => r.pf.hs3?.tp[1], 15, 'Could have traded a teammate and did not fight', (r) => r.pf.hs3!.tp[1] > r.pf.hs3!.tp[2]),
+      metric('traded', 'Deaths traded', 'Of your deaths, how many a teammate traded within 5 s.', 12, (r) => died(r) && !r.pf.tr, 'Death not traded'),
+    ],
+  },
+  {
+    id: 'info', label: 'Information', weight: 0.8, cue: 'Know where they are before you fight.',
+    plain: 'Knowing where the enemy is before you fight: drones on attack, cameras, sound and shooting drones on defence.',
+    todo: 'On attack, leave your prep drone alive near where you will enter, and look through it before you go in. On defence, shoot every drone you see and turn to every footstep.',
+    practice: 'This week, name the room your drone is in before each attack round starts.',
     measures: [
       rate('drone', 'Fights after droning', 'Attack rounds with a fight in which you used a drone or camera before it.', 'high', (r) => atk(r) && r.pf.contact, (r) => r.pf.info, 15, 'Fought without droning first'),
-      metric('droneA', 'Drones launched on attack', 'Drones you launched per attack round.', 15),
+      rate('entryDrone', 'A drone where you go in', 'Attack rounds in which you, or a teammate, had just looked through a drone near the spot where you entered the building (3D maps).', 'high',
+        (r) => r.pf.hs3?.ed !== undefined, (r) => r.pf.hs3!.ed! > 0, 15, 'Went in with no drone near the entry'),
+      ratio('dronesLost', 'Drones lost to the enemy', 'Of your drones, the share the defenders destroyed. Picking one up again to use later is as good as leaving it hidden.', 'low',
+        (r) => r.pf.hb?.dr && Math.min(r.pf.hb.dr[1], r.pf.hb.dr[0]), (r) => r.pf.hb?.dr?.[0], 20),
+      mean('droneHunt', 'Enemy drones destroyed', 'Attacker drones you shot per defence round, in prep and after. Each one is information they no longer have.', 'high', '/rd', (r) => !!r.pf.hb?.dh, (r) => r.pf.hb!.dh![0], 15),
+      cameras,
+      gun('heardFace', undefined, undefined, 'Their footsteps were close, and you looked elsewhere'),
     ],
   },
   {
-    id: 'utility', label: 'Using your utility', weight: 0.6,
-    plain: 'Using gadgets before they die with you: flashes and grenades to clear, smokes and gadgets to buy time, reinforcements on defence.',
-    todo: 'Use one gadget before every planned fight: a flash or a grenade on attack, a gadget or a smoke on defence. Do not save it for a perfect moment.',
+    id: 'utility', label: 'Using your gadgets', weight: 0.6, tier: { low: 0.9, high: 1.2 }, cue: 'Throw first, then go in behind it.',
+    plain: 'Using gadgets to win a fight before it starts, and acting on them at once. How many you use matters less than when.',
+    todo: 'Throw before you enter, and move the moment it goes off. If you carry grenades or flashes, use them on the first room you have to fight for.',
     practice: 'Look at the end of each round: did you die with a gadget left? Next round, use that one first.',
     measures: [
-      metric('util', 'Gadgets used', 'Gadgets thrown or deployed per round.', 20),
-      metric('reinforce', 'Reinforcements', 'Walls and hatches you reinforced per defence round.', 12),
+      gun('gadgetFirst'),
+      rate('unused', 'Died with gadgets left', 'Of your deaths while carrying grenades, flashes, smokes or a nitro cell, how often you still had one.', 'low',
+        (r) => !!r.pf.dth && r.pf.dth.car > 0, (r) => r.pf.dth!.left.length > 0, 15, 'Died with a gadget unused'),
+      ratio('flashAct', 'Acting on your flash', 'Of your flashes that went off within 10 m of an enemy, how often you pushed towards it or fought within the next seconds.', 'high',
+        (r) => r.pf.hb?.fl[1], (r) => r.pf.hb?.fl[0], 10, 'Flashed an enemy and did nothing with it', (r) => r.pf.hb!.fl[0] > r.pf.hb!.fl[1]),
+      ratio('trapAct', 'Acting on your trap', 'Of your traps an enemy set off while you were alive, how often you pushed towards it or fought within the next seconds.', 'high',
+        (r) => r.pf.hb?.tp[1], (r) => r.pf.hb?.tp[0], 10, 'Your trap went off and you did not act on it', (r) => r.pf.hb!.tp[0] > r.pf.hb!.tp[1]),
     ],
   },
   {
-    id: 'roaming', label: 'Positioning and space on defence', weight: 0.8,
-    plain: 'Making the attackers spend their time on you away from the site, without dying early or getting cut off, and not hiding while your team fights. With the 3D maps built, the app counts the seconds attackers spent on you off site and the teammates who died while you were out of the fight.',
-    todo: 'Play where you can fall back to site. Leave a room once you are droned or seen, before they come in, and make them clear you again in the next one.',
+    id: 'roaming', label: 'Roaming and the site', weight: 0.8, cue: 'Waste their time, then get back to site.',
+    plain: 'Making the attackers spend their time on you away from the site without dying for nothing, and being back when the site needs you.',
+    todo: 'Play where you can fall back to site. Leave a room once you are droned or seen, before they come in, and head back with a minute left.',
     practice: 'On each defence round, decide in prep where you will fall back to, and go there the first time you are spotted.',
     measures: [
-      spaceMean('heldOff', 'Attacker time you held up', 'Seconds per defence round that attackers spent on you (you were the nearest defender to them, or in their sight) while you were away from the site. Two attackers on you for 10 s count 20 s (3D maps).',
-        'high', 's', def, (r) => r.pf.spc!.hlo, 12),
+      mean('heldOff', 'Attacker time you held up', 'Seconds per defence round that attackers spent on you (you were the nearest defender to them, or in their sight) while you were away from the site. Two attackers on you for 10 s count 20 s (3D maps).',
+        'high', 's', (r) => def(r) && !!r.pf.spc, (r) => r.pf.spc!.hlo, 12),
       rate('emptyRoam', 'Roams that cost the team', 'Defence rounds you died away from the site having held the attackers up for under 10 s and won no fight there (3D maps).', 'low',
         (r) => def(r) && !!r.pf.spc, (r) => r.pf.spc!.dOff !== null && r.pf.spc!.kOff === 0 && r.pf.spc!.hlo < 10, 10, 'Died roaming, gave them nothing'),
-      spaceMean('lostOutD', 'Teammates lost while you were out of it', 'Per defence round, teammates who died while you had no attacker near you or in sight, more than 20 m away from them: hiding while the team fights (3D maps).',
-        'low', '/rd', def, (r) => r.pf.spc!.lost, 12, (r) => r.pf.spc!.lost >= 2, 'Out of the fight while teammates died'),
-      metric('earlyD', 'Early deaths on defence', 'Defence rounds you died in the first 25 s.', 15, (r) => r.pf.early, 'Died in the first 25 s'),
-      rate('roam', 'Roams that end early', 'Defence rounds you roamed (over 15 m from the team) and died in the first 60 s with no kill and no trade.', 'low',
-        (r) => def(r) && (r.pf.far ?? 0) > 15, (r) => r.pf.dt !== null && r.pf.dt < 60 && r.pf.k === 0 && !r.pf.tr, 8, 'Roam ended early'),
-      metric('deathTime', 'Time of death', 'Seconds into the round when you died, on average.', 20),
+      rate('back', 'Back at the site in time', 'Of the defence rounds you were alive with a minute left (or when the plant began), how often you were at the site within 15 s. Rounds in which you were holding an attacker up elsewhere are left out (3D maps).', 'high',
+        (r) => r.pf.hs3?.bk != null, (r) => !!r.pf.hs3!.bk, 12, 'Away from the site when it needed you'),
     ],
   },
   {
-    id: 'attack', label: 'Attack plans and the plant', weight: 0.7,
-    plain: 'Getting the defuser down in time and playing the plant: start the execute early, plant, then let the defenders come to you.',
-    todo: 'Start the execute with at least 45 s left. After the plant, hide where you can see the defuser and wait to hear the disable before you swing.',
+    id: 'attack', label: 'The plant', weight: 0.7, cue: 'Everything serves the plant.',
+    plain: 'Being with your team when it plants, and playing the plant: let the defenders come to you.',
+    todo: 'Start the execute with at least 45 s left and stay near whoever plants. After the plant, hide where you can see the defuser and wait to hear the disable before you swing.',
     practice: 'In attack rounds, note the clock when your team commits to the site. Aim for 1:00 or more.',
     measures: [
-      spaceMean('lostOutA', 'Teammates lost while you were out of it', 'Per attack round, teammates who died while you had no defender near you or in sight, more than 20 m away from them (3D maps).',
-        'low', '/rd', atk, (r) => r.pf.spc!.lost, 12, (r) => r.pf.spc!.lost >= 2, 'Out of the fight while teammates died'),
-      rate('timeout', 'Attack rounds lost on time', 'Attack rounds lost on time with no plant.', 'low', atk, (r) => !r.pf.won && r.rf.how === 'Time' && r.rf.plant === null, 15, 'Lost on time, no plant'),
       rate('postPlant', 'Pushing after the plant', 'Lost attack rounds where you died after the plant before the disable began.', 'low',
         (r) => atk(r) && r.rf.v >= PLANT_FACTS && r.rf.plant !== null && (r.pf.dt === null || r.pf.dt > r.rf.plant!), (r) => r.pf.ppd && !r.pf.won, 6, 'Pushed after the plant'),
-      rate('latePlant', 'Late plants', 'Attack rounds where the plant began with under 20 s left.', 'low', (r) => atk(r) && r.rf.plantLeft !== null, (r) => (r.rf.plantLeft ?? 99) < 20, 6, 'Planted with under 20 s left'),
+      rate('cover', 'Covering the planter', 'When a teammate planted while you were alive, how often you were within 15 m on foot or had them in sight (3D maps).', 'high',
+        (r) => r.pf.hs3?.cp != null, (r) => !!r.pf.hs3!.cp, 8, 'Far away while a teammate planted'),
+      mean('lostOutA', 'Teammates lost while you were out of it', 'Per attack round, teammates who died while you had no defender near you or in sight, more than 20 m away from them (3D maps).',
+        'low', '/rd', (r) => atk(r) && !!r.pf.spc, (r) => r.pf.spc!.lost, 12, (r) => r.pf.spc!.lost >= 2, 'Out of the fight while teammates died'),
     ],
   },
   {
-    id: 'clutch', label: 'Clutches and the end of the round', weight: 0.6,
+    id: 'impact', label: 'Kills and damage', weight: 0.7, tier: { low: 1.0, high: 1.0 }, cue: 'Win the fights you choose.',
+    plain: 'The kills and damage you bring, and how many of your fights you win. This is what the other areas add up to: work on it through crosshair, angles and trading.',
+    todo: 'Take the fight you are most likely to win each round, with information and a teammate near, instead of waiting for one to find you.',
+    practice: 'After each match, watch one fight you won and one you lost, and name the difference before the first shot.',
+    measures: [
+      gun('duelWin', undefined, undefined, 'Lost a fight'),
+      metric('kpr', 'Kills per round', 'Enemy kills per round.', 20),
+      mean('damageDealt', 'Damage dealt', 'Damage you dealt to enemies in fights, per round.', 'high', '', (r) => !!r.pf.hb, (r) => r.pf.hb!.dd, 20),
+      gun('head', undefined, undefined, 'Won without a headshot'),
+      metric('openingWin', 'Opening duels won', 'Of the round’s first kills you were part of, how many you got.', 20, (r) => r.pf.ed, 'Lost the opening duel'),
+    ],
+  },
+  {
+    id: 'predict', label: 'Being unpredictable', weight: 0.5, tier: { low: 0.4, high: 1.8 }, cue: 'Never the same round twice.',
+    plain: 'Good opponents remember where you were. The same spot or the same way in is a free pre-fire for them the next time.',
+    todo: 'Change one thing every round: the window you enter through, the height you hold at, or the side of the room.',
+    practice: 'Before each round, say where they saw you last, and pick somewhere else.',
+    measures: [
+      repeats('sameSpot', 'spot', 'Same spot on the same site', 'When you defended a site you had already defended in the match, how often you spent the start of the round within 4 m of an earlier spot.', 'Held the same spot as in an earlier round'),
+      repeats('sameEntry', 'entry', 'Same way in, three times', 'From your third attack round of a match, how often you came in within 4 m of where you had entered at least twice before (3D maps).', 'Came in the same way a third time'),
+    ],
+  },
+  {
+    id: 'clutch', label: 'Clutches and the end of the round', weight: 0.5, cue: 'Last alive: stop, listen, one at a time.',
     plain: 'Winning the round when you are the last one alive: slow down, use sound and the clock, make them come to you.',
     todo: 'As the last alive, stop sprinting and listen. Quick-peek to bait shots, then take the fight from where they do not expect you. On defence, let the defuser bring them to you.',
     practice: 'In every clutch this week, wait 3 s and listen before your first move.',
     measures: [
       metric('clutch', 'Clutches won', 'Of the rounds you were your team’s last alive, how many you won.', 8, (r) => r.pf.cv > 0 && !r.pf.cw, 'Lost a clutch'),
       rate('lastDefender', 'Quick deaths as the last defender', 'As the last defender, how often you died within 10 s.', 'low', (r) => def(r) && r.pf.cv > 0, (r) => r.pf.cvDie, 6, 'Died quickly as the last defender'),
-      metric('survival', 'Survival', 'Rounds you were alive at the end.', 20),
     ],
   },
 ];
@@ -295,22 +413,28 @@ export type AreaResult = {
   tag: 'recommended' | 'strength' | 'thin' | null;
 };
 
-/** Every area for the player, against the lobby and pros; the same answer for the same arrays. */
-export function evaluate(me: Row[], lobby: Row[], pros: Row[]): AreaResult[] {
-  return memo(me, `eval:${idOf(lobby)}:${idOf(pros)}`, () => evaluateNow(me, lobby, pros));
+/** Every area for the player, against the lobby and pros; the same answer for the same arrays. The tier only changes
+ * the order: everyone gets the same measures. */
+export function evaluate(me: Row[], lobby: Row[], pros: Row[], tier: Tier = 'mid'): AreaResult[] {
+  return memo(me, `eval:${idOf(lobby)}:${idOf(pros)}:${tier}`, () => evaluateNow(me, lobby, pros, tier));
 }
-function evaluateNow(me: Row[], lobby: Row[], pros: Row[]): AreaResult[] {
+/** Whether two values differ enough to matter: 3 points and a tenth of the lobby's value for shares, a tenth for the
+ * rest. */
+const material = (m: Measure, a: number, b: number) => Math.abs(a - b) >= Math.max(m.unit === '%' ? 0.03 : 0, Math.abs(b) * 0.1);
+function evaluateNow(me: Row[], lobby: Row[], pros: Row[], tier: Tier): AreaResult[] {
   const out = AREAS.map((area) => {
     const results = area.measures.map((m) => {
       const c = m.compare(me, lobby, pros);
-      return { m, ...c, enough: c.me.n >= m.minN && Number.isFinite(c.me.v) };
+      // sure is not the same as large: a gap too small to feel in a match is not something to work on
+      const good = material(m, c.me.v, c.lobby) ? c.good : Math.max(-1, Math.min(1, c.good));
+      return { m, ...c, good, enough: c.me.n >= m.minN && Number.isFinite(c.me.v) };
     });
     const judged = results.filter((r) => r.enough);
     const worst = judged.length ? judged.reduce((a, b) => (b.good < a.good ? b : a)) : null;
     const best = judged.length ? judged.reduce((a, b) => (b.good > a.good ? b : a)) : null;
     // behind = how far the worst measure sits below the lobby, with the next worst adding a little
     const behind = judged.map((r) => Math.max(0, -r.good)).sort((a, b) => b - a);
-    const score = ((behind[0] ?? 0) + 0.3 * (behind[1] ?? 0)) * area.weight;
+    const score = ((behind[0] ?? 0) + 0.3 * (behind[1] ?? 0)) * area.weight * (tier === 'mid' ? 1 : area.tier?.[tier] ?? 1);
     return { area, results, judged: judged.length, worst, best, score, tag: null as AreaResult['tag'] };
   });
   const ranked = [...out].filter((a) => a.judged && a.worst && a.worst.good <= -LIKELY).sort((a, b) => b.score - a.score);
@@ -360,10 +484,12 @@ export function progress(focus: Focus, rows: Row[]): Progress {
   for (const r of since) matches.set(r.m.key, [...(matches.get(r.m.key) ?? []), r]);
   // matches before the focus, for the spread of measures that are not rates
   const beforeT = Date.parse(focus.since);
+  const before = rows.filter((r) => playedAt(r.m.time) < beforeT);
   const earlier = new Map<string, Row[]>();
-  for (const r of rows) if (playedAt(r.m.time) < beforeT) earlier.set(r.m.key, [...(earlier.get(r.m.key) ?? []), r]);
+  for (const r of before) earlier.set(r.m.key, [...(earlier.get(r.m.key) ?? []), r]);
   const changes = area.measures.map((m): Change => {
-    const base = focus.baseline[m.id] ?? { v: NaN, n: 0 };
+    // a measure the app did not have when the focus was chosen starts from the rounds before it
+    const base = focus.baseline[m.id] ?? m.of(before);
     const now = m.of(since);
     const p = Number.isFinite(base.v) ? base.v : NaN;
     let z = 0;
@@ -393,7 +519,9 @@ export function progress(focus: Focus, rows: Row[]): Progress {
   // chance among four does not call the whole area better
   const judged = changes.filter((c) => c.verdict !== 'early');
   const combined = judged.length ? judged.reduce((s, c) => s + c.good, 0) / Math.sqrt(judged.length) : 0;
-  const verdict = !judged.length ? 'early' : combined >= LIKELY ? 'better' : combined <= -LIKELY ? 'worse' : 'same';
+  // never against the headline number, which is what the player sees move
+  const lead = changes[0], headUp = lead.verdict === 'early' ? 0 : lead.good;
+  const verdict = !judged.length ? 'early' : combined >= LIKELY && headUp >= 0 ? 'better' : combined <= -LIKELY && headUp <= 0 ? 'worse' : 'same';
   return { rows: since, matches: matches.size, changes, perMatch, moments, verdict };
 }
 
@@ -405,4 +533,11 @@ export function fmtMeasure(m: Measure, v: number): string {
   if (m.unit === 'm') return `${Math.round(v)} m`;
   if (m.unit === '/rd') return v.toFixed(2);
   return v.toFixed(1);
+}
+
+/** What to work on, as single numbers: the clearest gap of each area that is behind the lobby, worst first. */
+export type Work = { area: Area; r: MeasureResult; moments: Moment[] };
+export function toWorkOn(areas: AreaResult[], rows: Row[], max = 5): Work[] {
+  return [...areas].filter((a) => a.worst && a.worst.good <= -LIKELY).sort((a, b) => b.score - a.score).slice(0, max)
+    .map((a) => ({ area: a.area, r: a.worst!, moments: a.worst!.m.moments(rows).slice(0, 4) }));
 }

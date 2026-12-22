@@ -53,6 +53,10 @@ class Session {
   playing = false;
   speed = (() => { try { const v = Number(localStorage.getItem(SPEED_KEY)); return SPEEDS.includes(v) ? v : 4; } catch { return 4; } })();
   follow: string | null = null;
+  /** The player the first round of the match being opened should follow, and whether through their eyes. */
+  private want: { name: string; eyes: boolean } | null = null;
+  /** The round on show starts in the followed player's eyes (3D). */
+  eyes = false;
   /** The player whose game recorded the round shown (followed by default in 3D). */
   recorder: string | null = null;
   floor = 0;
@@ -84,7 +88,7 @@ class Session {
 
   /** Opens rounds (one match or several): the first one (or `select`, by file name) is shown, the rest are read in
    * the background. `at` (round seconds) moves to 3 s before that moment once the round is shown. */
-  open(sources: Source[], opts: { select?: string; at?: number } = {}) {
+  open(sources: Source[], opts: { select?: string; at?: number; follow?: string; eyes?: boolean } = {}) {
     const rounds: RoundFile[] = sources
       .filter((f) => /\.(rec|json)$/iu.test(f.name))
       .map((f) => ({ name: f.name, read: f.read, number: roundNumberOf(f.name), prefix: f.name.replace(/-R\d+\.(rec|json)$/iu, ''), label: '', status: 'queued' as const, json: null, summary: null }))
@@ -103,6 +107,7 @@ class Session {
     this.S = null;
     this.follow = null;
     this.recorder = null;
+    this.want = opts.follow ? { name: opts.follow, eyes: !!opts.eyes } : null;
     this.opening = true;
     this.group = groupKey(this, rounds[0]);
     this.statsOpen = false;
@@ -180,7 +185,11 @@ class Session {
     this.opening = false;
     this.t = Math.max(S.tMin, Math.min(0, S.tMax)); // the start of the action phase
     this.recorder = recorderName(S);
-    this.follow = this.mode === '3d' ? this.recorder : null;
+    const want = this.want && S.byName.has(this.want.name) ? this.want : null;
+    this.want = null;
+    if (want?.eyes && !WEB) this.mode = '3d'; // for this round only: the choice of 2D or 3D is not stored
+    this.eyes = !!want?.eyes;
+    this.follow = want?.name ?? (this.mode === '3d' ? this.recorder : null);
     const at = this.follow ? sampleAt(S.byName.get(this.follow)!, this.t) : null;
     this.floor = at && !at.dead ? floorOf(S, at.z) : objectiveFloor(S, this.t);
     this.shows++;

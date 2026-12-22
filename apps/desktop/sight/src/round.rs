@@ -107,6 +107,10 @@ pub struct Round {
     pub roles: HashMap<i64, String>,
     openings: HashMap<u64, Vec<Opening>>,
     barricades: Vec<Barricade>,
+    /// reinforced panels: when, and the reinforcement's middle
+    reinforced: Vec<(f32, V3)>,
+    /// footsteps by track: when, and how far they carry (metres on foot)
+    pub steps: Vec<Vec<(f32, f32)>>,
 }
 
 fn quat_axis(q: &[f32], v: V3) -> V3 {
@@ -233,7 +237,20 @@ impl Round {
             cuts.sort_by(|a, b| a.partial_cmp(b).unwrap());
             barricades.push(Barricade { from, to, c, h: v3(w / 2.0, drop / 2.0, 0.08), ax: [across.norm(), v3(0.0, 0.0, 1.0), through.norm()], cuts });
         }
-        Round { map, holes, tracks, roles, openings, barricades }
+        let reinforced = d["entities"].as_array().cloned().unwrap_or_default().iter()
+            .filter(|e| e["type"].as_str() == Some("reinforcement"))
+            .filter_map(|e| Some((time(&e["placed"]).or(time(&e["spawned"]))?, pos(&e["position"]))))
+            .collect();
+        // footsteps: the first of the sounds each step starts, by its id (r6-rec-reverse, MIT: walking and running,
+        // sprinting, crouched). How far each carries is a cautious guess, not the game's number.
+        let mut steps: Vec<Vec<(f32, f32)>> = vec![Vec::new(); tracks.len()];
+        for s in d["sounds"].as_array().cloned().unwrap_or_default() {
+            let reach = match s[3].as_str() { Some("61AC2AD309") => 12.0, Some("61AC2AD20B") => 18.0, Some("617B8FCD70") => 4.0, _ => continue };
+            let (Some(k), Some(u)) = (s[0].as_i64(), s[4].as_str()) else { continue };
+            if let (Some(i), Some(t)) = (tracks.iter().position(|t: &Track| t.name == u), tick_time(k)) { steps[i].push((t, reach)); }
+        }
+        for s in &mut steps { s.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap()); }
+        Round { map, holes, tracks, roles, openings, barricades, reinforced, steps }
     }
 
     fn panel_open(&self, entity: u64, a: V3, b: V3, inside: (f32, f32), t: f32) -> bool {
@@ -320,6 +337,38 @@ impl Round {
         let mut to: Vec<V3> = body(&b).to_vec();
         for e in eyes(&b, self.tracks[j].lean_at(t)).into_iter().skip(1) { to.push(e); to.push(e.sub(v3(0.0, 0.0, 0.5))); }
         from.iter().any(|&e| to.iter().any(|&p| self.clear(level, e, p, t)))
+    }
+
+    /// Where the first solid surface or closed panel stands between a and b, in metres from a (None: nothing there).
+    pub fn first_block(&self, level: &Level, a: V3, b: V3, t: f32) -> Option<f32> {
+        let d = b.sub(a);
+        let inv = v3(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
+        let mut best = level.solid.first_hit(a, b);
+        for p in &level.panels {
+            if let Some(r) = p.bb.segment(a, inv, 1.0) {
+                if r.0 > 1e-3 && r.1 < 1.0 - 1e-3 && best.is_none_or(|x| r.0 < x) && !self.panel_open(p.entity, a, b, r, t) { best = Some(r.0); }
+            }
+        }
+        best.map(|x| x * d.len())
+    }
+
+    /// Bullets get from a to b: nothing solid between them, and no panel that is reinforced (soft walls, hatches and
+    /// barricades let them through).
+    pub fn shootable(&self, level: &Level, a: V3, b: V3, t: f32) -> bool {
+        let d = b.sub(a);
+        let inv = v3(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
+        for p in &level.panels {
+            if p.bb.segment(a, inv, 1.0).is_some_and(|r| r.0 > 1e-3 && r.1 < 1.0 - 1e-3)
+                && self.reinforced.iter().any(|(rt, c)| *rt <= t && p.bb.expand(0.3).contains(*c)) { return false; }
+        }
+        self.solid_clear(level, a, b, t)
+    }
+
+    /// How much of player j is in player i's sight at t: 0 to 3 of j's head, chest and legs.
+    pub fn shows(&self, level: &Level, i: usize, j: usize, t: f32) -> u32 {
+        let (Some(a), Some(b)) = (self.tracks[i].at(t), self.tracks[j].at(t)) else { return 0 };
+        let from = eyes(&a, self.tracks[i].lean_at(t));
+        body(&b).iter().filter(|&&p| from.iter().any(|&e| self.clear(level, e, p, t))).count() as u32
     }
 
     /// What blocks a to b at t: "barricade", "panel", "solid" or "" (for checks).

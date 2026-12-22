@@ -1,17 +1,14 @@
 // The Gunfights tab of Stats: the player's duel numbers against the lobby and pros (store/gunfights.ts),
-// drawn as scales so the three values can be compared at a glance, each with a plain explanation, then what to work
-// on with advice, a practice routine and duels to watch.
+// drawn as scales so the three values can be compared at a glance, each with a plain explanation. What to work on is
+// in the Overview tab and My focus, from the same measures.
 import { useMemo } from 'react';
-import { matchDay, t } from '../i18n';
+import { t } from '../i18n';
 import type { Row } from '../store/coach';
 import {
-  CLEAR_Z, duels, engaged, fightTypes, fmtGun, GUN_GROUPS, GUN_METRICS, GUNFIGHT_MIN, gunFindings, gunStat, LIKELY_Z,
-  type Duel, type GunFinding, type GunMetric, type GunStat,
+  CLEAR_Z, duels, engaged, fightTypes, fmtGun, GUN_GROUPS, GUN_METRICS, GUNFIGHT_MIN, gunStat, gunStrengths, LIKELY_Z,
+  type GunMetric, type GunStat,
 } from '../store/gunfights';
-import { mapName } from './Matches';
 
-const day = matchDay;
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** Where a value sits on the scale, 0 to 100 (%). */
 function domain(m: GunMetric, g: GunStat): number {
@@ -83,30 +80,12 @@ function Legend() {
   </div>;
 }
 
-function WorkOn({ f, onOpen }: { f: GunFinding; onOpen: (r: Row, t?: number | null) => void }) {
-  const v = (x: number) => fmtGun(f.m, x);
-  return <article className="advice gwork">
-    <div className="advice-head">
-      <h3>{t(f.m.label)}</h3>
-      <span className={`tag ${f.kind === 'lobby' ? 'bad' : ''}`}>{f.kind === 'lobby' ? t('worse than the lobby') : t('behind pros')}</span>
-    </div>
-    <p className="nums"><b>{v(f.g.shown)}</b> <span className="muted">{t('lobby')} {v(f.g.lobby)}, {t('pros')} {v(f.g.pros)}, {t('{n} fights', { n: f.g.duels })}</span></p>
-    <p className="muted small">{t(f.m.plain)}</p>
-    {f.m.advice && <p><b>{t('How to improve')}:</b> {t(f.m.advice)}</p>}
-    {f.m.drill && <p><b>{t('Practice')}:</b> {t(f.m.drill)}</p>}
-    {f.examples.length > 0 && <div className="examples"><span className="muted small">{t('Watch:')}</span>
-      {f.examples.map((d) => <button key={`${d.row.m.key}${d.row.rf.n}${d.t}`} className="chip" onClick={() => onOpen(d.row, d.t)}
-        title={`${mapName(d.row.rf.map)} · ${d.w} · ${t('{s} into the round', { s: mmss(d.t) })}`}>
-        {mapName(d.row.rf.map)} R{d.row.rf.n} {mmss(d.t)} <span className="muted">{day(d.row.m.time)}</span></button>)}</div>}
-  </article>;
-}
-
-export function Gunfights({ subject, lobby, pros, name, onOpen }: { subject: Row[]; lobby: Row[]; pros: Row[]; name: string; onOpen: (r: Row, t?: number | null) => void }) {
+export function Gunfights({ subject, lobby, pros, name }: { subject: Row[]; lobby: Row[]; pros: Row[]; name: string }) {
   const mine = useMemo(() => duels(subject), [subject]);
   const lob = useMemo(() => duels(lobby), [lobby]);
   const pro = useMemo(() => duels(pros), [pros]);
   const stats = useMemo(() => new Map(GUN_METRICS.map((m) => [m.id, gunStat(mine, lob, pro, m)])), [mine, lob, pro]);
-  const found = useMemo(() => gunFindings(mine, lob, pro), [mine, lob, pro]);
+  const strengths = useMemo(() => gunStrengths(mine, lob, pro), [mine, lob, pro]);
   if (!mine.length) return null;
   const fights = mine.filter(engaged).length;
   const classes = [...mine.reduce((m, d) => m.set(d.c || '?', (m.get(d.c || '?') ?? 0) + 1), new Map<string, number>())]
@@ -126,16 +105,10 @@ export function Gunfights({ subject, lobby, pros, name, onOpen }: { subject: Row
         </div></div>
         <div>
           <div className="card-head"><h2>{t('Your strengths')}</h2></div>
-          {found.strengths.length ? <ul className="strengths">{found.strengths.map((f) => <li key={f.m.id}><b>{t(f.m.label)}</b> <span className="ok">{fmtGun(f.m, f.g.shown)}</span> <span className="muted">{t('lobby')} {fmtGun(f.m, f.g.lobby)}</span></li>)}</ul>
+          {strengths.length ? <ul className="strengths">{strengths.map((f) => <li key={f.m.id}><b>{t(f.m.label)}</b> <span className="ok">{fmtGun(f.m, f.g.shown)}</span> <span className="muted">{t('lobby')} {fmtGun(f.m, f.g.lobby)}</span></li>)}</ul>
             : <p className="muted">{t('Nothing clearly better than the lobby yet: play more rounds for a clearer picture.')}</p>}
         </div>
       </div>
-    </section>
-
-    <section className="card">
-      <div className="card-head"><h2>{t('What to work on')}</h2></div>
-      {found.work.length ? <div className="gwork-list">{found.work.map((f) => <WorkOn key={f.m.id} f={f} onOpen={onOpen} />)}</div>
-        : <p className="muted">{t('Nothing stands out against the lobby or pros. Keep playing: the advice sharpens with more fights.')}</p>}
     </section>
 
     <section className="card">

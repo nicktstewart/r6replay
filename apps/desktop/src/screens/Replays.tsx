@@ -30,7 +30,7 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
       const req = takeRequest();
       if (!req) return;
       setPicking(false);
-      viewer.open(req.rounds.map((r) => ({ name: r.name, read: async () => r.json })), { select: req.select, at: req.at });
+      viewer.open(req.rounds.map((r) => ({ name: r.name, read: async () => r.json })), { select: req.select, at: req.at, follow: req.follow, eyes: req.eyes });
       opened = { title: req.title, at: viewer.opens };
     };
     take();

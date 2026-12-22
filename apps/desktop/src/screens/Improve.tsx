@@ -6,13 +6,13 @@ import type { Ctx } from '../App';
 import { matchDay, shortDay, t } from '../i18n';
 import { DEFAULT_FILTER, proRows, select, typeGroup, type Row } from '../store/coach';
 import {
-  AREA, baselineOf, CLEAR, evaluate, fmtMeasure, LIKELY, progress,
-  type AreaResult, type Change, type Measure, type MeasureResult, type Moment, type Progress,
+  AREA, baselineOf, CLEAR, evaluate, fmtMeasure, LIKELY, progress, TIERS,
+  type AreaResult, type Tier, type Change, type Measure, type MeasureResult, type Moment, type Progress,
 } from '../store/focus';
 import { refreshSight, sightRunning, useIndex, useLibraryRev } from '../store/library';
 import { invoke } from '@tauri-apps/api/core';
 import { DOWNLOAD_URL, WEB } from '../platform';
-import { setFocus, useProfiles, type Person } from '../store/profiles';
+import { setFocus, setTier, useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
 import { Empty, Icon, mmss, Seg } from '../ui';
 import { Scale } from './Gunfights';
@@ -95,10 +95,10 @@ function Standing({ areas, focus, rows, onChoose, onOpen }: { areas: AreaResult[
       return <li key={a.area.id} className={`${isOpen ? 'open' : ''} ${focus === a.area.id ? 'is-focus' : ''}`}>
         <button className="st-row" onClick={() => setOpen(isOpen ? null : a.area.id)} aria-expanded={isOpen}>
           <span className="st-name"><b>{t(a.area.label)}</b>
-            {focus === a.area.id ? <span className="chip chip-focus">{t('Your focus')}</span> : a.tag && <span className={`st-tag ${TAG[a.tag][1]}`}>{t(TAG[a.tag][0])}</span>}</span>
+            {focus === a.area.id ? <span className="chip chip-focus">{t('Your focus')}</span> : a.tag && <span className={`st-tag ${TAG[a.tag][1]}`}>{t(a.tag === 'recommended' && (s ?? 0) > 0 ? 'One weak spot' : TAG[a.tag][0])}</span>}</span>
           <span className="st-bar">
             <i className="st-mid" />
-            {s !== null ? <i className={`st-fill ${a.tag === 'recommended' || s < -LIKELY ? 'bad' : a.tag === 'strength' || s > LIKELY ? 'ok' : ''}`} style={s < 0 ? { right: '50%', width: `${(-s / 4) * 50}%` } : { left: '50%', width: `${(s / 4) * 50}%` }} />
+            {s !== null ? <i className={`st-fill ${s < 0 && (a.tag === 'recommended' || s < -LIKELY) ? 'bad' : s > 0 && (a.tag === 'strength' || s > LIKELY) ? 'ok' : ''}`} style={s < 0 ? { right: '50%', width: `${(-s / 4) * 50}%` } : { left: '50%', width: `${(s / 4) * 50}%` }} />
               : <i className="st-none">{t('not enough data')}</i>}
           </span>
           <Icon name={isOpen ? 'up' : 'down'} size={16} className="muted" />
@@ -118,6 +118,7 @@ function AreaDetail({ a, rows, isFocus, onChoose, onOpen }: { a: AreaResult; row
       <span><i className="gscale-pros static" /> {t('Pros')}</span>
     </div>
     {a.results.map((r) => <MeasureRow key={r.m.id} r={r} />)}
+    {a.area.measures.map((m) => { const x = m.note?.(rows); return x ? <p key={m.id} className="note">{t(x.text, x.values)}</p> : null; })}
     <div className="todo"><Icon name="bulb" size={18} /><p><b>{t('What to do')}:</b> {t(a.area.todo)}</p></div>
     {moments.length > 0 && <><h3>{t('Moments to review')}</h3><MomentList list={moments} onOpen={onOpen} max={4} /></>}
     {!isFocus && <div><button className="primary" onClick={onChoose}><Icon name="focus" size={16} />{t('Make this my focus')}</button></div>}
@@ -256,12 +257,12 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
     return select(indexes, new Set(person.accounts), { ...DEFAULT_FILTER, spaces: ['mine'], types: [...types] });
   }, [indexes, person, kind, hasRanked]);
   const pros = useMemo(() => proRows(tier1), [tier1, rev]);
-  const areas = useMemo(() => (sel ? evaluate(sel.subject, sel.lobby, pros) : []), [sel, pros]);
+  const areas = useMemo(() => (sel ? evaluate(sel.subject, sel.lobby, pros, person?.tier) : []), [sel, pros, person?.tier]);
   const focus = person?.focus;
   const prog = useMemo(() => (focus && sel ? progress(focus, sel.subject) : null), [focus, sel]);
 
-  function openRound(r: Row, at?: number | null) {
-    void openInViewer(r.space, r.m.key, `${r.m.title ?? mapName(r.m.map)}, ${when(r.m.time)}, R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined);
+  function openRound(r: Row, at?: number | null) { // from the player's own side
+    void openInViewer(r.space, r.m.key, `${r.m.title ?? mapName(r.m.map)}, ${when(r.m.time)}, R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined, r.pf.u);
   }
   function choose(a: AreaResult) {
     if (!person || !sel) return;
@@ -282,6 +283,9 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
         {people.length > 1 && <select value={pid ?? ''} onChange={(e) => setPid(e.target.value)} aria-label={t('Player')}>
           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         {hasRanked && <Seg value={kind} onChange={setKind} label={t('Match types')} options={[['ranked', t('Ranked')], ['all', t('Every match type')]]} />}
+        {person && <select value={person.tier ?? ''} onChange={(e) => void setTier(person.id, (e.target.value || undefined) as Tier | undefined)} aria-label={t('Your rank')}
+          title={t('Orders the areas for your rank. Replays do not say it, and the numbers stay the same.')}>
+          <option value="">{t('Your rank…')}</option>{TIERS.map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}</select>}
         <span className="muted small">{sel ? t('{m} matches, {r} rounds', { m: sel.matches.length, r: s.length }) : ''}</span>
       </div>
     </header>
@@ -302,7 +306,7 @@ function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   if (levels === null) return null;
   if (levels === 0) return <section className="card fsight">
     <Icon name="cube" size={24} className="muted" />
-    <p><b>{t('Six more measures need the 3D maps')}</b> {t('Holding the right angle, crossfires, being seen by two, the attacker time a roamer holds up, costly roams and hiding while the team fights all come from line of sight and walking distances on the maps. Build them once from your own Siege install; they stay on this computer.')}</p>
+    <p><b>{t('About half of the coaching needs the 3D maps')}</b> {t('Crosshair height, corners, crossfires, trades, footsteps and most of the death review come from line of sight and walking distances on the maps. Build them once from your own Siege install; they stay on this computer.')}</p>
     {WEB ? <a className="primary btn-link" href={DOWNLOAD_URL} target="_blank" rel="noopener">{t('Get the desktop app')}</a> : <button className="primary" onClick={go}>{t('Build the 3D maps')}</button>}
   </section>;
   const done = rows.filter((r) => (r.rf.sv ?? 0) > 0).length;

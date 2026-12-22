@@ -6,6 +6,7 @@ import { playedAt, t } from '../i18n';
 import { DEFAULT_FILTER, proRows, select } from '../store/coach';
 import { AREA, evaluate, fmtMeasure, progress } from '../store/focus';
 import { recent } from '../store/home';
+import { session, tilted } from '../store/session';
 import { halfOf, latestPlayed, matchResult, roundCells } from '../store/match';
 import { RoundPips } from '../RoundTape';
 import { useActivePlayer } from '../store/player';
@@ -43,7 +44,8 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
   const pros = useMemo(() => proRows(tier1), [tier1, rev]);
   const focus = me?.focus;
   const prog = useMemo(() => (focus && ranked ? progress(focus, ranked.subject) : null), [focus, ranked]);
-  const recommended = useMemo(() => (!focus && ranked ? evaluate(ranked.subject, ranked.lobby, pros).filter((a) => a.tag === 'recommended') : []), [focus, ranked, pros]);
+  const recommended = useMemo(() => (!focus && ranked ? evaluate(ranked.subject, ranked.lobby, pros, me?.tier).filter((a) => a.tag === 'recommended') : []), [focus, ranked, pros, me?.tier]);
+  const now = useMemo(() => (sel ? session(sel.subject) : null), [sel, w]);
 
   if (!setupDone || !mine) return <div className="page setup-page"><Setup ctx={ctx} /></div>;
   const last = sel?.matches.find((m) => m.key === latest?.key) ?? sel?.matches[0];
@@ -69,10 +71,11 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
         <span className="muted">{t('was {v}', { v: fmtMeasure(area.measures[0], prog.changes[0]?.base.v ?? NaN) })}</span>
         <span className={`focus-verdict v-${prog.verdict}`}>{prog.verdict === 'better' || prog.verdict === 'worse' ? <Icon name={prog.verdict === 'worse' ? 'down' : 'up'} size={15} /> : null}{t(VERDICT[prog.verdict])}</span></div>
       <p className="muted small">{t(area.measures[0].label)}, {t('{n} matches since you chose it', { n: prog.matches })}</p>
-      <div className="todo"><Icon name="bulb" size={18} /><p>{t(area.todo)}</p></div>
+      <div className="todo"><Icon name="bulb" size={18} /><div><b>{t('One thing for this session')}</b><p>{t(area.cue)}</p></div></div>
     </> : <>
       <div className="card-head"><h2>{t('Choose one thing to work on')}</h2></div>
       <p className="muted">{t('Players improve fastest working on one thing at a time. The app ranks every area against the players in your matches and follows your choice match by match.')}</p>
+      {recommended[0] && <div className="todo"><Icon name="bulb" size={18} /><div><b>{t('One thing for this session')}</b><p>{t(recommended[0].area.cue)}</p></div></div>}
       {recommended.length > 0 && <div className="recs">{recommended.map((a) => <span key={a.area.id} className="chip chip-focus">{t(a.area.label)}</span>)}</div>}
       <button className="primary" onClick={() => ctx.go('improve')}>{t('Choose a focus')}</button>
     </>}
@@ -90,6 +93,9 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
         <Sparkline values={[...form].reverse().map((x) => x.rating)} base={avg} w={240} h={48} />
       </div>}
     </header>
+
+    {tilted(now) && <section className="card tilt" role="status"><Icon name="bell" size={22} />
+      <div><h2>{t('Time for a break?')}</h2><p className="muted">{t('Your last {n} matches were well below your usual: a rating of {a} against {b}. This looks at how you played, not at who won. Coaches stop here: take 15 minutes before the next one.', { n: now!.bad, a: now!.rating.toFixed(2), b: now!.usual.toFixed(2) })}</p></div></section>}
 
     <MatchView ctx={ctx} space="mine" matchKey={last.key} compact aside={focusCard} />
 

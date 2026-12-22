@@ -7,6 +7,7 @@
 
 pub mod duels;
 pub mod geom;
+pub mod habits;
 pub mod level;
 pub mod nav;
 pub mod plan;
@@ -17,14 +18,15 @@ pub mod vector;
 use serde_json::{json, Value};
 
 /// Bumped when the facts change meaning: rounds with an older version get them again.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 pub fn facts(level: &level::Level, nav: &nav::Nav, d: &Value) -> Value {
     let r = round::Round::new(d, level);
     json!({
         "v": VERSION,
         "map": level.map,
-        "duels": duels::duel_facts(level, &r, d),
+        "duels": duels::duel_facts(level, nav, &r, d),
+        "habits": habits::habit_facts(level, nav, &r, d),
         "space": space::space_facts(level, nav, &r, d),
     })
 }
