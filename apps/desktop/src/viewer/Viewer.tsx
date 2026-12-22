@@ -18,8 +18,8 @@ import { setWatching } from '../store/watching';
 const CAMERA_LABELS: Record<Camera, string> = { orbit: 'Free', follow: 'Follow', eyes: 'Eyes', drone: 'Drone', top: 'Top' };
 const CAMERA_TITLES: Record<Camera, string> = {
   orbit: "As in the game's replay: drag to look around, W A S D to move, wheel (or Q and E) down and up, Alt slower, Shift and Ctrl a floor up and down. Double-click a spot to go to it, F to frame the round. V cycles cameras",
-  follow: 'Behind the followed player, looking where they aim (click a player to follow). Drag to swing around, wheel for distance, double-click to reset',
-  eyes: "The followed player's own view along their aim",
+  follow: 'Behind the followed player, looking where they aim (click a player to follow). While they are on a camera or drone, it goes there with them. Drag to swing around, wheel for distance, double-click to reset',
+  eyes: "The followed player's own view: along their aim, or through the camera or drone they are on",
   drone: "A drone: from just behind it, or through its own camera (C switches). Up and Down (or the arrows in the panel) flip through the drones out at this moment. Drag to look around, wheel for distance, double-click to reset",
   top: 'Straight down: drag to pan, wheel to zoom',
 };

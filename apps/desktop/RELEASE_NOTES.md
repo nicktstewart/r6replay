@@ -3,6 +3,7 @@ One coaching system: My focus, Stats and the match page now give the same advice
 3D maps open about three times faster, in clean flat colours with outlines, and run more smoothly. On slower PCs the picture gets a little less sharp instead of stuttering.
 Hard breach holes in 3D have the right size, shape and place.
 Reinforced walls, barricades, Mira's Black Mirrors, Azami's barriers and shields look like themselves in 3D. Black Mirrors are new in 2D too, and Azami's barriers now have their real size there.
+Follow and Eyes in 3D go with a player onto the camera or drone they are watching, and look where they turn it.
 Rugs and display cases are no longer shown as hatches.
 Rounds open in 2D unless you last used 3D.
 Soft walls in 3D now reach the ceiling, and bullet holes open where the game opens them.

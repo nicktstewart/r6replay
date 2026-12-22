@@ -7,7 +7,7 @@ import { floorOf, floorSize } from './floors';
 import { glyphPaths, iconOf, isCommon, type GlyphId, type Look2D } from './gadgets';
 import {
   actionAt, colorOf, EFFECT_SECONDS, firstAfter, fmtT, gadgetPos, GAITS, HAND_ACTIONS, KILL_LINE_SECONDS, PING_SECONDS, sampleAt,
-  facingOf, shieldAt, SHOT_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, VIEW_ACTIONS,
+  facingOf, shieldAt, SHOT_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, viewAt, VIEW_ACTIONS,
   type Action, type At, type Floor, type Gadget, type Player, type RoundState, type Status,
 } from './model';
 import type { Layers } from './session';
@@ -133,7 +133,20 @@ export function actionText(a: Action | null, at: number): string {
   const verb = VERBS[a.action] ? t(VERBS[a.action]) : a.action;
   return `${verb}${a.item && a.action !== 'reinforce' ? ` ${a.item}` : ''}${step && typeof step.step === 'string' ? ` (${step.step.replace('_', ' ')})` : ''}`;
 }
+/** Which camera or drone a player looks through, when the replay names it. */
+function viewText(p: Player, at: number): string {
+  const v = viewAt(p, at);
+  if (!v) return '';
+  if (!v.gadget) return t('watching through a camera of the map');
+  const { drone, owner, type } = v.gadget;
+  const text = !owner ? t('watching through a drone or camera')
+    : owner === p.name ? (drone ? t('watching through their own drone') : t('watching through their own {gadget}', { gadget: type }))
+      : drone ? t("watching through {name}'s drone", { name: owner }) : t("watching through {name}'s {gadget}", { name: owner, gadget: type });
+  return v.guess ? `${text} (${t('which way it points is not certain')})` : text;
+}
 export function doingAt(p: Player, at: number, dead: boolean): string {
+  const view = viewText(p, at);
+  if (view) return view;
   return actionText(actionAt(p, at, VIEW_ACTIONS) || (dead ? null : actionAt(p, at, HAND_ACTIONS)), at);
 }
 

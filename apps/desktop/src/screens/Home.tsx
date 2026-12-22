@@ -85,7 +85,7 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
     <header className="home-head">
       <div>
         {me ? <PlayerSwitch people={people} current={me}><h1>{me.name}</h1></PlayerSwitch> : <h1>{t('Your matches')}</h1>}
-        {(w.live || w.status === 'adding') && <WatchLine w={w} />}
+        <WatchLine w={w} />
       </div>
       {form.length >= 2 && <div className="form" title={t('Your rating in your last {n} matches, oldest on the left. The dashed line is your average.', { n: form.length })}>
         <div className="form-num"><b className={band(avg)}>{avg.toFixed(2)}</b><span>{t('average rating')}</span></div>

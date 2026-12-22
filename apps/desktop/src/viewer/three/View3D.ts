@@ -9,8 +9,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { floorOf, floorSize } from '../floors';
 import { iconOf } from '../gadgets';
 import {
-  colorOf, EFFECT_SECONDS, firstAfter, gadgetPos, sampleAt, shieldAt, SHOT_SECONDS, statusAt,
-  type At, type Floor, type Gadget, type Player, type RoundState,
+  colorOf, EFFECT_SECONDS, firstAfter, gadgetPos, sampleAt, shieldAt, SHOT_SECONDS, statusAt, viewAt, viewPose,
+  type At, type Floor, type Gadget, type Player, type RoundState, type View,
 } from '../model';
 import type { Layers } from '../session';
 
@@ -28,6 +28,7 @@ import { PlayerBody } from './figure';
 
 
 const DRONE_EYE = 0.12; // the drone camera over the drone's recorded position, metres
+const LENS = 0.2, STUCK = 0.08; // a camera looks from in front of its own model, or of what it is stuck to, metres
 const DRONE_FOV = 78, VIEW_FOV = 55, OVER_FOV = 65;
 const EYE = { stand: 1.62, crouch: 1.05, prone: 0.35 };
 const FORTIFY_SIZE: Record<string, [number, number, number]> = {
@@ -99,6 +100,9 @@ export class View3D {
   private model: { name: string; scene: THREE.Object3D } | null = null;
   private framed = false;
   private followInfo: Info | null = null;
+  /** The camera or drone the followed player looks through, in the follow and eyes cameras: they go there. */
+  private through: View | null = null;
+  private mount = new THREE.Vector3(); // from a stuck camera's recorded place to where it looks from
   private chaseO = { yaw: 0, pitch: 0, dist: 4.5 }; // follow camera: the user's swing around the aim, and distance
   private camPos = new THREE.Vector3(); // follow, eyes and drone cameras, eased
   private camTarget = new THREE.Vector3();
@@ -246,8 +250,7 @@ export class View3D {
     if (c === 'drone' && !this.drone) this.drone = this.firstDrone();
     const was = this.camKind;
     this.camKind = c;
-    this.camera.fov = c !== 'drone' ? VIEW_FOV : this.droneMode === 'pov' ? DRONE_FOV : OVER_FOV;
-    this.camera.updateProjectionMatrix();
+    this.fitFov();
     const controls = this.controls;
     controls.enabled = c === 'top'; // the free camera flies on its own (look, fly)
     controls.enableRotate = c !== 'top';
@@ -270,6 +273,32 @@ export class View3D {
       this.camInit = false;
     }
     this.frame();
+  }
+
+  /** The camera sits just over a drone, or in it; `through` counts as the drone camera while it lasts. */
+  private overDrone() {
+    return this.camKind === 'drone' ? this.droneMode === 'over' : this.camKind === 'follow' && !!this.through?.gadget?.drone;
+  }
+  /** Looking out of the followed player's own eyes (not through a camera they are on). */
+  private inEyes() { return this.camKind === 'eyes' && !this.through; }
+  private fitFov() {
+    const fov = this.camKind !== 'drone' && !this.through ? VIEW_FOV : this.overDrone() ? OVER_FOV : DRONE_FOV;
+    if (this.camera.fov === fov) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Moves the follow and eyes cameras to the camera or drone the followed player opens, and back when they leave it. */
+  private findThrough(S: RoundState, t: number, follow: string | null) {
+    const p = follow && (this.camKind === 'follow' || this.camKind === 'eyes') ? S.byName.get(follow) : null;
+    const v = p ? viewAt(p, t) : null;
+    if (v?.tool !== this.through?.tool || !v !== !this.through) { // a cut, as in the game
+      this.camInit = false;
+      this.droneLook.yaw = 0; this.droneLook.pitch = 0;
+    }
+    if (v !== this.through && v) this.mount = this.outOfWall(v);
+    this.through = v;
+    this.fitFov();
   }
 
   setDroneMode(m: DroneMode) {
@@ -802,10 +831,10 @@ export class View3D {
     const prone = s.stance < -0.5 || st.downed;
     const h = dead ? 0 : prone ? 0.5 : eyeHeight(s.stance) + 0.2;
     fig.dead = dead;
-    fig.body.group.visible = !(followed && this.camKind === 'eyes');
+    fig.body.group.visible = !(followed && this.inEyes());
     fig.body.update(t, s, dead, xray, above);
     fig.body.fade(1); // chase() fades it when its camera is pressed against this player
-    fig.aim.visible = !dead && o.aim && !above && !(followed && this.camKind === 'eyes');
+    fig.aim.visible = !dead && o.aim && !above && !(followed && this.inEyes());
     if (fig.shield) {
       const how = dead || prone ? null : shieldAt(p, t);
       fig.shield.visible = !!how;
@@ -877,16 +906,56 @@ export class View3D {
     };
   }
 
-  /** Puts the camera on the chosen drone, looking where it faces. */
+  /** A camera stuck to a surface is recorded where it touched the game's own collision shape, which the drawn surface can
+   * stick out of: it looks from just in front of what is drawn there. */
+  private outOfWall(v: View) {
+    const out = new THREE.Vector3();
+    if (!v.gadget || !v.rest) return out;
+    const yaw = (v.rest[0] * Math.PI) / 180, up = (v.rest[1] * Math.PI) / 180;
+    out.set(Math.cos(yaw) * Math.cos(up), Math.sin(yaw) * Math.cos(up), Math.sin(up));
+    const p = viewPose(v, v.t0), far = 0.6;
+    const hit = this.rayLevel(new THREE.Vector3(p.x, p.y, p.z).addScaledVector(out, far), out.clone().negate(), far, null);
+    return out.multiplyScalar(STUCK + (hit === null ? 0 : far - hit));
+  }
+
+  /** Where the followed player's camera or drone looks from, and its direction. */
+  private throughEye(v: View, t: number) {
+    const p = viewPose(v, t), rad = Math.PI / 180;
+    const follow = this.camKind === 'follow' && !this.overDrone(); // dragging looks around, as it swings around a player
+    const yaw = p.yaw * rad + (follow ? this.droneLook.yaw : 0), pitch = p.pitch * rad + (follow ? this.droneLook.pitch : 0);
+    const dir = new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch));
+    const pos = new THREE.Vector3(p.x, p.y, p.z);
+    if (v.gadget?.drone) pos.z += DRONE_EYE;
+    else if (v.gadget && v.rest) pos.add(this.mount);
+    else pos.addScaledVector(dir, LENS); // out of the camera's own housing
+    return { pos, dir, yaw, pitch };
+  }
+
+  /** Looks out of a camera exactly as it points. Built from the angles, not lookAt: cameras on ceilings point straight
+   * down, where "up" says nothing. */
+  private throughLens(v: View) {
+    const e = this.throughEye(v, this.host.state().t);
+    const right = new THREE.Vector3(Math.sin(e.yaw), -Math.cos(e.yaw), 0), up = right.clone().cross(e.dir);
+    this.camera.position.copy(e.pos);
+    this.camera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, e.dir.clone().negate()));
+    this.camPos.copy(e.pos);
+    this.camTarget.copy(e.pos).addScaledVector(e.dir, 6);
+    this.controls.target.copy(this.camTarget);
+    return false;
+  }
+
+  /** Puts the camera on the chosen drone, looking where it faces; or on what the followed player looks through. */
   private droneCam(dt: number) {
-    const g = this.drone;
+    const g = this.drone, v = this.through;
     const U = this.U;
     U.uPeekOn.value = 0;
-    if (this.camKind !== 'drone' || !g) return false;
-    const sight = this.droneEye(g, this.host.state().t);
+    if (v ? false : this.camKind !== 'drone' || !g) return false;
+    if (v && !this.overDrone()) return this.throughLens(v);
+    const sight = v ? this.throughEye(v, this.host.state().t) : this.droneEye(g!, this.host.state().t);
     this.droneSight = sight;
     let pos = sight.pos, target = sight.pos.clone().addScaledVector(sight.dir, 6);
-    if (this.droneMode === 'over') {
+    const over = this.overDrone();
+    if (over) {
       // behind and above the drone at the user's swing, looking past it the way it faces. The camera goes through
       // furniture and walls freely: the peek leaves out whatever lies between it and the drone
       const O = this.droneOrbit;
@@ -904,7 +973,7 @@ export class View3D {
     this.camera.up.set(0, 0, 1);
     this.camera.lookAt(this.camTarget);
     this.controls.target.copy(this.camTarget); // the free camera carries on from here
-    if (this.droneMode === 'over') {
+    if (over) {
       U.uPeekOn.value = 1;
       U.uPeekA.value.copy(this.camPos);
       U.uPeekB.value.copy(sight.pos);
@@ -986,6 +1055,7 @@ export class View3D {
     const clipZ = this.shownFloorClip(S, H.floor);
     this.clipZ = clipZ;
     this.clip.constant = clipZ;
+    this.findThrough(S, t, H.follow);
     if (this.lastFloor !== H.floor) { this.lastFloor = H.floor; this.applyFloors(); }
 
     for (const h of this.holes) h.mesh.visible = !this.model && t >= h.t;
@@ -997,7 +1067,7 @@ export class View3D {
     }
     for (const c of this.covers) c.obj.visible = t >= c.g.start && t <= c.g.end; // cover too: who can fight from behind it
     for (const c of this.placed) {
-      c.obj.visible = t >= c.g.start && t <= c.g.end && (o.gadgets || c.g.type === 'defuser');
+      c.obj.visible = t >= c.g.start && t <= c.g.end && (o.gadgets || c.g.type === 'defuser') && this.through?.gadget !== c.g;
       if (c.obj.visible && c.g.samples) { const p = gadgetPos(c.g, t); c.obj.position.set(p.x, p.y, p.z); }
     }
     if (this.outlined !== o.outlines) {
@@ -1011,7 +1081,7 @@ export class View3D {
       if (info && info.followed) followInfo = info;
     }
     this.followInfo = followInfo && !followInfo.dead ? followInfo : null;
-    this.aimTarget(followInfo, H.follow, o);
+    this.aimTarget(this.through ? null : followInfo, H.follow, o);
 
     // shots in the last moments, longer ones for the followed player
     const shots = this.shots!;
@@ -1047,8 +1117,8 @@ export class View3D {
 
     for (const d of this.drones) {
       const g = d.g;
-      const through = this.camKind === 'drone' && this.drone === g && this.droneMode === 'pov';
-      const on = !through && t >= g.start && t <= g.end && (o.gadgets || this.camKind === 'drone');
+      const inside = !this.overDrone() && (this.through ? this.through.gadget : this.camKind === 'drone' ? this.drone : null) === g;
+      const on = !inside && t >= g.start && t <= g.end && (o.gadgets || this.camKind === 'drone');
       d.group.visible = on;
       if (!on) continue;
       const p = gadgetPos(g, t);
@@ -1056,7 +1126,8 @@ export class View3D {
       d.group.rotation.z = ((p.yaw ?? 0) * Math.PI) / 180;
     }
     // the chosen drone, ringed so it is easy to find from over it
-    const chosen = this.camKind === 'drone' && this.droneMode === 'over' && this.drones.find((d) => d.g === this.drone);
+    const ringed = this.overDrone() ? this.through?.gadget ?? this.drone : null;
+    const chosen = ringed && this.drones.find((d) => d.g === ringed);
     this.droneRing.visible = !!chosen && chosen.group.visible;
     if (chosen && this.droneRing.visible) this.droneRing.position.copy(chosen.group.position).setZ(chosen.group.position.z + 0.01);
     this.emitUi(this.droneInfo(null));
@@ -1094,7 +1165,7 @@ export class View3D {
    * their aim at a point between them and what they aim at (follow), or at their eyes (eyes). */
   private chase(dt: number) {
     const f = this.followInfo;
-    if (!f || (this.camKind !== 'follow' && this.camKind !== 'eyes')) return false;
+    if (!f || this.through || (this.camKind !== 'follow' && this.camKind !== 'eyes')) return false;
     const d = aimDir(f.s);
     const pos = new THREE.Vector3(), target = new THREE.Vector3();
     const eyes = this.camKind === 'eyes';
@@ -1173,7 +1244,7 @@ export class View3D {
     const seen: string[] | null = drone ? [] : null;
     const tmp = new THREE.Vector3();
     for (const fig of this.players.values()) {
-      const show = (o.names || drone) && fig.group.visible && !(this.camKind === 'eyes' && H.follow === fig.p.name);
+      const show = (o.names || drone) && fig.group.visible && !(this.inEyes() && H.follow === fig.p.name);
       if (!show) { fig.label.hidden = true; continue; }
       if (drone && !this.inSight(fig)) { fig.label.hidden = true; continue; }
       if (seen && !fig.dead) seen.push(fig.p.name);
@@ -1229,8 +1300,8 @@ export class View3D {
       this.look.pitch = THREE.MathUtils.clamp(this.look.pitch - dy * 0.004, -1.55, 1.55);
       this.focus = null;
       this.aimFree();
-    } else if (this.camKind === 'drone') {
-      if (this.droneMode === 'over') {
+    } else if (this.camKind === 'drone' || (this.camKind === 'follow' && this.through)) {
+      if (this.overDrone()) {
         this.droneOrbit.yaw -= dx * 0.006;
         this.droneOrbit.pitch = THREE.MathUtils.clamp(this.droneOrbit.pitch + dy * 0.005, -0.15, 1.45);
       } else {
@@ -1251,7 +1322,7 @@ export class View3D {
       this.aimFree();
       return;
     }
-    if (this.camKind === 'drone' && this.droneMode === 'over') {
+    if (this.overDrone()) {
       e.preventDefault();
       this.droneOrbit.dist = THREE.MathUtils.clamp(this.droneOrbit.dist * Math.exp(e.deltaY * 0.0012), 0.5, 15);
       this.dirty = true;
@@ -1259,6 +1330,7 @@ export class View3D {
     }
     if (this.camKind !== 'follow') return;
     e.preventDefault();
+    if (this.through) return;
     this.chaseO.dist = THREE.MathUtils.clamp(this.chaseO.dist * Math.exp(e.deltaY * 0.0012), 1.2, 40);
   };
   private onUp = (e: PointerEvent) => {
@@ -1277,8 +1349,8 @@ export class View3D {
     if (best) { const f = this.host.state().follow; this.host.setFollow(f === best.name ? null : best.name); }
   };
   private onDbl = (e: MouseEvent) => {
-    if (this.camKind === 'follow') { this.chaseO.yaw = 0; this.chaseO.pitch = 0; this.chaseO.dist = 4.5; return; }
-    if (this.camKind === 'drone') { this.droneLook.yaw = 0; this.droneLook.pitch = 0; Object.assign(this.droneOrbit, { yaw: 0, pitch: 0.5, dist: 1.6 }); this.dirty = true; return; }
+    if (this.camKind === 'follow' && !this.through) { this.chaseO.yaw = 0; this.chaseO.pitch = 0; this.chaseO.dist = 4.5; return; }
+    if (this.camKind === 'drone' || this.camKind === 'follow') { this.droneLook.yaw = 0; this.droneLook.pitch = 0; Object.assign(this.droneOrbit, { yaw: 0, pitch: 0.5, dist: 1.6 }); this.dirty = true; return; }
     if (this.camKind === 'eyes') return;
     this.ray.setFromCamera(this.ndc(e), this.camera);
     const R = this.ray.ray;
@@ -1417,7 +1489,7 @@ export class View3D {
         this.U.uSlabCount.value = slabs.length;
         parts.push(...levelParts(walls));
         this.parts = parts;
-        this.grid = null;
+        this.grid = null; this.through = null; // found again in the new level
         const S = this.host.state().S;
         this.levelFloorZ = S ? levelFloors(S, parts, this.floorZ) : null;
         if (pictures?.texture) level.userData.pictures = pictures.texture;
@@ -1431,7 +1503,7 @@ export class View3D {
   private setModel(m: { name: string; scene: THREE.Object3D } | null) {
     (this.model?.scene.userData.pictures as THREE.Texture | undefined)?.dispose();
     clear(this.mapGroup);
-    if (!m) { this.grid = null; this.parts = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.sheets = new Map(); this.inputs = {}; this.bombs = []; this.U.uSlabCount.value = 0; }
+    if (!m) { this.grid = null; this.through = null; this.parts = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.sheets = new Map(); this.inputs = {}; this.bombs = []; this.U.uSlabCount.value = 0; }
     this.model = m;
     if (m) this.mapGroup.add(m.scene);
     this.applyFloors();
