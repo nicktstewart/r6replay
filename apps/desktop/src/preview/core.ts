@@ -41,7 +41,11 @@ export async function invoke<T>(cmd: string, args?: unknown, opts?: { headers?: 
       if (!r.ok) throw new Error('no plan image');
       return new Uint8Array(await r.arrayBuffer()) as T;
     }
+    case 'video_list': return (await (await fetch('/__video/')).json()) as T;
+    case 'video_open': return ((await (await fetch('/__video/')).json()) as { path: string }[]).find((v) => v.path === a.path) as T;
+    case 'video_read': return (await (await fetch('/__video/' + encodeURIComponent(String(a.path)), { method: 'POST', body: JSON.stringify(a.ranges) })).arrayBuffer()) as T;
     case 'store_info': return { dir: '(preview)', spaces: [] } as T;
     default: throw new Error(`preview: ${cmd} is not available in the browser`);
   }
 }
+export const convertFileSrc = (p: string) => '/__video/' + encodeURIComponent(p);

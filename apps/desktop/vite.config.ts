@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { join, normalize } from 'node:path';
 
 // Tauri loads the dev server at a fixed port and the built files from dist/.
@@ -22,10 +22,38 @@ export default defineConfig(({ mode }) => {
     res.setHeader('content-type', 'application/octet-stream');
     createReadStream(p).pipe(res);
   };
+  // screen recordings to try the video pane with (R6REPLAY_PREVIEW_VIDEOS, a folder), listed, played and read in ranges
+  const films = process.env.R6REPLAY_PREVIEW_VIDEOS ?? '';
+  const film: Middleware = (rq, rs, next) => {
+    const req = rq as unknown as NodeJS.ReadableStream & { url?: string; method?: string; headers: Record<string, string> };
+    const res = rs as unknown as NodeJS.WritableStream & { statusCode: number; setHeader: (k: string, v: string | number) => void };
+    if (!films || !req.url?.startsWith('/__video/')) return next();
+    const name = decodeURIComponent(req.url.slice(9));
+    const list = readdirSync(films).filter((f) => /\.(mp4|mkv)$/i.test(f)).map((f) => { const s = statSync(join(films, f)); return { path: f, size: s.size, modified: Math.round(s.mtimeMs) }; });
+    if (!name) { res.end(JSON.stringify(list)); return; }
+    const v = list.find((x) => x.path === name);
+    if (!v) { res.statusCode = 404; res.end(); return; }
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', (d) => { body += d; }).on('end', () => {
+        const ranges = JSON.parse(body) as [number, number][], out = Buffer.alloc(ranges.reduce((n, r) => n + r[1], 0)), fd = openSync(join(films, name), 'r');
+        let p = 0;
+        for (const [at, n] of ranges) p += readSync(fd, out, p, n, at);
+        closeSync(fd);
+        res.end(out.subarray(0, p));
+      });
+      return;
+    }
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? ''), from = m ? Number(m[1]) : 0, to = m?.[2] ? Number(m[2]) : Math.min(v.size - 1, from + 4e6);
+    res.statusCode = 206;
+    res.setHeader('content-type', 'video/mp4'); res.setHeader('accept-ranges', 'bytes'); res.setHeader('content-length', to - from + 1);
+    res.setHeader('content-range', `bytes ${from}-${to}/${v.size}`);
+    createReadStream(join(films, name), { start: from, end: to }).pipe(res);
+  };
   return {
     plugins: [react(), preview && {
       name: 'r6replay-preview-data',
-      configureServer(server: { middlewares: { use: (f: Middleware) => void } }) { server.middlewares.use(serve); },
+      configureServer(server: { middlewares: { use: (f: Middleware) => void } }) { server.middlewares.use(serve); server.middlewares.use(film); },
       // `vite build --mode preview --outDir dist-preview` then `vite preview --mode preview --outDir dist-preview`:
       // the same screens in a production build, for timing
       configurePreviewServer(server: { middlewares: { use: (f: Middleware) => void } }) { server.middlewares.use(serve); },

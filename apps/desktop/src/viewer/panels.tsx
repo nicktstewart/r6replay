@@ -12,6 +12,7 @@ import {
   ACTION_LABELS, cleanName, firstAfter, fmt, fmtT, GADGET_ACTIONS, killsBy, ROUND_SECONDS, sideOf, sideOfName, STATE_LABELS, statusAt, WIN_LABELS,
   type Ev, type Raw, type RoundState,
 } from './model';
+import { LISTEN_MAX, useListen } from './listen';
 import { FEED_KINDS, groupKeys, groupRounds, LAYER_IDS, matchTitle, resultOf, roundLabel, SPEEDS, viewer, type FeedKind, type LayerId } from './session';
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? t(one, { n }) : t(many, { n }));
@@ -285,7 +286,7 @@ export function RoundInfo({ S }: { S: RoundState }) {
 
 const LAYER_LABELS: Record<LayerId, string> = {
   trails: 'Trails (5 s)', aim: 'Aim lines', names: 'Names', others: 'Other floors (faded)', killLines: 'Kill lines', shots: 'Shots',
-  effects: 'Explosions and breaches', pings: 'Pings', gadgets: 'Gadgets and drones', outlines: 'Outlines around gadgets (3D)',
+  effects: 'Explosions and breaches', sounds: 'What the followed player could hear', pings: 'Pings', gadgets: 'Gadgets and drones', outlines: 'Outlines around gadgets (3D)',
   fortify: 'Reinforcements and barricades', bullets: 'Bullet holes', blood: 'Blood', heatmap: 'Heatmap (whole round; followed player)',
 };
 const FEED_LABELS: Record<FeedKind, string> = { kill: 'Kills', down: 'Downs', revive: 'Revives', defuser: 'Defuser', gadget: 'Gadgets' };
@@ -330,6 +331,7 @@ function Legend({ S }: { S: RoundState }) {
       <span><i className="lg steel" />{t('reinforced')}</span><span><i className="lg board" />{t('barricaded')}</span>
       <span><i className="lg kl" />{t('kill')}</span>
       {S.shots.length > 0 && <span><i className="lg shot" />{t('shot')}</span>}{S.effects.length > 0 && <span><i className="lg boom" />{t('explosion')}</span>}
+      {S.sounds.length > 0 && <span><i className="lg heard" />{t('heard by the followed player')}</span>}
     </div>
     {list.length > 0 && <><h3>{t('Gadgets in this round')}</h3>
       <div className="rv-gadgets">{list.map((x) => <span key={`${x.side}${x.name}`}><GadgetIcon name={x.name} side={x.side} />{isCommon(x.name) ? t(x.name) : x.name}{x.n > 1 ? <span className="muted"> ×{x.n}</span> : null}</span>)}</div></>}
@@ -375,6 +377,17 @@ function advantage(S: RoundState) {
   return steps;
 }
 
+/** Turns the rebuilt sound on and off. */
+function ListenButton() {
+  const l = useListen();
+  return <span className="rv-listen">
+    <button className="icon-btn" aria-pressed={l.on} aria-label={t('Listen')} onClick={() => l.set(!l.on)}
+      title={`${t('Listen from the followed player’s ears: steps, shots, explosions and breaking barricades, from where the replay has them. The sounds are made by the app, not taken from the game. Walls are not counted. Best with headphones.')}${l.on && viewer.speed > LISTEN_MAX ? ` ${t('Silent above 2× speed')}.` : ''}`}>
+      <Icon name={l.on && viewer.speed <= LISTEN_MAX ? 'sound' : 'mute'} size={18} /></button>
+    {l.on && <input type="range" min={0} max={1} step={0.05} value={l.volume} aria-label={t('Volume')} title={t('Volume')} onChange={(e) => l.setVolume(Number(e.target.value))} />}
+  </span>;
+}
+
 export function Timeline({ S }: { S: RoundState }) {
   const at = viewer.t;
   const clock = clockOf(S, at);
@@ -399,6 +412,7 @@ export function Timeline({ S }: { S: RoundState }) {
     <select className="rv-speed" value={viewer.speed} onChange={(e) => viewer.setSpeed(Number(e.target.value))} title={t('Speed')}>
       {SPEEDS.map((v) => <option key={v} value={v}>{v}×</option>)}
     </select>
+    <ListenButton />
     <span className={`rv-clock ${clock.phase}`}>{clock.label}</span>
     <div className={`rv-track up-${l} down-${r}`} title={t('The blocks show which team had more players alive')}>
       <div className="rv-adv"><Advantage steps={steps} span={span} from={S.tMin} /></div>

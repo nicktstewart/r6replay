@@ -62,3 +62,5 @@ export async function invoke<T>(cmd: string, args?: unknown, opts?: { headers?: 
 
 // the round viewer's frame finds the backend through window.__TAURI_INTERNALS__ (its desktop.js)
 (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ ??= { invoke };
+/** Desktop only: the browser plays the files it was given. */
+export const convertFileSrc = (p: string) => p;

@@ -7,6 +7,7 @@ mod parser;
 mod replays;
 mod sight;
 mod store;
+mod videos;
 
 use std::path::{Component, Path, PathBuf};
 use tauri::menu::{Menu, MenuItem};
@@ -141,6 +142,9 @@ pub fn run() {
             maps::maps_plan_image,
             sight::sight_round,
             sight::sight_version,
+            videos::video_list,
+            videos::video_open,
+            videos::video_read,
             replays::replay_roots,
             replays::replay_add_folder,
             replays::replay_remove_folder,

@@ -11,6 +11,7 @@ import {
   type Action, type At, type Floor, type Gadget, type Player, type RoundState, type Status,
 } from './model';
 import type { Layers } from './session';
+import { earOf, isStep, loudness, SOUND_COLOR, SOUND_SECONDS } from './sounds';
 
 /** Text for tooltips and the feed: plain strings, player names ({n}, in their team's colour) and muted parts ({m}). */
 export type Rich = (string | { n: string } | { m: string })[];
@@ -270,6 +271,24 @@ export function drawMap(ctx: CanvasRenderingContext2D, dpr: number, w: number, h
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
     }
+  }
+
+  // what the followed player could hear: a ring where it was, and a mark around them that points to it from any floor
+  const ear = o.sounds ? earOf(S, inp.follow, at) : null;
+  if (ear) {
+    const [ex, ey] = worldToImage(floor, ear.x, ear.y);
+    for (let i = firstAfter(S.sounds, at - SOUND_SECONDS); i < S.sounds.length; i++) {
+      const q = S.sounds[i];
+      if (q.t > at) break;
+      const l = q.player === inp.follow ? null : loudness(ear, q);
+      if (!l) continue;
+      const age = (at - q.t) / SOUND_SECONDS, step = isStep(q.kind), [x, y] = worldToImage(floor, q.pos.x, q.pos.y);
+      ctx.strokeStyle = q.player ? color(q.player) : SOUND_COLOR;
+      ctx.globalAlpha = (1 - age) * (0.35 + 0.65 * l.near);
+      if (q.floor === fi) { ctx.lineWidth = 1.6 * px; ctx.beginPath(); ctx.arc(x, y, (4 + age * (step ? 13 : 30)) * px, 0, Math.PI * 2); ctx.stroke(); }
+      if (l.dist > 0.6) { const a = Math.atan2(y - ey, x - ex), w = step ? 0.22 : 0.36; ctx.lineWidth = 3 * px; ctx.beginPath(); ctx.arc(ex, ey, 24 * px, a - w, a + w); ctx.stroke(); }
+    }
+    ctx.globalAlpha = 1;
   }
 
   // shots: each shot's trace for a moment, from the muzzle along its direction to its range

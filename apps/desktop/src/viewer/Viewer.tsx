@@ -9,7 +9,11 @@ import { fmtT } from './model';
 import { Map2D } from './Map2D';
 import { Feed, Hud, LayersMenu, MatchStats, Name, PlayerCard, Pop, RoundInfo, RoundsBar, Timeline } from './panels';
 import { droppedFiles, fileSources, useViewer, viewer } from './session';
+import { SoundCompass } from './SoundCompass';
 import { Stage3D } from './Stage3D';
+import { VideoMenu, VideoPane } from './VideoPane';
+import { addFile, VIDEO } from './recording/files';
+import { useRecording } from './recording/recording';
 import { CAMERAS, type Camera, type Ui3D } from './three/api';
 import type { View3D } from './three/View3D';
 import './viewer.css';
@@ -31,6 +35,7 @@ export function Viewer({ title }: { title?: string | null }) {
   const [ui, setUi] = useState<Ui3D | null>(null);
   const [v3, setV3] = useState<View3D | null>(null);
   const [over, setOver] = useState(false);
+  const [split, setSplit] = useState(() => { const v = Number(localStorage.getItem(SPLIT_KEY)); return v >= 20 && v <= 80 ? v : 50; });
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const model = useRef<HTMLInputElement>(null);
@@ -60,7 +65,16 @@ export function Viewer({ title }: { title?: string | null }) {
     return () => removeEventListener('keydown', key);
   }, []);
 
-  const openFiles = (list: FileList | File[] | null) => { if (list && list.length) viewer.open(fileSources([...list])); };
+  const rec = useRecording();
+  useEffect(() => { void rec.look(S); }, [S, rec]);
+  const openFiles = (list: FileList | File[] | null) => {
+    if (!list?.length) return;
+    const films = [...list].filter((f) => VIDEO.test(f.name)), rest = [...list].filter((f) => !VIDEO.test(f.name));
+    if (films.length && viewer.S && !rest.length) { void rec.choose(films[0]); return; }
+    films.forEach(addFile);
+    viewer.open(fileSources(rest));
+  };
+  const video = rec.shown && !!rec.state.rec && !!S;
   const open = <Pop label={<><Icon name="folder" size={15} />{t('Open')}</>} title={t('Open round replays (.rec), exports (.json) or a match folder')} align="right">
     <div className="rv-menu">
       <button onClick={() => files.current?.click()}>{t('Round files (.rec, .json)…')}</button>
@@ -77,6 +91,9 @@ export function Viewer({ title }: { title?: string | null }) {
     <input ref={folder} type="file" multiple hidden onChange={(e) => { openFiles(e.target.files); e.target.value = ''; }} {...{ webkitdirectory: '' }} />
     <RoundsBar title={title} statusText={viewer.status} extra={open} />
     {S && <Hud S={S} />}
+    <div className={`rv-main ${video ? 'with-video' : ''}`} style={video ? { ['--split' as string]: `${split}%` } : undefined}>
+    {video && <VideoPane />}
+    {video && <Divider split={split} set={setSplit} />}
     <section className={`rv-stage ${is3d ? 'is3d' : ''}`}>
       {is3d ? <Stage3D onUi={setUi} onReady={setV3} /> : <Map2D />}
       {S && <div className="rv-bar rv-bar-left">
@@ -86,6 +103,8 @@ export function Viewer({ title }: { title?: string | null }) {
         <Pop label={t('Layers')}><LayersMenu S={S} is3d={is3d} /></Pop>
       </div>}
       {S && <div className="rv-bar rv-bar-right">
+        {rec.state.rec && !rec.shown ? <button className="rv-btn" title={t('Your recording of this round, next to the map')} onClick={() => rec.show(true)}><Icon name="video" size={15} />{t('Your video')}</button>
+          : <Pop label={<><Icon name="video" size={15} />{t('Your video')}</>} title={t('Your recording of this round, next to the map')} align="right"><VideoMenu /></Pop>}
         {!WEB && <div className="seg" role="group" aria-label={t('View')}>
           <button aria-pressed={!is3d} onClick={() => viewer.setMode('2d')}>2D</button>
           <button aria-pressed={is3d} onClick={() => viewer.setMode('3d')} title={t('The round in 3D, in the level built from your own game when there is one')}>3D</button>
@@ -99,6 +118,7 @@ export function Viewer({ title }: { title?: string | null }) {
           <input ref={model} type="file" accept=".glb" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void v3.loadModelFile(f); e.target.value = ''; }} />
         </>}
       </div>}
+      {S && is3d && (ui?.camera === 'follow' || ui?.camera === 'eyes') && <SoundCompass />}
       {S && <Feed S={S} />}
       {S && viewer.follow && S.byName.has(viewer.follow) && <PlayerCard S={S} name={viewer.follow} />}
       {S && is3d && v3 && ui?.camera === 'drone' && <DronePanel ui={ui} v={v3} />}
@@ -110,8 +130,23 @@ export function Viewer({ title }: { title?: string | null }) {
       </div>}
       {over && <div className="rv-drop"><b>{t('Drop to open')}</b></div>}
     </section>
+    </div>
     {S && <Timeline S={S} />}
   </div>;
+}
+
+const SPLIT_KEY = 'r6replay.video.split';
+/** Between the video and the map: drag it, or use the arrow keys. */
+function Divider({ split, set }: { split: number; set: (v: number) => void }) {
+  const to = (v: number) => { const x = Math.max(20, Math.min(80, v)); set(x); try { localStorage.setItem(SPLIT_KEY, String(Math.round(x))); } catch { /* private mode */ } };
+  return <div className="rv-divider" role="separator" tabIndex={0} aria-label={t('Size of the video')} aria-valuenow={Math.round(split)} aria-valuemin={20} aria-valuemax={80}
+    onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+    onPointerMove={(e) => {
+      if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+      const box = e.currentTarget.parentElement!.getBoundingClientRect(), down = getComputedStyle(e.currentTarget.parentElement!).flexDirection === 'column';
+      to(down ? ((e.clientY - box.top) / box.height) * 100 : ((e.clientX - box.left) / box.width) * 100);
+    }}
+    onKeyDown={(e) => { const d = { ArrowLeft: -2, ArrowUp: -2, ArrowRight: 2, ArrowDown: 2 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); to(split + d); } }} />;
 }
 
 /** The drone camera's panel: which drone, whose, when it was out, and who is in its camera's line of sight. */

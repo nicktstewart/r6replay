@@ -25,6 +25,7 @@ import { blackMirror, type BoardHit, boardsGeometry, boardsMaterial, deployableS
 import { BACKDROP, LookPass } from './looks';
 import { flatten, picturesOf } from './skins';
 import { PlayerBody } from './figure';
+import { SoundRings } from './soundRings';
 
 
 const DRONE_EYE = 0.12; // the drone camera over the drone's recorded position, metres
@@ -141,6 +142,7 @@ export class View3D {
   private ray = new THREE.Raycaster();
   private droneRing: THREE.Mesh;
   private hitMarker: THREE.Mesh;
+  private soundRings = new SoundRings();
   private lastSeen: string[] | null = null;
   private lastUi = '';
   private resizeObs: ResizeObserver;
@@ -168,7 +170,7 @@ export class View3D {
     this.controls.minDistance = 0.5;
     this.controls.maxDistance = 900;
     this.controls.addEventListener('change', () => { this.dirty = true; });
-    this.scene.add(this.roundGroup, this.dynGroup, this.mapGroup);
+    this.scene.add(this.roundGroup, this.dynGroup, this.mapGroup, this.soundRings.group);
 
     this.droneRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.85 }));
     this.droneRing.renderOrder = 21;
@@ -221,6 +223,7 @@ export class View3D {
     clear(this.roundGroup); clear(this.dynGroup); clear(this.mapGroup);
     this.U.uCuts.value.dispose();
     this.lookPass.dispose();
+    this.soundRings.dispose();
     this.renderer.dispose();
     this.labels.innerHTML = '';
   }
@@ -1056,6 +1059,7 @@ export class View3D {
     this.clipZ = clipZ;
     this.clip.constant = clipZ;
     this.findThrough(S, t, H.follow);
+    this.soundRings.update(S, t, H.follow, o.sounds);
     if (this.lastFloor !== H.floor) { this.lastFloor = H.floor; this.applyFloors(); }
 
     for (const h of this.holes) h.mesh.visible = !this.model && t >= h.t;

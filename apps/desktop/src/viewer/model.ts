@@ -3,6 +3,7 @@
 // parses; everything from here on is R6 Replay's own drawing.
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
 import { gadgetName } from './gadgets';
+import { buildSounds, type Sound } from './sounds';
 /* The export is wide and changes with r6-dissect's format (docs/format in r6-dissect): read it loosely. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Raw = any;
@@ -97,7 +98,7 @@ export type Floor = {
 export type RoundState = {
   round: Raw; name: string; players: Player[]; byName: Map<string, Player>; events: Ev[];
   pings: Ping[]; spotted: { t: number; target: string }[]; decals: Decal[]; gadgets: Gadget[];
-  shots: Shot[]; effects: Effect[]; blasts: Blast[];
+  shots: Shot[]; effects: Effect[]; blasts: Blast[]; sounds: Sound[];
   tMin: number; tMax: number; mapName: string;
   floors: Floor[]; planSource: 'clean' | 'drawn' | 'published' | 'grid';
   heat: { key: string; canvas: HTMLCanvasElement } | null;
@@ -371,8 +372,9 @@ export function buildRound(round: Raw, name: string): RoundState {
     blasts: (round.blasts || []).filter((e: Raw) => e.position && e.destroys && e.destroys !== 'none')
       .map((e: Raw) => ({ t: tickTime(e.tick), gadget: e.gadget || e.class, destroys: e.destroys, pos: e.position, surface: e.surface || '' }))
       .sort((a: Blast, b: Blast) => a.t - b.t),
-    tMin: 0, tMax: 1, mapName: round.map?.name ?? '', floors: [], planSource: 'grid', heat: null,
+    sounds: [], tMin: 0, tMax: 1, mapName: round.map?.name ?? '', floors: [], planSource: 'grid', heat: null,
   };
+  S.sounds = buildSounds(round, S, tickTime);
   for (const p of players) {
     p.actions = (round.actions || []).filter((a: Raw) => nm(a.username ?? '') === p.name && a.start)
       .map((a: Raw) => ({ action: a.action, item: a.item || '', t0: a.start.time, t1: a.end ? a.end.time : Infinity, steps: (a.steps || []).map((x: Raw) => ({ step: x.step, t: x.time })), source: a.source || '' }));
