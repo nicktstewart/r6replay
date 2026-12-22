@@ -31,7 +31,7 @@ let latest = 0;
  * Opens a stored match in the viewer: `go` switches to the Replays screen at once, which shows the progress while
  * the rounds are read. `round` selects that round number once open; `at` (seconds into the action phase) moves the
  * viewer to 3 s before that moment, so a review chip shows what led up to it. `follow` is the player to follow, and
- * `eyes` shows the round in 3D through that player's eyes. A later call wins: a match clicked
+ * `eyes` starts in that player's eyes when the viewer is in 3D (it opens in 2D unless the user chose 3D). A later call wins: a match clicked
  * while another is still being read replaces it, and the first one never opens.
  */
 export async function openInViewer(space: Space, key: string, title: string, go: () => void, round?: number, at?: number, follow?: string, eyes?: boolean) {

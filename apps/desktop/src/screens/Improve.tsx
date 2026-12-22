@@ -306,7 +306,7 @@ function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   if (levels === null) return null;
   if (levels === 0) return <section className="card fsight">
     <Icon name="cube" size={24} className="muted" />
-    <p><b>{t('About half of the coaching needs the 3D maps')}</b> {t('Crosshair height, corners, crossfires, trades, footsteps and most of the death review come from line of sight and walking distances on the maps. Build them once from your own Siege install; they stay on this computer.')}</p>
+    <p><b>{t('About half of the coaching needs the 3D maps')}</b> {t('Crosshair height, corners, crossfires, trades and most of the death review come from line of sight and walking distances on the maps. Build them once from your own Siege install; they stay on this computer.')}</p>
     {WEB ? <a className="primary btn-link" href={DOWNLOAD_URL} target="_blank" rel="noopener">{t('Get the desktop app')}</a> : <button className="primary" onClick={go}>{t('Build the 3D maps')}</button>}
   </section>;
   const done = rows.filter((r) => (r.rf.sv ?? 0) > 0).length;

@@ -9,9 +9,8 @@
 //! information first: saw that enemy in the 5 s before, a teammate had them in sight in the 2 s before the shot, or
 //! the enemy had already fired at the player.
 
-use crate::habits::{corner, heard, high};
+use crate::habits::{corner, high};
 use crate::level::Level;
-use crate::nav::Nav;
 use crate::round::{angle, body, eye, view, Round};
 use serde_json::{json, Value};
 
@@ -27,7 +26,7 @@ const MATES: f32 = 2.0;
 fn bearing(a: crate::geom::V3, b: crate::geom::V3) -> f32 { (b.y - a.y).atan2(b.x - a.x).to_degrees() }
 fn adiff(a: f32, b: f32) -> f32 { ((a - b + 540.0) % 360.0 - 180.0).abs() }
 
-pub fn duel_facts(level: &Level, nav: &Nav, r: &Round, d: &Value) -> Vec<Value> {
+pub fn duel_facts(level: &Level, r: &Round, d: &Value) -> Vec<Value> {
     let mut out = Vec::new();
     for (k, du) in d["duels"].as_array().cloned().unwrap_or_default().iter().enumerate() {
         let sides = du["sides"].as_array().cloned().unwrap_or_default();
@@ -92,7 +91,6 @@ pub fn duel_facts(level: &Level, nav: &Nav, r: &Round, d: &Value) -> Vec<Value> 
                 "high": high(r, i, j, ts),
                 "vis": r.shows(level, j, i, t0),
                 "corner": seen.and_then(|s| corner(level, r, i, j, s)),
-                "heard": heard(nav, r, i, j, ts),
                 "open": open,
             }));
         }

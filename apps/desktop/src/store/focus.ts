@@ -304,8 +304,8 @@ export const AREAS: Area[] = [
   },
   {
     id: 'info', label: 'Information', weight: 0.8, cue: 'Know where they are before you fight.',
-    plain: 'Knowing where the enemy is before you fight: drones on attack, cameras, sound and shooting drones on defence.',
-    todo: 'On attack, leave your prep drone alive near where you will enter, and look through it before you go in. On defence, shoot every drone you see and turn to every footstep.',
+    plain: 'Knowing where the enemy is before you fight: drones on attack, cameras and shooting drones on defence.',
+    todo: 'On attack, leave your prep drone alive near where you will enter, and look through it before you go in. On defence, shoot every drone you see and check a camera before you move.',
     practice: 'This week, name the room your drone is in before each attack round starts.',
     measures: [
       rate('drone', 'Fights after droning', 'Attack rounds with a fight in which you used a drone or camera before it.', 'high', (r) => atk(r) && r.pf.contact, (r) => r.pf.info, 15, 'Fought without droning first'),
@@ -315,7 +315,6 @@ export const AREAS: Area[] = [
         (r) => r.pf.hb?.dr && Math.min(r.pf.hb.dr[1], r.pf.hb.dr[0]), (r) => r.pf.hb?.dr?.[0], 20),
       mean('droneHunt', 'Enemy drones destroyed', 'Attacker drones you shot per defence round, in prep and after. Each one is information they no longer have.', 'high', '/rd', (r) => !!r.pf.hb?.dh, (r) => r.pf.hb!.dh![0], 15),
       cameras,
-      gun('heardFace', undefined, undefined, 'Their footsteps were close, and you looked elsewhere'),
     ],
   },
   {

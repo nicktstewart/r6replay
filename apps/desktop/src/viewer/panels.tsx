@@ -278,7 +278,7 @@ export function RoundInfo({ S }: { S: RoundState }) {
 
 const LAYER_LABELS: Record<LayerId, string> = {
   trails: 'Trails (5 s)', aim: 'Aim lines', names: 'Names', others: 'Other floors (faded)', killLines: 'Kill lines', shots: 'Shots',
-  effects: 'Explosions and breaches', sounds: 'Sounds (steps, gunfire, hits)', pings: 'Pings', gadgets: 'Gadgets and drones',
+  effects: 'Explosions and breaches', pings: 'Pings', gadgets: 'Gadgets and drones',
   fortify: 'Reinforcements and barricades', bullets: 'Bullet holes', blood: 'Blood', heatmap: 'Heatmap (whole round; followed player)',
 };
 const FEED_LABELS: Record<FeedKind, string> = { kill: 'Kills', down: 'Downs', revive: 'Revives', defuser: 'Defuser', gadget: 'Gadgets' };

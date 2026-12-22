@@ -1,4 +1,4 @@
-// The 2D map: every player on the floor plan, with trails, aim lines, kill lines, shots, explosions, sounds, pings,
+// The 2D map: every player on the floor plan, with trails, aim lines, kill lines, shots, explosions, pings,
 // gadgets and drones, decals and the defuser, drawn on a canvas. Hover targets are collected per draw for the
 // tooltip (Map2D.tsx).
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
@@ -6,7 +6,7 @@ import { t } from '../i18n';
 import { floorOf, floorSize } from './floors';
 import {
   actionAt, colorOf, EFFECT_SECONDS, firstAfter, fmtT, gadgetPos, GAITS, HAND_ACTIONS, KILL_LINE_SECONDS, PING_SECONDS, sampleAt,
-  shieldAt, SHOT_SECONDS, SOUND_COLORS, SOUND_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, VIEW_ACTIONS,
+  shieldAt, SHOT_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, VIEW_ACTIONS,
   type Action, type At, type Floor, type Gadget, type Player, type RoundState, type Status,
 } from './model';
 import type { Layers } from './session';
@@ -241,20 +241,6 @@ export function drawMap(ctx: CanvasRenderingContext2D, dpr: number, w: number, h
     hit(x, y, 9 * px, [[what, ...(a.player ? [' · ', { n: a.player }] : [])], [{ m: `${fmtT(a.start.time)} – ${fmtT(a.end.time)}` }]]);
   }
 
-  // sounds: a ripple where each footstep, gunshot, hit or voice line was heard
-  if (o.sounds) {
-    for (let i = firstAfter(S.sounds, at - SOUND_SECONDS); i < S.sounds.length; i++) {
-      const q = S.sounds[i];
-      if (q.t > at) break;
-      if (q.floor !== fi) continue;
-      const age = (at - q.t) / SOUND_SECONDS;
-      const [x, y] = worldToImage(floor, q.pos.x, q.pos.y);
-      ctx.globalAlpha = 0.8 * (1 - age);
-      ctx.strokeStyle = SOUND_COLORS[q.cat]; ctx.lineWidth = 1.2 * px;
-      ctx.beginPath(); ctx.arc(x, y, (3 + age * (q.cat === 'weapon' ? 26 : 12)) * px, 0, Math.PI * 2); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
 
   // explosions and breaches from the FX channel, as an expanding burst
   if (o.effects) {

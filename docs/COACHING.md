@@ -44,7 +44,7 @@ keeps each history.
 ## The death review
 
 For each death to an enemy (`PlayerFacts.dth`, and `dth.sg` with the 3D maps) `store/deaths.ts` lists what a coach
-would pause on, each with a weight: sprinting, not facing footsteps, seen by two or more, pushing an enemy who had to
+would pause on, each with a weight: sprinting, seen by two or more, pushing an enemy who had to
 come, killed on the spot of an own kill, looking the wrong way, the same peek twice, reloading, chasing, dying while well
 ahead, a low crosshair, standing still in the open, no one in position to trade, gadgets left. Deaths are ranked by the
 sum. The weights are a judgement, informed by the win rates below. Each death opens from the player's side or through
@@ -59,9 +59,6 @@ repeating.
 
 - **Drones destroyed:** a destroyed drone leaves the world about 3 s after the hit, so the shot is looked for in the
   4.5 s before. 83 % of removed drones have an enemy shot within 0.45 m, against 0.5 % half a minute earlier.
-- **Footsteps:** the export's sounds, by the three step sounds r6-rec-reverse identified. They count as heard within
-  12 m on foot (walking or running), 18 m (sprinting) or 4 m (crouched), or 5 m straight through a wall or floor, with
-  at least three steps in 6 s. **These distances are our estimate, not the game's**, and other noise is not considered.
 - **In position to trade:** a teammate saw the killer, was within 10 m on foot, or had a line to them blocked only by
   soft walls (reinforced ones count as hard). Deaths where a teammate saw the killer were traded 25 % of the time,
   within 10 m on foot 9 %, otherwise 4 %.
@@ -82,7 +79,6 @@ What it predicted, on 6,932 decided ranked fights with line of sight (2026-12-22
 | 10 to 20° too low | 45 % |
 | Sprinting in the half second before | 23 % (52 % otherwise) |
 | Within 1 m of the corner, enemy more than twice as far | 46 % (53 % the other way round) |
-| Heard them for 1.5 s and faced them / did not | 56 % / 24 % |
 
 Not shown to win more by themselves: a gadget thrown in the 6 s before an attack fight, a camera at round start, a
 drone near the entry, and standing still in full view. They stay because every coach teaches them and they are habits,
@@ -117,5 +113,6 @@ this.
 
 ## What replays cannot measure
 
-Comms, mental habits, the quality of a gadget's placement, and map knowledge. Idea for later: with the player's
+What the player heard (tried in December 2026 and taken out: how far steps carry has to be measured first), comms,
+mental habits, the quality of a gadget's placement, and map knowledge. Idea for later: with the player's
 consent, transcribe their microphone locally and review the callouts.

@@ -100,7 +100,6 @@ export async function loadFloors(S: RoundState, prev: RoundState | null): Promis
   for (const p of S.pings) p.floor = floorOf(S, p.pos.z);
   for (const g of S.gadgets) g.floor = floorOf(S, g.pos.z);
   for (const e of S.effects) e.floor = floorOf(S, e.pos.z);
-  for (const q of S.sounds) q.floor = floorOf(S, q.pos.z);
   for (const q of S.shots) q.floor = floorOf(S, q.o.z);
 }
 

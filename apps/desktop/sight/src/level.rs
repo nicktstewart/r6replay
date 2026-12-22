@@ -137,9 +137,14 @@ fn load_with(path: &Path, trees: bool) -> Result<Level, String> {
             v3(gx, -gz, gy) // glTF (x, z, -y) back to the replay's (x, y, z)
         };
         for prim in j["meshes"][mi as usize]["primitives"].as_array().cloned().unwrap_or_default() {
-            let (pb, pc, _) = accessor(&j, &bin, prim["attributes"]["POSITION"].as_u64().unwrap_or(0) as usize);
+            let (pb, pc, pt) = accessor(&j, &bin, prim["attributes"]["POSITION"].as_u64().unwrap_or(0) as usize);
             let pts: Vec<V3> = (0..pc).map(|i| {
-                let r = |k: usize| f32::from_le_bytes(pb[i * 12 + k * 4..i * 12 + k * 4 + 4].try_into().unwrap());
+                // r6-maps format 13 writes whole numbers (0 to 65535 across the mesh, 8 bytes a vertex); before, floats
+                let r = |k: usize| if pt == 5123 {
+                    u16::from_le_bytes([pb[i * 8 + k * 2], pb[i * 8 + k * 2 + 1]]) as f32 / 65535.0
+                } else {
+                    f32::from_le_bytes(pb[i * 12 + k * 4..i * 12 + k * 4 + 4].try_into().unwrap())
+                };
                 tf(r(0), r(1), r(2))
             }).collect();
             let Some(ii) = prim["indices"].as_u64() else { continue };

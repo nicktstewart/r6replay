@@ -109,8 +109,6 @@ pub struct Round {
     barricades: Vec<Barricade>,
     /// reinforced panels: when, and the reinforcement's middle
     reinforced: Vec<(f32, V3)>,
-    /// footsteps by track: when, and how far they carry (metres on foot)
-    pub steps: Vec<Vec<(f32, f32)>>,
 }
 
 fn quat_axis(q: &[f32], v: V3) -> V3 {
@@ -241,16 +239,7 @@ impl Round {
             .filter(|e| e["type"].as_str() == Some("reinforcement"))
             .filter_map(|e| Some((time(&e["placed"]).or(time(&e["spawned"]))?, pos(&e["position"]))))
             .collect();
-        // footsteps: the first of the sounds each step starts, by its id (r6-rec-reverse, MIT: walking and running,
-        // sprinting, crouched). How far each carries is a cautious guess, not the game's number.
-        let mut steps: Vec<Vec<(f32, f32)>> = vec![Vec::new(); tracks.len()];
-        for s in d["sounds"].as_array().cloned().unwrap_or_default() {
-            let reach = match s[3].as_str() { Some("61AC2AD309") => 12.0, Some("61AC2AD20B") => 18.0, Some("617B8FCD70") => 4.0, _ => continue };
-            let (Some(k), Some(u)) = (s[0].as_i64(), s[4].as_str()) else { continue };
-            if let (Some(i), Some(t)) = (tracks.iter().position(|t: &Track| t.name == u), tick_time(k)) { steps[i].push((t, reach)); }
-        }
-        for s in &mut steps { s.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap()); }
-        Round { map, holes, tracks, roles, openings, barricades, reinforced, steps }
+        Round { map, holes, tracks, roles, openings, barricades, reinforced }
     }
 
     fn panel_open(&self, entity: u64, a: V3, b: V3, inside: (f32, f32), t: f32) -> bool {

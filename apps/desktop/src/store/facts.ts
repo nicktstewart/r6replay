@@ -108,7 +108,6 @@ export type DeathSight = {
   vis: number;          // how much of the player the killer saw: 0 to 3 (head, chest, legs)
   km: boolean;          // the killer was moving (over 1.5 m/s)
   mt: 's' | 'n' | 'w' | 'x' | '-'; // a teammate could trade: saw the killer, was within 10 m on foot, could shoot through soft walls; x nobody, - none alive
-  hr: number;           // seconds of the killer's footsteps the player could probably hear before
   rp: boolean;          // peeked the killer again from the same spot and height
 };
 
@@ -149,7 +148,6 @@ export type SightDuel = {
   v?: number;           // degrees the crosshair was below (-) or above (+) the enemy's head at first sight
   vis?: number;         // how much of the player the enemy saw at the start: 0 to 3
   cn?: [number, number]; // the corner between them just before first sight: metres from the player, and from the enemy
-  hr?: number;          // seconds of the enemy's footsteps the player could probably hear before first sight
 };
 
 /** How the first shot of a duel opened, from the map's 3D level (r6-sight duels.rs `open`). */
@@ -564,7 +562,7 @@ export function withSight(f: RoundFacts, r: Any, sight: Any): RoundFacts {
         const du = p.du![j++];
         const g = byDuel.get(k)?.[i];
         if (du && g && g.held !== undefined) du.sg = { s: r1(g.seen), lk: r1(g.look), hd: !!g.held, ex: g.exposed ?? 0, cv: g.cover ?? 0, cx: g.cross ?? 0,
-          ...(typeof g.high === 'number' ? { v: g.high } : {}), ...(typeof g.vis === 'number' ? { vis: g.vis } : {}), ...(g.corner ? { cn: g.corner } : {}), ...(g.heard ? { hr: g.heard } : {}) };
+          ...(typeof g.high === 'number' ? { v: g.high } : {}), ...(typeof g.vis === 'number' ? { vis: g.vis } : {}), ...(g.corner ? { cn: g.corner } : {}) };
         if (du && g?.open) du.op = { k: g.open.k, dt: typeof g.open.dt === 'number' ? Math.round(g.open.dt * 100) / 100 : null, inf: !!g.open.inf };
       });
     }

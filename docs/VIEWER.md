@@ -8,7 +8,7 @@ code is ported from r6-dissect's own viewer (MIT, see [NOTICE.md](../NOTICE.md))
 
 | File | What |
 | --- | --- |
-| `model.ts` | a round export to players, samples, health and posture over time, events, gadgets, drones, shots, effects, sounds; match summaries |
+| `model.ts` | a round export to players, samples, health and posture over time, events, gadgets, drones, shots, effects; match summaries |
 | `floors.ts` | floor plans: r6-dissect's calibration (`public/r6-dissect/calibration.json`), plans drawn from the user's 3D level (`maps_plans`, desktop), published plans (siegemaps), or a 5 m grid |
 | `session.ts` | the open rounds, the round shown and playback, outside React so the screen finds the same moment when the user comes back |
 | `draw2d.ts`, `Map2D.tsx` | the 2D map on a canvas, with hover tips |
@@ -21,12 +21,21 @@ exports, `.rec` replays parsed with `store/parser.ts`, match folders).
 ## 2D
 
 Players with trails, aim lines (dashed on a drone or camera, a tick for leaning), stance by size, health rings,
-reloads, downed and dead markers; kill lines, shots, explosions and breaches, sounds, pings, gadgets and drones,
+reloads, downed and dead markers; kill lines, shots, explosions and breaches, pings, gadgets and drones,
 reinforcements and barricades, bullet holes, blood, the defuser, and a heatmap of the round (the followed player
 only when one is followed). The layers are kept between visits. On the desktop the floor plan button switches
 between the clean and detailed plans drawn from the user's level and the published plan.
 
 ## 3D (desktop app)
+
+Rounds open in 2D unless the user last used 3D. The level's surfaces wear the game's own colours (r6-maps format 13: the
+average of each material's texture), lifted because the level has no lamps (`liftColors`). What can be broken keeps a
+colour that says how: soft walls and banisters orange, hatches yellow, glass light blue; reinforcements are blue and
+barricades red.
+
+**Opening.** The level is shown as soon as it is parsed; the grid for rays against it (`buildGrid`, flat arrays over the
+building and 60 m around it) is made when the window is next idle. On Fortress this took opening from 10.4 s to 3.0 s
+in the browser preview (2026-12-22): the old grid used a Map, covered the whole landscape and was built twice.
 
 The round on the floor plans laid flat at each floor's height, or in the level built from the user's own game
 (`maps_level`; it never leaves the computer), with the round's holes and blasts cut into soft walls, hatches and

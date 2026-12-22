@@ -3129,7 +3129,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 [[package]]
 name = "r6-maps"
 version = "0.3.0"
-source = "git+https://github.com/nicktstewart/r6-maps?rev=334e7206edd2924d2ab706a28962d4c787b39061#334e7206edd2924d2ab706a28962d4c787b39061"
+source = "git+https://github.com/nicktstewart/r6-maps?rev=2e735938e1f89dfe920fea2fa83a2693cc393153#2e735938e1f89dfe920fea2fa83a2693cc393153"
 dependencies = [
  "anyhow",
  "memmap2",
@@ -3150,7 +3150,7 @@ dependencies = [
 
 [[package]]
 name = "r6replay-desktop"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "r6-maps",
  "r6-sight",

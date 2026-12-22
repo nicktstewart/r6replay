@@ -30,7 +30,7 @@ function DeathRow({ x, onWatch, short }: { x: Death; onWatch: Watch; short?: boo
     </div>
     <div className="death-watch">
       <button className="ghost small" onClick={() => onWatch(row, row.pf.dt, row.pf.u)} title={t('Watch from 3 s before')}><Icon name="play" size={14} />{t('Your side')}</button>
-      <button className="ghost small" onClick={() => onWatch(row, row.pf.dt, d.by, !!d.sg)} title={d.sg ? t('The same moment through your killer’s eyes, in 3D') : t('The same moment, following your killer')}><Icon name="play" size={14} />{t('Killer’s side')}</button>
+      <button className="ghost small" onClick={() => onWatch(row, row.pf.dt, d.by, !!d.sg)} title={t('The same moment, following your killer. In 3D you see it through their eyes')}><Icon name="play" size={14} />{t('Killer’s side')}</button>
     </div>
   </li>;
 }

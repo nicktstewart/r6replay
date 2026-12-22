@@ -1,5 +1,5 @@
 // The round viewer's model of a round: from a round export (r6-dissect's JSON, with movement) to players, their
-// samples and status over time, the round's events, gadgets, drones, shots, effects and sounds. r6-dissect only
+// samples and status over time, the round's events, gadgets, drones, shots and effects. r6-dissect only
 // parses; everything from here on is R6 Replay's own drawing.
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
 /* The export is wide and changes with r6-dissect's format (docs/format in r6-dissect): read it loosely. */
@@ -15,7 +15,6 @@ export const KILL_LINE_SECONDS = 4;
 export const PING_SECONDS = 6;
 export const SHOT_SECONDS = 0.25;
 export const EFFECT_SECONDS = 1.5;
-export const SOUND_SECONDS = 0.6;
 export const GAITS = ['idle', 'slow', 'walk', 'run', 'sprint', 'airborne'];
 export const STATE_LABELS: Record<string, string> = {
   phone: 'on drone/cam', downed: 'downed', dead: 'dead', rappel: 'rappel', vault: 'vaulting',
@@ -27,7 +26,6 @@ export const WIN_LABELS: Record<string, string> = {
 };
 export const GADGET_ACTIONS = new Set(['throw', 'deploy', 'drone', 'ability', 'reinforce']);
 export const ACTION_LABELS: Record<string, string> = { throw: 'threw', deploy: 'deployed', drone: 'launched', ability: 'used', reinforce: 'reinforced' };
-export const SOUND_COLORS: Record<string, string> = { actor: '#e6e6e6', weapon: '#ff5a4f', hit_feedback: '#ffb03b', gadget_ambient: '#b48cff', actor_voice: '#7fd6ff' };
 const FORTIFY_TYPES = new Set(['reinforcement', 'barricade', 'hatch cover', 'hatch reinforcement']);
 export const HAND_ACTIONS = new Set(['throw', 'deploy', 'drone', 'ability', 'reinforce', 'plant', 'pickup']);
 export const VIEW_ACTIONS = new Set(['observe', 'spectate']);
@@ -75,7 +73,6 @@ export type Decal = { t: number; type: string; pos: Pos; surface: string; floor?
 export type Shot = { t: number; player: string; o: Pos; d: Pos; r: number; weapon: string; floor?: number };
 export type Effect = { t: number; name: string; kind: string; player: string; pos: Pos; floor?: number };
 export type Blast = { t: number; gadget: string; destroys: string; pos: Pos; surface: string };
-export type Sound = { t: number; cat: string; player: string; pos: Pos; material: string; weapon: string; floor?: number };
 
 /** A floor plan, placed by calibration: world (x, y) to image px through matrix and offset. */
 export type Floor = {
@@ -87,7 +84,7 @@ export type Floor = {
 export type RoundState = {
   round: Raw; name: string; players: Player[]; byName: Map<string, Player>; events: Ev[];
   pings: Ping[]; spotted: { t: number; target: string }[]; decals: Decal[]; gadgets: Gadget[];
-  shots: Shot[]; effects: Effect[]; blasts: Blast[]; sounds: Sound[];
+  shots: Shot[]; effects: Effect[]; blasts: Blast[];
   tMin: number; tMax: number; mapName: string;
   floors: Floor[]; planSource: 'clean' | 'drawn' | 'published' | 'grid';
   heat: { key: string; canvas: HTMLCanvasElement } | null;
@@ -338,10 +335,6 @@ export function buildRound(round: Raw, name: string): RoundState {
     blasts: (round.blasts || []).filter((e: Raw) => e.position && e.destroys && e.destroys !== 'none')
       .map((e: Raw) => ({ t: tickTime(e.tick), gadget: e.gadget || e.class, destroys: e.destroys, pos: e.position, surface: e.surface || '' }))
       .sort((a: Blast, b: Blast) => a.t - b.t),
-    // sounds are arrays: [tick, end, category, id, player, x, y, z, material, weapon, event] (docs/format/sounds.md)
-    sounds: (round.sounds || []).filter((a: Raw) => a[5] != null && SOUND_COLORS[a[2]])
-      .map((a: Raw) => ({ t: tickTime(a[0]), cat: a[2], player: a[4] || '', pos: { x: a[5], y: a[6], z: a[7] }, material: a[8] || '', weapon: a[9] || '' }))
-      .sort((a: Sound, b: Sound) => a.t - b.t),
     tMin: 0, tMax: 1, mapName: round.map?.name ?? '', floors: [], planSource: 'grid', heat: null,
   };
   for (const p of players) {

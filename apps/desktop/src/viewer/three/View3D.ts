@@ -16,8 +16,8 @@ import type { Layers } from '../session';
 import { CAMERAS, type Camera, type DroneInfo, type DroneMode, type Host, type Ui3D } from './api';
 import { buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
 import {
-  buildGrid, isHatch, isSlab, levelFloors, levelMaterial, markRaised, panelSurfaces, partOf, PLATE_LIFT, playerFloorZ, walkGrid,
-  type Grid, type Panel,
+  buildGrid, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, PLATE_LIFT, playerFloorZ, walkGrid,
+  type Grid, type Panel, type Part,
 } from './level';
 
 
@@ -111,7 +111,9 @@ export class View3D {
   private droneSight: { pos: THREE.Vector3; dir: THREE.Vector3 } | null = null;
   private followName: string | null = null;
   private lastFloor = -1;
+  /** For rays against the level: made when the window is next idle after the level is on show, or when first asked. */
   private grid: Grid | null = null;
+  private parts: Part[] | null = null;
   private rayCache = new Map<string, { at: number; o: THREE.Vector3; d: THREE.Vector3; dist: number | null }>();
   private look = { yaw: 0, pitch: -0.3 }; // the free camera's heading and pitch (radians)
   private held = new Set<string>();
@@ -440,8 +442,8 @@ export class View3D {
       this.framed = false;
       this.setModel(null);
       void this.loadLevel(S.mapName);
-    } else if (this.model && this.grid) {
-      this.levelFloorZ = levelFloors(S, this.grid, this.floorZ);
+    } else if (this.model && this.parts) {
+      this.levelFloorZ = levelFloors(S, this.parts, this.floorZ);
     }
     if (!this.framed) this.frameRound();
     this.applyFloors();
@@ -1213,9 +1215,11 @@ export class View3D {
           // Destructible floors are steel joists on an untextured plate; the boards over them, where players stand,
           // are made by the game like a soft wall's plaster. The plate's top lifted 8 cm stands for them (Kafe 3F:
           // plate 8.71 m, joist tops 8.75 m, feet 8.80 m). glTF is Y up, so up is +y here.
-          if (part === 'plate' && /ground/u.test(o.name.toLowerCase())) m.geometry.translate(0, PLATE_LIFT, 0);
-          if (!mats.has(part)) mats.set(part, levelMaterial(part, this.clipPlanes, this.U));
-          m.material = mats.get(part)!;
+          if (part === 'plate' && /ground/u.test(o.name.toLowerCase())) o.position.y += PLATE_LIFT;
+          const own = !!m.geometry.attributes.color, key = `${part}${own ? '+' : ''}`;
+          if (!mats.has(key)) mats.set(key, levelMaterial(part, this.clipPlanes, this.U, own));
+          if (own) liftColors(m.geometry);
+          m.material = mats.get(key)!;
           if (part === 'window') o.renderOrder = 5; // glass after the solid level
         });
         for (const o of hide) o.removeFromParent();
@@ -1224,7 +1228,7 @@ export class View3D {
         this.objects = new Set(((ex.r6maps && ex.r6maps.objects) || []).map(String));
         this.inputs = (ex.r6maps && ex.r6maps.inputs) || {};
         root.updateMatrixWorld(true);
-        markRaised(this.panels, buildGrid(root));
+        markRaised(this.panels, levelParts(root));
         const slabs = this.panels.filter(isSlab).slice(0, 128);
         slabs.forEach((pn, i) => { this.U.uSlabs.value[2 * i].set(pn.min[0], pn.min[1], pn.min[2], 0); this.U.uSlabs.value[2 * i + 1].set(pn.max[0], pn.max[1], pn.max[2], 0); });
         this.U.uSlabCount.value = slabs.length;
@@ -1232,10 +1236,13 @@ export class View3D {
         level.add(root, panelSurfaces(this.panels, this.clipPlanes, this.U));
         level.updateMatrixWorld(true);
         level.traverse((o) => { o.matrixAutoUpdate = false; });
-        this.grid = buildGrid(level);
+        const parts = levelParts(level);
+        this.parts = parts;
+        this.grid = null;
         const S = this.host.state().S;
-        this.levelFloorZ = S ? levelFloors(S, this.grid, this.floorZ) : null;
+        this.levelFloorZ = S ? levelFloors(S, parts, this.floorZ) : null;
         this.setModel({ name, scene: level });
+        (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200)))(() => { if (this.parts === parts) this.rays(); }, { timeout: 2000 });
         resolve();
       }, (err) => { this.host.status(`${(err as unknown as Error).message || err}`); resolve(); });
     });
@@ -1243,7 +1250,7 @@ export class View3D {
 
   private setModel(m: { name: string; scene: THREE.Object3D } | null) {
     clear(this.mapGroup);
-    if (!m) { this.grid = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.inputs = {}; this.U.uSlabCount.value = 0; }
+    if (!m) { this.grid = null; this.parts = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.inputs = {}; this.U.uSlabCount.value = 0; }
     this.model = m;
     if (m) this.mapGroup.add(m.scene);
     this.applyFloors();
@@ -1251,6 +1258,15 @@ export class View3D {
     this.rebuildCuts();
     this.dirty = true;
     this.emitUi(this.droneInfo(null));
+  }
+
+  private rays(): Grid | null {
+    if (!this.grid && this.parts) {
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const pn of this.panels) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pn.min[k]); hi[k] = Math.max(hi[k], pn.max[k]); }
+      this.grid = buildGrid(this.parts, this.panels.length ? [lo, hi] : null);
+    }
+    return this.grid;
   }
 
   private rebuildCuts() {
@@ -1263,13 +1279,14 @@ export class View3D {
   /** Distance along a unit ray to the first level triangle below the cut (null: none within far). Calls with a
    * `cache` name are reused for 60 ms, which is plenty for camera and aim checks during playback. */
   private rayLevel(o: THREE.Vector3, d: THREE.Vector3, far: number, cache: string | null): number | null {
-    if (!this.grid) return null;
+    const grid = this.rays();
+    if (!grid) return null;
     const now = performance.now();
     if (cache) {
       const c = this.rayCache.get(cache);
       if (c && now - c.at < 60 && c.o.distanceToSquared(o) < 0.01 && c.d.dot(d) > 0.9995) return c.dist;
     }
-    const dist = walkGrid(o, d, far, this.grid, this.levelClip());
+    const dist = walkGrid(o, d, far, grid, this.levelClip());
     if (cache) this.rayCache.set(cache, { at: now, o: o.clone(), d: d.clone(), dist });
     return dist;
   }

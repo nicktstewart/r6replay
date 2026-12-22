@@ -25,7 +25,7 @@ pub fn facts(level: &level::Level, nav: &nav::Nav, d: &Value) -> Value {
     json!({
         "v": VERSION,
         "map": level.map,
-        "duels": duels::duel_facts(level, nav, &r, d),
+        "duels": duels::duel_facts(level, &r, d),
         "habits": habits::habit_facts(level, nav, &r, d),
         "space": space::space_facts(level, nav, &r, d),
     })

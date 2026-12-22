@@ -16,11 +16,11 @@ type RoundFile = {
   status: 'queued' | 'parsing' | 'done' | 'error'; json: string | null; summary: Summary | null; error?: string; promise?: Promise<void>;
 };
 
-export const LAYER_IDS = ['trails', 'aim', 'names', 'others', 'killLines', 'shots', 'effects', 'sounds', 'pings', 'gadgets', 'fortify', 'bullets', 'blood', 'heatmap'] as const;
+export const LAYER_IDS = ['trails', 'aim', 'names', 'others', 'killLines', 'shots', 'effects', 'pings', 'gadgets', 'fortify', 'bullets', 'blood', 'heatmap'] as const;
 export type LayerId = typeof LAYER_IDS[number];
 export type Layers = Record<LayerId, boolean>;
 const LAYER_DEFAULTS: Layers = {
-  trails: true, aim: true, names: true, others: true, killLines: true, shots: true, effects: true, sounds: false, pings: true,
+  trails: true, aim: true, names: true, others: true, killLines: true, shots: true, effects: true, pings: true,
   gadgets: true, fortify: false, bullets: false, blood: true, heatmap: false,
 };
 export const FEED_KINDS = ['kill', 'down', 'revive', 'defuser', 'gadget'] as const;
@@ -187,7 +187,6 @@ class Session {
     this.recorder = recorderName(S);
     const want = this.want && S.byName.has(this.want.name) ? this.want : null;
     this.want = null;
-    if (want?.eyes && !WEB) this.mode = '3d'; // for this round only: the choice of 2D or 3D is not stored
     this.eyes = !!want?.eyes;
     this.follow = want?.name ?? (this.mode === '3d' ? this.recorder : null);
     const at = this.follow ? sampleAt(S.byName.get(this.follow)!, this.t) : null;

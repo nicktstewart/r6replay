@@ -1,5 +1,5 @@
-//! Habits and deaths, for the death review and the habit measures (docs/COACHING.md): what the player could see and
-//! hear before they died, whether a teammate could trade them, walking with no cover, getting back to the site,
+//! Habits and deaths, for the death review and the habit measures (docs/COACHING.md): what the player could
+//! see before they died, whether a teammate could trade them, walking with no cover, getting back to the site,
 //! staying near the planter, and where an attacker first came inside.
 
 use crate::geom::{v3, V3};
@@ -13,11 +13,6 @@ const STEP: f32 = 0.05;
 /// on foot, in decimetres: near enough to trade a teammate, and to count as at the site or with the planter
 const NEAR: u32 = 100;
 const AT_SITE: u32 = 150;
-/// seconds of footsteps looked back over, and how many steps make a sound to act on
-const LISTEN: f32 = 6.0;
-const STEPS: usize = 3;
-/// heard through a floor or a wall whatever the way round
-const THROUGH: f32 = 5.0;
 
 fn r1(x: f32) -> f32 { (x * 10.0).round() / 10.0 }
 fn flat(a: V3, b: V3) -> f32 { ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt() }
@@ -36,22 +31,6 @@ pub fn corner(level: &Level, r: &Round, i: usize, j: usize, seen: f32) -> Option
     let (a, b) = (r.tracks[i].at(t)?, r.tracks[j].at(t)?);
     let (e, f) = (eye(&a), eye(&b));
     Some([r1(r.first_block(level, e, f, t)?), r1(r.first_block(level, f, e, t)?)])
-}
-
-/// Seconds before t from which i could probably hear the footsteps of j: from the first of at least three steps in
-/// the last 6 s that carried to them, on foot round the walls or straight through one at close range. 0: not heard.
-pub fn heard(nav: &Nav, r: &Round, i: usize, j: usize, t: f32) -> f32 {
-    let Some(me) = r.tracks[i].at(t) else { return 0.0 };
-    let field = nav.locate(me.p).map(|c| nav.field_with(c, 200, &[]));
-    let mut got: Vec<f32> = Vec::new();
-    for &(ts, reach) in r.steps[j].iter().filter(|s| s.0 >= t - LISTEN && s.0 <= t) {
-        let (Some(a), Some(b)) = (r.tracks[i].at(ts), r.tracks[j].at(ts)) else { continue };
-        let d = a.p.sub(b.p).len();
-        let walk = match (&field, nav.locate(b.p)) { (Some(f), Some(c)) => f[c as usize] as f32 / 10.0, _ => f32::MAX };
-        // the field starts where i stood at t: allow for what they moved since
-        if d <= THROUGH.min(reach) || walk - flat(a.p, me.p) <= reach && d <= reach { got.push(ts); }
-    }
-    if got.len() < STEPS { 0.0 } else { r1(t - got[0]) }
 }
 
 /// Whether a teammate m could trade i, killed by k at t: `s` saw the killer then or in the second after from where
@@ -141,7 +120,6 @@ pub fn habit_facts(level: &Level, nav: &Nav, r: &Round, d: &Value) -> Value {
             "vis": r.shows(level, k, v, t),
             "km": speed > 1.5,
             "mt": best.to_string(),
-            "hr": heard(nav, r, v, k, ts),
             "rp": repeek(level, r, v, k, t),
         });
     }

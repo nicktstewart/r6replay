@@ -121,14 +121,20 @@ fn build_all(app: &AppHandle, dir: &Path, game: Option<String>) -> CmdResult<Val
 /// The built level's .glb for a replay's map name.
 pub(crate) fn level_file(state: &AppState, map: &str) -> Option<PathBuf> {
     let want = norm(map);
+    // by file name first: reading every level's summary takes a tenth of a second
+    let by_name = std::fs::read_dir(levels_dir(state)).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.extension().is_some_and(|x| x == "glb") && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| norm(s) == want) && p.with_extension("json").is_file()
+    });
+    if by_name.is_some() { return by_name; }
     levels(&levels_dir(state)).into_iter().find(|(v, _)| v["map"].as_str().map(norm).as_deref() == Some(want.as_str())).map(|x| x.1)
 }
 
 /// The built level for a replay's map name, as raw bytes (empty when there is none).
 #[tauri::command]
-pub fn maps_level(state: State<AppState>, map: String) -> CmdResult<tauri::ipc::Response> {
+pub async fn maps_level(state: State<'_, AppState>, map: String) -> CmdResult<tauri::ipc::Response> {
     match level_file(&state, &map) {
-        Some(glb) => std::fs::read(&glb).map(tauri::ipc::Response::new).map_err(|e| e.to_string()),
+        // off the main thread: 40 to 60 MB, and the window must keep moving
+        Some(glb) => tauri::async_runtime::spawn_blocking(move || std::fs::read(&glb)).await.map_err(|e| e.to_string())?.map(tauri::ipc::Response::new).map_err(|e| e.to_string()),
         None => Ok(tauri::ipc::Response::new(Vec::new())),
     }
 }

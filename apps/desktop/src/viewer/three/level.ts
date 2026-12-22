@@ -14,29 +14,49 @@ export const isHatch = (pn: Panel) => !pn.raised && (pn.shape === 'hatch' || (pn
 export const isSlab = (pn: Panel) => !pn.raised && (pn.shape === 'floor' || pn.shape === 'hatch');
 
 /** Flags the "hatch" panels that are not in a floor: breakable table tops, counters and ledges (Kafe: 1.64 m tops
- * 0.8 m over the floor). A hatch lies flush with the floor around it, so a ray down just outside at least two of
- * its edges meets the floor near its top; the others are left alone (not drawn as hatch faces, not opened as
- * hatches, not slabs). */
-export function markRaised(panels: Panel[], grid0: Grid) {
-  const down = new THREE.Vector3(0, 0, -1);
+ * 0.8 m over the floor). A hatch lies flush with the floor around it, so straight down just outside at least two of
+ * its edges the level's first surface is near its top; the others are left alone (not drawn as hatch faces, not
+ * opened as hatches, not slabs). One pass over the triangles, each checked only against the points near it. */
+export function markRaised(panels: Panel[], parts: Part[]) {
+  type Probe = { x: number; y: number; from: number; z: number };
+  const near = new Map<number, Probe[]>(), key = (ix: number, iy: number) => (ix + 32768) * 65536 + (iy + 32768);
+  const all: { pn: Panel; probes: Probe[] }[] = [];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const pn of panels) {
     if (pn.shape !== 'hatch' && pn.shape !== 'floor') continue;
-    const top = pn.max[2], cx = (pn.min[0] + pn.max[0]) / 2, cy = (pn.min[1] + pn.max[1]) / 2;
-    const out = [[pn.min[0] - 0.3, cy], [pn.max[0] + 0.3, cy], [cx, pn.min[1] - 0.3], [cx, pn.max[1] + 0.3]];
-    let flush = 0;
-    for (const [x, y] of out) {
-      const o = new THREE.Vector3(x, y, top + 0.5);
-      const d = walkGrid(o, down, 1.5, grid0, 1e6);
-      if (d !== null && Math.abs(o.z - d - top) <= 0.15) flush++;
+    const cx = (pn.min[0] + pn.max[0]) / 2, cy = (pn.min[1] + pn.max[1]) / 2;
+    const probes = [[pn.min[0] - 0.3, cy], [pn.max[0] + 0.3, cy], [cx, pn.min[1] - 0.3], [cx, pn.max[1] + 0.3]].map(([x, y]) => ({ x, y, from: pn.max[2] + 0.5, z: -Infinity }));
+    all.push({ pn, probes });
+    for (const q of probes) {
+      x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y);
+      const k = key(Math.floor(q.x), Math.floor(q.y)), l = near.get(k);
+      if (l) l.push(q); else near.set(k, [q]);
     }
-    pn.raised = flush < 2;
   }
+  if (all.length) for (const { pos, idx } of parts) for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const ax = pos[a], ay = pos[a + 1], bx = pos[b], by = pos[b + 1], cx = pos[c], cy = pos[c + 1];
+    const lx = Math.max(x0, Math.min(ax, bx, cx)), hx = Math.min(x1, Math.max(ax, bx, cx)); if (lx > hx) continue;
+    const ly = Math.max(y0, Math.min(ay, by, cy)), hy = Math.min(y1, Math.max(ay, by, cy)); if (ly > hy) continue;
+    const det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (det > -1e-9 && det < 1e-9) continue; // upright
+    for (let ix = Math.floor(lx); ix <= Math.floor(hx); ix++) for (let iy = Math.floor(ly); iy <= Math.floor(hy); iy++) {
+      const list = near.get(key(ix, iy));
+      if (list) for (const q of list) {
+        const u = ((by - cy) * (q.x - cx) + (cx - bx) * (q.y - cy)) / det, v = ((cy - ay) * (q.x - cx) + (ax - cx) * (q.y - cy)) / det;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        const z = u * pos[a + 2] + v * pos[b + 2] + (1 - u - v) * pos[c + 2];
+        if (z <= q.from && z > q.z) q.z = z;
+      }
+    }
+  }
+  for (const { pn, probes } of all) pn.raised = probes.filter((q) => Math.abs(q.z - pn.max[2]) <= 0.15).length < 2;
 }
 
 /** Each floor's height checked against the level: the players' most common height when the level has a floor
  * there, else the height with the most upward-facing area in the floor's band (from the floor plans; 4 m when open
  * above or below). */
-export function levelFloors(S: RoundState, g: Grid, floorZ: number[]): number[] {
+export function levelFloors(S: RoundState, parts: Part[], floorZ: number[]): number[] {
   const area = new Map<number, number>(); // 10 cm bin -> m²
   // only where the round's players went: the streets and roofs around a building are flat too
   const box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -44,7 +64,7 @@ export function levelFloors(S: RoundState, g: Grid, floorZ: number[]): number[] 
     const q = p.samples[k];
     box[0] = Math.min(box[0], q.x); box[1] = Math.min(box[1], q.y); box[2] = Math.max(box[2], q.x); box[3] = Math.max(box[3], q.y);
   }
-  for (const { pos, idx } of g.parts) {
+  for (const { pos, idx } of parts) {
     for (let t = 0; t < idx.length; t += 3) {
       const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
       const cx = (pos[a] + pos[b] + pos[c]) / 3, cy = (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3;
@@ -129,11 +149,28 @@ export const PLATE_LIFT = 0.08;
 // is grey.
 const PART_COLORS: Record<string, number> = { soft: 0xe5843f, railing: 0xe5843f, hatch: 0xe3c34a, floor: 0x9aa2ac, window: 0xa9d4ee, object: 0xc4a47c, plate: 0x7d8691, boards: 0x9aa2ac, ground: 0x7a838e, structure: 0xa6aeb8 };
 
+/** What wears the game's own colours (r6-maps format 13): everything whose colour does not say how it breaks. */
+const REAL = new Set(['structure', 'ground', 'object', 'boards', 'plate']);
+
+/** The game's colours lifted for reading: its rooms are lit by lamps the level does not have, so dark wood and paint
+ * would be black. Everything moves up into the lighter part of the range and keeps its hue. */
+const LIFT = (() => {
+  const t = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) t[i] = Math.round(255 * Math.pow(0.17 + 0.79 * Math.pow(i / 255, 1 / 2.2), 2.2));
+  return t;
+})();
+export function liftColors(g: THREE.BufferGeometry) {
+  const a = g.attributes.color?.array;
+  if (!(a instanceof Uint8Array)) return;
+  for (let i = 0; i < a.length; i += 4) { a[i] = LIFT[a[i]]; a[i + 1] = LIFT[a[i + 1]]; a[i + 2] = LIFT[a[i + 2]]; }
+}
+
 /** Soft walls and hatches can be cut open by the round's holes and blasts; glass is see-through. */
-export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUniforms): THREE.Material {
-  const color = PART_COLORS[part] ?? PART_COLORS.structure;
+export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUniforms, own = false): THREE.Material {
+  const real = own && REAL.has(part);
+  const color = real ? 0xffffff : PART_COLORS[part] ?? PART_COLORS.structure;
   if (part === 'window') return new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
-  const m = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
+  const m = new THREE.MeshLambertMaterial({ color, vertexColors: real, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
   if (part === 'soft' || part === 'hatch' || part === 'floor') cutMaterial(m, 2, U); // studs and joists: only what breaks them
   else if (part === 'railing') cutMaterial(m, 0, U); // banisters break under every cut, bullets included
   else if (part === 'plate') cutMaterial(m, 3, U); // the boards of floors over joists
@@ -186,69 +223,86 @@ export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: Cut
 // ---------- rays against the level ----------
 //
 // The level has millions of triangles: a ray tested against all of them would take tens of milliseconds. buildGrid
-// files each triangle under the 3 m cells its bounds touch; walkGrid walks only the cells along the ray.
+// files each triangle under the 3 m cells its bounds touch; walkGrid walks only the cells along the ray. The cells
+// are a flat array over the building and 60 m around it (nothing asks for rays farther out), so filing them takes a
+// fraction of a second.
 
-const CELL = 3;
-export type Grid = { parts: { pos: Float32Array; idx: ArrayLike<number> }[]; start: Map<number, number>; counts: Map<number, number>; refs: Uint32Array; key: (x: number, y: number, z: number) => number };
+/** A mesh's triangles in the replay's frame. */
+export type Part = { pos: Float32Array; idx: ArrayLike<number> };
 
-export function buildGrid(root: THREE.Object3D): Grid {
-  const meshes: THREE.Mesh[] = [];
-  root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.index) meshes.push(m); });
-  const parts = meshes.map((o) => {
-    const g = o.geometry, src = g.attributes.position.array, m = o.matrixWorld.elements;
-    const pos = new Float32Array(src.length);
-    for (let i = 0; i < src.length; i += 3) {
-      const x = src[i], y = src[i + 1], z = src[i + 2];
-      pos[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
-      pos[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-      pos[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+export function levelParts(root: THREE.Object3D): Part[] {
+  const out: Part[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry.index) return;
+    const g = mesh.geometry, at = g.attributes.position as THREE.BufferAttribute, m = mesh.matrixWorld.elements;
+    const src = at.array, pos = new Float32Array(at.count * 3);
+    // levels from r6-maps format 13 store positions as whole numbers scaled by the node (KHR_mesh_quantization)
+    const step = (at as unknown as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (at as unknown as THREE.InterleavedBufferAttribute).data.stride : at.itemSize;
+    const f = at.normalized ? (src instanceof Uint16Array ? 1 / 65535 : src instanceof Int16Array ? 1 / 32767 : 1) : 1;
+    for (let i = 0, k = 0; k < pos.length; i += step, k += 3) {
+      const x = src[i] * f, y = src[i + 1] * f, z = src[i + 2] * f;
+      pos[k] = m[0] * x + m[4] * y + m[8] * z + m[12];
+      pos[k + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+      pos[k + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
     }
-    return { pos, idx: g.index!.array };
+    out.push({ pos, idx: g.index!.array });
   });
-  const key = (ix: number, iy: number, iz: number) => ((ix + 1024) * 2048 + (iy + 1024)) * 256 + (iz + 128);
-  const counts = new Map<number, number>();
-  const each = (fn: (k: number, pi: number, t: number) => void) => parts.forEach((pt, pi) => {
-    const { pos, idx } = pt;
-    for (let t = 0; t < idx.length; t += 3) {
-      const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
-      const x0 = Math.floor(Math.min(pos[a], pos[b], pos[c]) / CELL), x1 = Math.floor(Math.max(pos[a], pos[b], pos[c]) / CELL);
-      const y0 = Math.floor(Math.min(pos[a + 1], pos[b + 1], pos[c + 1]) / CELL), y1 = Math.floor(Math.max(pos[a + 1], pos[b + 1], pos[c + 1]) / CELL);
-      const z0 = Math.floor(Math.min(pos[a + 2], pos[b + 2], pos[c + 2]) / CELL), z1 = Math.floor(Math.max(pos[a + 2], pos[b + 2], pos[c + 2]) / CELL);
-      if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 4096) continue; // a huge sky or terrain sheet: skip
-      for (let ix = x0; ix <= x1; ix++) for (let iy = y0; iy <= y1; iy++) for (let iz = z0; iz <= z1; iz++) fn(key(ix, iy, iz), pi, t);
+  return out;
+}
+
+const CELL = 3, AROUND = 60;
+export type Grid = { parts: Part[]; at: Uint32Array; refs: Uint32Array; lo: number[]; n: number[]; seen: Uint32Array[]; stamp: number };
+
+/** `core`: the building's bounds, [min, max] (null: the whole level). */
+export function buildGrid(parts: Part[], core: [number[], number[]] | null): Grid {
+  let min = core ? core[0].map((v) => v - AROUND) : [Infinity, Infinity, Infinity], max = core ? core[1].map((v) => v + AROUND) : [-Infinity, -Infinity, -Infinity];
+  if (!core) for (const { pos } of parts) for (let i = 0; i < pos.length; i++) { const k = i % 3; if (pos[i] < min[k]) min[k] = pos[i]; if (pos[i] > max[k]) max[k] = pos[i]; }
+  if (!core) { min = min.map((v) => Math.max(v, -600)); max = max.map((v) => Math.min(v, 600)); }
+  const lo = min.map((v) => Math.floor(v / CELL)), n = max.map((v, k) => Math.max(1, Math.floor(v / CELL) - lo[k] + 1));
+  const at = new Uint32Array(n[0] * n[1] * n[2] + 1);
+  const cells = (fn: (k: number, pi: number, t: number) => void) => {
+    for (let pi = 0; pi < parts.length; pi++) {
+      const { pos, idx } = parts[pi];
+      for (let t = 0; t < idx.length; t += 3) {
+        const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+        let l = pos[a], h = l, v = pos[b]; if (v < l) l = v; else if (v > h) h = v; v = pos[c]; if (v < l) l = v; else if (v > h) h = v;
+        const x0 = Math.max(0, Math.floor(l / CELL) - lo[0]), x1 = Math.min(n[0] - 1, Math.floor(h / CELL) - lo[0]); if (x0 > x1) continue;
+        l = pos[a + 1]; h = l; v = pos[b + 1]; if (v < l) l = v; else if (v > h) h = v; v = pos[c + 1]; if (v < l) l = v; else if (v > h) h = v;
+        const y0 = Math.max(0, Math.floor(l / CELL) - lo[1]), y1 = Math.min(n[1] - 1, Math.floor(h / CELL) - lo[1]); if (y0 > y1) continue;
+        l = pos[a + 2]; h = l; v = pos[b + 2]; if (v < l) l = v; else if (v > h) h = v; v = pos[c + 2]; if (v < l) l = v; else if (v > h) h = v;
+        const z0 = Math.max(0, Math.floor(l / CELL) - lo[2]), z1 = Math.min(n[2] - 1, Math.floor(h / CELL) - lo[2]); if (z0 > z1) continue;
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 4096) continue; // a huge sky or terrain sheet: skip
+        for (let ix = x0; ix <= x1; ix++) for (let iy = y0; iy <= y1; iy++) { const row = (ix * n[1] + iy) * n[2]; for (let iz = z0; iz <= z1; iz++) fn(row + iz, pi, t); }
+      }
     }
-  });
-  each((k) => counts.set(k, (counts.get(k) || 0) + 1));
-  const start = new Map<number, number>();
-  let n = 0;
-  for (const [k, c] of counts) { start.set(k, n); n += c; }
-  const fill = new Map(start);
-  const refs = new Uint32Array(n * 2);
-  each((k, pi, t) => { const at = fill.get(k)!; refs[at * 2] = pi; refs[at * 2 + 1] = t; fill.set(k, at + 1); });
-  return { parts, start, counts, refs, key };
+  };
+  // counts, then where each cell's list starts, then the lists
+  cells((k) => { at[k + 1]++; });
+  for (let k = 1; k < at.length; k++) at[k] += at[k - 1];
+  const fill = at.slice(0, -1), refs = new Uint32Array(at[at.length - 1] * 2);
+  cells((k, pi, t) => { const r = fill[k]++ * 2; refs[r] = pi; refs[r + 1] = t; });
+  return { parts, at, refs, lo, n, seen: parts.map((p) => new Uint32Array(p.idx.length / 3)), stamp: 0 };
 }
 
 /** Distance along a unit ray to the first level triangle at or below clip (null: none within far). */
 export function walkGrid(o: THREE.Vector3, d: THREE.Vector3, far: number, g: Grid, clip: number): number | null {
-  const { parts, start, counts, refs, key } = g;
-  const cut = clip + 0.05;
+  const { parts, at, refs, lo, n, seen } = g;
+  const cut = clip + 0.05, stamp = ++g.stamp;
   let ix = Math.floor(o.x / CELL), iy = Math.floor(o.y / CELL), iz = Math.floor(o.z / CELL);
   const step = [Math.sign(d.x), Math.sign(d.y), Math.sign(d.z)];
   const next = (p: number, i: number, s: number, dd: number) => (dd === 0 ? Infinity : (((i + (s > 0 ? 1 : 0)) * CELL) - p) / dd);
   let tx = next(o.x, ix, step[0], d.x), ty = next(o.y, iy, step[1], d.y), tz = next(o.z, iz, step[2], d.z);
   const dx = d.x ? Math.abs(CELL / d.x) : Infinity, dy = d.y ? Math.abs(CELL / d.y) : Infinity, dz = d.z ? Math.abs(CELL / d.z) : Infinity;
   let best = Infinity, tCell = 0;
-  const seen = new Set<number>();
   for (let guard = 0; guard < 2000 && tCell <= far; guard++) {
-    const k = key(ix, iy, iz);
-    const at = start.get(k);
-    if (at !== undefined) {
-      const end = at + counts.get(k)!;
-      for (let r = at; r < end; r++) {
+    const jx = ix - lo[0], jy = iy - lo[1], jz = iz - lo[2];
+    if (jx >= 0 && jy >= 0 && jz >= 0 && jx < n[0] && jy < n[1] && jz < n[2]) {
+      const k = (jx * n[1] + jy) * n[2] + jz;
+      for (let r = at[k]; r < at[k + 1]; r++) {
         const pi = refs[r * 2], t = refs[r * 2 + 1];
-        const id = pi * 16777216 + t;
-        if (seen.has(id)) continue;
-        seen.add(id);
+        if (seen[pi][t / 3] === stamp) continue;
+        seen[pi][t / 3] = stamp;
         const hit = triangleHit(parts[pi], t, o, d);
         if (hit > 0 && hit < best && o.z + d.z * hit <= cut) best = hit;
       }
@@ -262,7 +316,7 @@ export function walkGrid(o: THREE.Vector3, d: THREE.Vector3, far: number, g: Gri
 }
 
 /** Möller–Trumbore: distance along the ray to a triangle, or -1. */
-function triangleHit(part: Grid['parts'][number], t: number, o: THREE.Vector3, d: THREE.Vector3): number {
+function triangleHit(part: Part, t: number, o: THREE.Vector3, d: THREE.Vector3): number {
   const p = part.pos, idx = part.idx;
   const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
   const e1x = p[b] - p[a], e1y = p[b + 1] - p[a + 1], e1z = p[b + 2] - p[a + 2];
