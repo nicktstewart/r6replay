@@ -89,6 +89,9 @@ export type PlayerFacts = {
  */
 export type CoachEvent = [kind: 'sp' | 'dl' | 'id' | 'tr' | 'fl' | 'tp' | 'pa' | 'pv', t: number, v: number];
 
+/** Seconds between an own kill and the death from which staying on the spot was a choice: react, then clear 2 m. */
+export const REFRAG_MIN = 1.5;
+
 /** What a coach would ask about a death. Times in seconds, distances in metres. */
 export type DeathFact = {
   by: string;           // the killer
@@ -108,7 +111,7 @@ export type DeathFact = {
   left: string[];       // of those, the ones still in hand, one entry each
   ch: boolean;          // chasing an enemy they had hurt
   shot: boolean;        // the player fired at the killer in the 5 s before
-  dl?: number;          // attack, from 20 s in: drones not used yet (0 to 2)
+  dl?: number;          // attack, from 30 s in: drones not used yet (0 to 2)
   bomb?: number;        // carrying the defuser: metres to the nearest living teammate
   spt?: [number, number]; // marked as spotted in the 30 s before: seconds since, and metres moved since
   sg?: DeathSight;      // line of sight (desktop, withSight)
@@ -137,8 +140,8 @@ export type HabitFact = {
   dh?: [number, number]; // defence: enemy drones destroyed, of those in prep
   fl: [number, number]; // own flashes near an enemy, and those followed by a push or a fight
   tp: [number, number]; // own traps an enemy set off, and those followed by a push or a fight
-  psv: boolean | null;  // behind in players with the clock against the team, for 10 s or more: took no fight (null: did not happen)
-  rf: boolean;          // killed 1 to 5 s after an own kill (sooner is a double kill), still within 2 m of the spot
+  psv: boolean | null;  // behind in players with the clock against the team, for 15 s or more: took no fight (null: did not happen)
+  rf: boolean;          // killed 1.5 to 5 s after an own kill (sooner there was no time to leave), still within 2 m of the spot
   sp?: [number, number, number]; // defence: where the player spent most of the first 90 s
 };
 
@@ -787,6 +790,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const t = c.timeOf(fx.tick);
       if (!foes.some((f) => { const q = aliveT(f, t) && posAt(f, t); return q && dist(q, fx.position) <= 10; })) continue;
       const did = fights(n, t - 0.5, t + 4) || pushed(fx.position, t, t + 3, 2);
+      if (!did && end < t + 2) continue; // no time left to act on it
       fN++; if (did) fA++;
       event('fl', t, killsOf(n, t, t + 5) ? 2 : +did);
     }
@@ -798,6 +802,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       if (t === null || t < 0 || !aliveT(n, t)) continue;
       if (!foes.some((f) => aliveT(f, t - 1) && [0, 0.5, 1, 2, 3].some((b) => { const q = posAt(f, t - b); return !!q && dist(q, e.position) <= 2.5; }))) continue;
       const did = fights(n, t - 3, t + 5) || pushed(e.position, t - 3, t + 4, 2);
+      if (!did && end < t + 2) continue;
       tN++; if (did) tA++;
       event('tp', t, killsOf(n, t - 3, t + 6) ? 2 : +did);
     }
@@ -809,7 +814,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const t = t0 + 0.01;
       const against = side === 'A' ? t >= 120 && (c.plant === null || c.plant > t) : c.plant !== null && t >= c.plant;
       const us = 1 + mates.filter((m) => aliveT(m, t)).length, them = foes.filter((m) => aliveT(m, t)).length;
-      if (!against || us >= them || end - t < 10) continue;
+      if (!against || us >= them || end - t < 15) continue;
       const until = side === 'A' && c.plant !== null ? Math.min(end, c.plant) : end;
       psv = !fights(n, t - 2, until);
       if (psv) event('pv', t0, end - t0);
@@ -840,7 +845,8 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const d0 = dist(at0, me);
       if (d0 < 8) return;
       const near = Math.min(...[5, 10, 15, 20].map((s) => { const q = posAt(n, Math.min(t + s, end - 0.1)); return q ? dist(at0, q) : Infinity; }));
-      event('dl', t, +(d0 - near >= 3));
+      const went = d0 - near >= 3;
+      if (went || end >= t + 20) event('dl', t, +went); // dead or over before the 20 s: not known
     });
 
     // attack, before the plant: standing still off cameras (10 s or more within 1.5 m) with no enemy within 12 m, who
@@ -899,7 +905,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const own = [...c.enemy].reverse().find((x) => x.k === n && c.timeOf(x.tick) <= t + 0.05);
       const sk = own ? t - c.timeOf(own.tick) : null, at0 = own ? posAt(n, c.timeOf(own.tick)) : null;
       const skm = at0 && me ? dist(at0, me) : null;
-      rf = sk !== null && sk >= 1 && sk <= 5 && skm !== null && skm <= 2;
+      rf = sk !== null && sk >= REFRAG_MIN && sk <= 5 && skm !== null && skm <= 2;
       // chasing: hurt an enemy in the 10 s before, both lived, and closed at least 3 m on where they were
       const ch = duels.some((d) => {
         const mine = (d.sides ?? []).find((x: Any) => clean(x.username) === n), other = (d.sides ?? []).find((x: Any) => clean(x.username) !== n);
@@ -928,7 +934,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
         rl: ((r.reloads ?? []) as Any[]).some((x) => clean(x.username) === n && (eTime(x.start) ?? 99) <= t && (eTime(x.end) ?? -99) >= t - 0.05),
         car: cap, left: carried ? Array.from({ length: Math.max(0, cap - used) }, () => carried) : [],
         ch, shot: duels.some((d) => { const mine = (d.sides ?? []).find((x: Any) => clean(x.username) === n), o = (d.sides ?? []).some((x: Any) => clean(x.username) === kill.k); return !!mine && o && (mine.shots ?? 0) > 0 && (eTime(d.end) ?? 0) > t - 5; }),
-        ...(side === 'A' && t > 20 && out2 && p.operator?.name !== 'Twitch' ? { dl: Math.max(0, Math.min(2, 2 - out2 + back)) } : {}),
+        ...(side === 'A' && t > 30 && out2 && p.operator?.name !== 'Twitch' ? { dl: Math.max(0, Math.min(2, 2 - out2 + back)) } : {}),
         ...(carries && Number.isFinite(mateD) ? { bomb: r1(mateD) } : {}),
         ...(seenAt !== undefined && where && me ? { spt: [r1(t - seenAt), r1(dist(where, me))] as [number, number] } : {}),
       };
@@ -960,10 +966,12 @@ function withHabitSight(f: RoundFacts, r: Any, habits: Any) {
     if (!x) continue;
     if (x.death && p.dth) p.dth.sg = x.death;
     // teammates' deaths the player could trade, and whether they then fought the killer
-    let fought = 0;
+    let fought = 0, late = 0;
+    const until = Math.min(p.dt ?? Infinity, f.len);
     const missed: number[] = [];
     for (const [killer, t] of (x.could ?? []) as [string, number][]) {
       if (duels.some((d) => { const s = eTime(d.start) ?? -99, us = (d.sides ?? []).map((q: Any) => clean(q.username)); return us.includes(p.u) && us.includes(clean(killer)) && s >= t - 1 && s <= t + TRADE_S; })) fought++;
+      else if (until < t + 1.5) late++; // dead or over before they could answer
       else missed.push(Math.round(t * 10) / 10);
     }
     const en = x.entry as { t: number; at: [number, number, number] } | null;
@@ -985,7 +993,7 @@ function withHabitSight(f: RoundFacts, r: Any, habits: Any) {
       }
     }
     p.hs3 = {
-      mo: x.moving ?? 0, nc: x.bare ?? 0, ncc: x.bareLow ?? 0, tp: [x.mateDeaths ?? 0, (x.could ?? []).length, fought],
+      mo: x.moving ?? 0, nc: x.bare ?? 0, ncc: x.bareLow ?? 0, tp: [x.mateDeaths ?? 0, (x.could ?? []).length - late, fought],
       bk: x.back ?? null, cp: x.planter ?? null, ...(en ? { en: en.at, et: en.t } : {}), ...(missed.length ? { ms: missed } : {}), ...(ed !== undefined ? { ed } : {}),
     };
   }

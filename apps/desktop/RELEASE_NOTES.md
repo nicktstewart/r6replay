@@ -5,7 +5,7 @@ My focus now teaches each area step by step, as coaches do, with your number nex
 One coaching system: My focus, Stats and the match page now give the same advice, with new measures for crosshair height, corners, trades, drones and gadgets.
 New measures: moving after you are spotted, going where your drone looked, drones left unused, early deaths for nothing, standing still on attack, getting inside early, losing the defuser far from your team, and clutch fights against two at once.
 Cameras at round start are shown for information only and no longer count as a mistake.
-Home keeps your last real match when you leave a custom game without a kill.
+The death review no longer blames you for what there was no time to do, such as moving when you and an enemy killed each other.
 3D maps open about three times faster, in clean flat colours with outlines, and run more smoothly. On slower PCs the picture gets a little less sharp instead of stuttering.
 Hard breach holes in 3D have the right size, shape and place.
 Reinforced walls, barricades, Mira's Black Mirrors, Azami's barriers and shields look like themselves in 3D. Black Mirrors are new in 2D too, and Azami's barriers now have their real size there.

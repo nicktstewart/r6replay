@@ -295,7 +295,7 @@ export const AREAS: Area[] = [
     todo: 'After every kill, move before you do anything else, then reload behind cover. Let a hurt enemy go unless you know they are alone.',
     practice: 'For one session, say “move” out loud after every kill.',
     measures: [
-      rate('refrag', 'Killed right after your own kill', 'Of your deaths in rounds where you had a kill, how often you died 1 to 5 s after it and within 2 m of the spot.', 'low',
+      rate('refrag', 'Killed right after your own kill', 'Of your deaths in rounds where you had a kill, how often you died 1.5 to 5 s after it and within 2 m of the spot.', 'low',
         (r) => !!r.pf.dth && r.pf.dth.sk !== null, (r) => !!r.pf.hb?.rf, 12, 'Stayed on the spot after a kill'),
       metric('diedReloading', 'Died reloading', 'Of your deaths, how often you were in the middle of a reload.', 15, (r) => r.pf.dRl, 'Died in the middle of a reload'),
       rate('chase', 'Chasing a hurt enemy', 'Of your deaths, how often you were following an enemy you had just hurt.', 'low', (r) => !!r.pf.dth, (r) => r.pf.dth!.ch, 25, 'Followed a hurt enemy and died'),
@@ -343,7 +343,7 @@ export const AREAS: Area[] = [
       rate('drone', 'Fights after droning', 'Attack rounds with a fight in which you used a drone or camera before it.', 'high', (r) => atk(r) && r.pf.contact, (r) => r.pf.info, 15, 'Fought without droning first'),
       timed(rate('entryDrone', 'A drone where you go in', 'Attack rounds in which you, or a teammate, had just looked through a drone near the spot where you entered the building (3D maps).', 'high',
         (r) => r.pf.hs3?.ed !== undefined, (r) => r.pf.hs3!.ed! > 0, 15), 'Went in with no drone near the entry', (r) => (r.pf.hs3?.ed === 0 && r.pf.hs3.et !== undefined ? [r.pf.hs3.et] : [])),
-      events('droneAct', 'Going where your drone looked', 'Of the times you got off your own drone with it 8 m or more away, how often you went at least 3 m towards it within 20 s. In ranked rounds, players who did got a kill in the next 25 s more often (14% against 9%).', 'high', 'dl', (v) => v > 0, 15, 'Droned a room and did not go there'),
+      events('droneAct', 'Going where your drone looked', 'Of the times you got off your own drone with it 8 m or more away, how often you went at least 3 m towards it within 20 s. In ranked rounds, players who did got a kill in the next 25 s more often (14% against 10%).', 'high', 'dl', (v) => v > 0, 15, 'Droned a room and did not go there'),
       rate('droneLeft', 'Dying with a drone unused', 'Of your deaths on attack, how often you still had a drone you had not sent out. Everyone attacks with two.', 'low',
         (r) => r.pf.dth?.dl !== undefined, (r) => r.pf.dth!.dl! > 0, 15, 'Died with a drone unused'),
       ratio('dronesLost', 'Drones lost to the enemy', 'Of your drones, the share the defenders destroyed. Picking one up again to use later is as good as leaving it hidden.', 'low',

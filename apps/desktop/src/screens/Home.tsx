@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from 'react';
 import type { Ctx } from '../App';
 import { playedAt, t } from '../i18n';
-import { DEFAULT_FILTER, proRows, select, typeGroup } from '../store/coach';
+import { DEFAULT_FILTER, proRows, select } from '../store/coach';
 import { AREA, evaluate, fmtMeasure, progress } from '../store/focus';
 import { recent } from '../store/home';
 import { session, tilted } from '../store/session';
@@ -11,7 +11,7 @@ import { halfOf, latestPlayed, matchResult, roundCells } from '../store/match';
 import { RoundPips } from '../RoundTape';
 import { useActivePlayer } from '../store/player';
 import { PlayerSwitch } from '../PlayerSwitch';
-import { useIndex, useLibraryRev, type MatchEntry } from '../store/library';
+import { useIndex, useLibraryRev } from '../store/library';
 import { useProfiles, type Person } from '../store/profiles';
 import { useWatch } from '../store/watcher';
 import { ago } from '../api';
@@ -48,9 +48,7 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
   const now = useMemo(() => (sel ? session(sel.subject) : null), [sel, w]);
 
   if (!setupDone || !mine) return <div className="page setup-page"><Setup ctx={ctx} /></div>;
-  // a custom game left without a kill (trying a map or a setup) teaches nothing: the match before it stays on Home
-  const played = (m: MatchEntry) => typeGroup(m) !== 'custom' || m.rounds.some((r) => r.facts?.players.some((p) => p.k > 0));
-  const last = sel?.matches.find((m) => m.key === latest?.key && played(m)) ?? sel?.matches.find(played) ?? sel?.matches[0];
+  const last = sel?.matches.find((m) => m.key === latest?.key) ?? sel?.matches[0];
   if (!last) return <div className="page home">
     <Empty icon="bolt" title={t('Waiting for your first match')}>
       <p className="muted">{t('Play a match: it shows up here a few minutes after it ends, with what went well and what to work on.')}</p>

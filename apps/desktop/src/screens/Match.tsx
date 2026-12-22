@@ -7,6 +7,7 @@ import { t } from '../i18n';
 import { DEFAULT_FILTER, select, typeGroup, TYPE_LABEL, type Row } from '../store/coach';
 import { AREA, fmtMeasure, progress } from '../store/focus';
 import { deathReview, reviewable } from '../store/deaths';
+import { noOpponents } from '../store/facts';
 import { matchLesson, roundNotes } from '../store/notes';
 import { matchReport, type Finding } from '../store/home';
 import { LessonCard, RoundNotesCard } from '../CoachNotes';
@@ -52,8 +53,8 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
   const prog = useMemo(() => (me?.focus && sel ? progress(me.focus, sel.subject) : null), [me, sel]);
   const plan = usePlan(match?.map);
   const deaths = useMemo(() => (report && reviewable(report.rows) ? deathReview(report.rows) : null), [report]);
-  const notes = useMemo(() => (report && !respawns(report.rows) ? roundNotes(report.rows) : []), [report]);
-  const lesson = useMemo(() => (report && reviewable(report.rows) && !respawns(report.rows) ? matchLesson(report.rows, me?.focus?.area) : null), [report, me?.focus?.area]);
+  const notes = useMemo(() => (report && !uncoached(report.rows) ? roundNotes(report.rows) : []), [report]);
+  const lesson = useMemo(() => (report && reviewable(report.rows) && !uncoached(report.rows) ? matchLesson(report.rows, me?.focus?.area) : null), [report, me?.focus?.area]);
 
   if (!ix) return <p className="muted">{t('Loading…')}</p>;
   if (!match || !board) return <Empty icon="list" title={t('This match is no longer in the library')} />;
@@ -159,8 +160,8 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
   </div>;
 }
 
-/** Deathmatch: players come back, so notes on rounds and trades mean nothing. */
-const respawns = (rows: Row[]) => rows.some((r) => typeGroup(r.m) === 'deathmatch');
+/** Deathmatch, where players come back, and games with no one on the other team: nothing to coach. */
+const uncoached = (rows: Row[]) => rows.some((r) => typeGroup(r.m) === 'deathmatch' || noOpponents(r.m));
 
 function usePlan(map?: string) {
   const [url, setUrl] = useState<string | null>(null);

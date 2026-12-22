@@ -56,8 +56,16 @@ knowledge and site setups.
 The match page and Home open with one thing to take into the next match (`matchLesson`). The reasons of the deaths and the
 round notes that are the same habit count together, once a round. Each habit scores its weights, times 1 + 0.25 for every
 round after the first, less for the ones nearly every match has (nobody to trade, gadgets or a drone left), and 1.3
-times when it belongs to the player's focus. Under a score of 2 there is no lesson. Over 1,024 player-matches, 91 % had
-one, and no habit made up more than 22 % of them.
+times when it belongs to the player's focus. Under a score of 2 there is no lesson. Over 1,024
+player-matches with 3D facts for three quarters of the rounds, 87 % had one, and no habit made up more than 22 % of them.
+
+## Only advice that was possible
+
+A reason or a note needs the time it takes to react and act; otherwise it is left out (2026-12-23). Of the 175 ranked deaths
+within 5 s of an own kill and 2 m of the spot, 100 came within 1.5 s: those no longer count as staying. Also left out: no one in
+position to trade when the death was traded or both died at once; dying while ahead when both died at once; being marked
+under 5 s before; gadgets left in the first 15 s and drones in the first 30 s; a flash or trap with under 2 s left, a
+missed trade with under 1.5 s, a drone look with under 20 s, and being passive with under 15 s.
 
 ## Round notes
 
@@ -79,7 +87,7 @@ death. The kinds below were checked by hand on random moments against the export
 - **Standing still (`id`):** attack, before the plant, 10 s within 1.5 m, off cameras and gadgets (8 of 8 plausible after the fix). The first version also
   caught players holding an angle on an enemy next to them, so an enemy within 12 m now rules it out. Holding a flank
   or a long line still looks the same: the app says so.
-- **Drones unused:** two minus the drones that were out, plus the ones picked up again (16 of 16 plausible), from 20 s in.
+- **Drones unused:** two minus the drones that were out, plus the ones picked up again (16 of 16 plausible), from 30 s in.
   Twitch is left out.
 - **Defuser:** the export's carrier, dead with it, and the metres to the nearest living teammate (10 of 10).
 - **Plant attempts (`pa`):** within 15 m of the planter, in a fight, or throwing something. Attempts under 2 s are left out as
@@ -91,7 +99,7 @@ What they went with, on 611 ranked rounds. These are not proof of cause:
 | | |
 | --- | --- |
 | Defender dead in the first minute, no kill, not traded | team won 35 %, against 60 % when they lived longer |
-| Went where the drone had looked | a kill in the next 25 s 14 % of the time, against 9 % |
+| Went where the drone had looked | a kill in the next 25 s 14 % of the time, against 10 % |
 | Stayed after being spotted | dead within 30 s 30 % of the time, against 23 % (close to the edge of chance) |
 | Inside within 30 s on attack (235 rounds with 3D data) | round won 46 %, against 38 % |
 | Carrier dead 15 m or more from the team | round won 17 %, against 25 % nearer |
