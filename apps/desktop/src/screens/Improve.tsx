@@ -15,6 +15,7 @@ import { DOWNLOAD_URL, WEB } from '../platform';
 import { setFocus, setTier, useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
 import { Empty, Icon, mmss, Seg } from '../ui';
+import { LessonSteps } from '../CoachNotes';
 import { Scale } from './Gunfights';
 import { choosePlayer, useActivePlayer } from '../store/player';
 import { mapName, when } from './Matches';
@@ -37,7 +38,10 @@ const standing = (a: AreaResult) => {
   return Math.max(-4, Math.min(4, j.reduce((s, r) => s + r.good, 0) / j.length));
 };
 
+const countOf = (m: Measure, n: number) => (m.per === 'fight' ? t('{n} fights', { n }) : m.per === 'time' ? t('{n} times', { n }) : t('{n} rounds', { n }));
+
 function verdictOf(r: MeasureResult): [string, string] {
+  if (r.m.context) return ['for context', 'muted'];
   if (!r.enough) return ['too little data yet', 'muted'];
   if (r.good > CLEAR) return ['better than the lobby', 'ok'];
   if (r.good < -CLEAR) return ['worse than the lobby', 'bad'];
@@ -48,13 +52,13 @@ function verdictOf(r: MeasureResult): [string, string] {
 
 function MeasureRow({ r }: { r: MeasureResult }) {
   const f = (v: number) => fmtMeasure(r.m, v), max = scaleMax(r.m, r.me.v, r.lobby, r.pros);
-  const unit = r.m.per === 'fight' ? t('{n} fights', { n: r.me.n }) : t('{n} rounds', { n: r.me.n });
+  const unit = countOf(r.m, r.me.n);
   const [v, cls] = verdictOf(r);
   return <div className="gmetric">
     <div className="gmetric-text"><b>{t(r.m.label)}</b>
       <span className="muted small">{t(r.m.plain)} {r.m.better === 'high' ? t('Higher is better.') : t('Lower is better.')}</span></div>
     <div className="gmetric-chart">
-      <Scale you={r.me.v} lobby={r.lobby} pros={r.pros} max={max} good={r.enough ? r.good : 0} label={f}
+      <Scale you={r.me.v} lobby={r.lobby} pros={r.pros} max={max} good={r.enough && !r.m.context ? r.good : 0} label={f}
         title={`${t('You')} ${f(r.me.v)} · ${t('Lobby')} ${f(r.lobby)} · ${t('Pros')} ${f(r.pros)} · ${unit}`} />
       <div className="gmetric-nums small">
         <span className="gnum-you">{f(r.me.v)}</span><span className="muted">{t('lobby')} {f(r.lobby)}</span>
@@ -112,15 +116,20 @@ function Standing({ areas, focus, rows, onChoose, onOpen }: { areas: AreaResult[
 function AreaDetail({ a, rows, isFocus, onChoose, onOpen }: { a: AreaResult; rows: Row[]; isFocus: boolean; onChoose: () => void; onOpen: Open }) {
   const moments = useMemo(() => a.area.measures.flatMap((m) => m.moments(rows)), [a, rows]);
   return <div className="st-detail">
-    <p className="muted">{t(a.area.plain)}</p>
+    <LessonSteps res={a} />
+    <div className="fdo flat">
+      <div className="todo"><Icon name="bulb" size={18} /><div><b>{t('What to do')}</b><p>{t(a.area.todo)}</p></div></div>
+      <div className="todo"><Icon name="focus" size={18} /><div><b>{t('Practice')}</b><p>{t(a.area.practice)}</p></div></div>
+    </div>
+    {moments.length > 0 && <><h3>{t('Moments to review')}</h3><MomentList list={moments} onOpen={onOpen} max={4} /></>}
+    <details className="numbers"><summary>{t('Every number of this area ({n})', { n: a.results.length })}</summary>
     <div className="glegend small muted">
       <span><i className="gscale-you static" /> {t('You')}</span><span><i className="gscale-lobby static" /> {t('Lobby')}</span>
       <span><i className="gscale-pros static" /> {t('Pros')}</span>
     </div>
     {a.results.map((r) => <MeasureRow key={r.m.id} r={r} />)}
     {a.area.measures.map((m) => { const x = m.note?.(rows); return x ? <p key={m.id} className="note">{t(x.text, x.values)}</p> : null; })}
-    <div className="todo"><Icon name="bulb" size={18} /><p><b>{t('What to do')}:</b> {t(a.area.todo)}</p></div>
-    {moments.length > 0 && <><h3>{t('Moments to review')}</h3><MomentList list={moments} onOpen={onOpen} max={4} /></>}
+    </details>
     {!isFocus && <div><button className="primary" onClick={onChoose}><Icon name="focus" size={16} />{t('Make this my focus')}</button></div>}
   </div>;
 }
@@ -157,7 +166,7 @@ const VERDICT: Record<Progress['verdict'], [string, string, 'up' | 'down' | 'foc
 
 function ChangeRow({ c }: { c: Change }) {
   const f = (v: number) => fmtMeasure(c.m, v), max = scaleMax(c.m, c.base.v, c.now.v);
-  const unit = c.m.per === 'fight' ? t('{n} fights', { n: c.now.n }) : t('{n} rounds', { n: c.now.n });
+  const unit = countOf(c.m, c.now.n);
   return <div className="gmetric">
     <div className="gmetric-text"><b>{t(c.m.label)}</b><span className="muted small">{c.m.better === 'high' ? t('Higher is better.') : t('Lower is better.')}</span></div>
     <div className="gmetric-chart">
@@ -223,11 +232,16 @@ function FocusHero({ res, p, since, onStop, onOpen }: { res: AreaResult; p: Prog
       </div>
     </section>
 
+    <section className="card">
+      <div className="card-head"><h2>{t('How to get better at this')}</h2><span className="muted small">{t('In the order coaches teach it, with your number for each step')}</span></div>
+      <LessonSteps res={res} />
+    </section>
+
     {p.matches > 0 && <div className="fsplit">
       <section className="card">
         <div className="card-head"><h2>{t('Since you chose it')}</h2></div>
         <div className="glegend small muted"><span><i className="gscale-you static" /> {t('Since then')}</span><span><i className="gscale-lobby static" /> {t('Before')}</span></div>
-        {p.changes.map((c) => <ChangeRow key={c.m.id} c={c} />)}
+        {p.changes.filter((c) => !c.m.context).map((c) => <ChangeRow key={c.m.id} c={c} />)}
       </section>
       <section className="card">
         <div className="card-head"><h2>{t('Moments to review')}</h2></div>

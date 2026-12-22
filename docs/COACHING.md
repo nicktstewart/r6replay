@@ -1,12 +1,14 @@
 # Coaching: choose a focus, then improve it
 
 How the desktop app turns a player's own replays into coaching. Code: `apps/desktop/src/store/focus.ts`
-(areas, ranking, progress), `store/deaths.ts` (the death review), `store/session.ts` (the break reminder),
+(areas, ranking, progress), `store/lessons.ts` (what coaches teach in each area), `store/notes.ts` (round notes and
+a match's lesson), `store/deaths.ts` (the death review), `store/session.ts` (the break reminder),
 `store/gunfights.ts` (duels), `store/coach.ts` (metrics, see [PLAYSTYLE.md](PLAYSTYLE.md)), `store/facts.ts`
 (what each round stores) and `apps/desktop/sight` (line of sight, space and habits).
 
 There is **one coaching system**: My focus, "What to work on" in Stats and "What stood out" on a match all read the
-areas and measures of `focus.ts`. What the measures cover comes from 116 coaching videos by 20 coaches (2026-12-22).
+areas and measures of `focus.ts`. What the measures cover and what the lessons teach come from
+130 coaching videos by 26 coaches (2026-12-22).
 
 ## The idea
 
@@ -38,6 +40,66 @@ areas and measures of `focus.ts`. What the measures cover comes from 116 coachin
    area's verdict sums the measures' z over √k: improving at ≥ 1.5, getting worse at ≤ −1.5, and never against the
    direction of the headline number. A measure added after the focus was chosen starts from the rounds before it.
 
+5. **Context.** A measure marked `context` is shown but never ranked, never in a verdict and lists no moments. Cameras at
+   round start is one: a note, not a fault.
+
+## Lessons
+
+A number alone teaches nothing, so every area has a lesson (`LESSONS`): why it matters, the steps in the order coaches
+teach them, and how many of the 26 coaches do. Each step shows the player's number for the measure that checks it; a
+step a replay cannot check says so. Every measure has its own advice and practice routine (`TEACH`, or its entry in
+`gunfights.ts`), shown wherever that number is the problem. Texts are our own words, and leave out sound, callouts, map
+knowledge and site setups.
+
+## The lesson of a match
+
+The match page and Home open with one thing to take into the next match (`matchLesson`). The reasons of the deaths and the
+round notes that are the same habit count together, once a round. Each habit scores its weights, times 1 + 0.25 for every
+round after the first, less for the ones nearly every match has (nobody to trade, gadgets or a drone left), and 1.3
+times when it belongs to the player's focus. Under a score of 2 there is no lesson. Over 1,024 player-matches, 91 % had
+one, and no habit made up more than 22 % of them.
+
+## Round notes
+
+Besides the deaths, each round lists up to two things to do differently and two worth repeating, each at its own time
+(`roundNotes`). Good ones: trades, kills behind a drone, a flash or a trap, killing the planter, early shots that hit.
+Fights that were won in sight of two enemies or out of a sprint are shown as a gamble: coaches judge the decision, not the
+result.
+
+## Coaching events
+
+`PlayerFacts.ev` keeps the moments themselves, so that a measure opens at the right second and not at the player's
+death. Each kind was checked by hand on 10 to 18 random moments against the export (2026-12-23):
+
+- **Spotted (`sp`):** the enemy's spotted marker on the player (10 of 10 right), outside a fight and 20 s apart. Moved: 3 m
+  or more from there after 8 s.
+- **Drone looks (`dl`):** off an own drone that moved during the look and is 8 m or more away. Went there: 3 m or more
+  closer within 20 s (10 of 10). A drone left to watch a flank can count as "did not go".
+- **Standing still (`id`):** attack, before the plant, 10 s within 1.5 m, off cameras and gadgets. The first version also
+  caught players holding an angle on an enemy next to them, so an enemy within 12 m now rules it out. Holding a flank
+  or a long line still looks the same: the app says so.
+- **Drones unused:** two minus the drones that were out, plus the ones picked up again (16 of 16 plausible), from 20 s in.
+  Twitch is left out.
+- **Defuser:** the export's carrier, dead with it, and the metres to the nearest living teammate.
+- **Plant attempts (`pa`):** within 15 m of the planter, in a fight, or throwing something. Attempts under 2 s are left out as
+  fakes. A plant that stops is not credited to anyone, as planters often break off by themselves; only killing the
+  planter is.
+
+What they went with, on 611 ranked rounds. These are not proof of cause:
+
+| | |
+| --- | --- |
+| Defender dead in the first minute, no kill, not traded | team wins 38 %, against 61 % when they live longer |
+| Went where the drone had looked | a kill in the next 25 s 14 % of the time, against 9 % |
+| Stayed after being spotted | dead 8 to 30 s later 26 % of the time, against 19 % |
+| Inside within 30 s on attack | round won 46 %, against 38 % |
+| Carrier dead 15 m or more from the team | round won 17 %, against 25 % nearer |
+| Fight in sight of two or more | won 43 %, against 51 % |
+| Stood still 40 s or more on attack | round won 35 % (26 rounds), against 44 % with none |
+| Drone unused at death | no difference |
+| Near the enemy's plant attempt | no difference, so it is a note and not a measure |
+| Moving in the 3 s after a kill | no difference in dying soon after, so only deaths on the spot are counted |
+
 A focus is stored per player in `profiles.json` (`focus` and `focusHistory`), so merging or splitting accounts
 keeps each history.
 
@@ -46,7 +108,8 @@ keeps each history.
 For each death to an enemy (`PlayerFacts.dth`, and `dth.sg` with the 3D maps) `store/deaths.ts` lists what a coach
 would pause on, each with a weight: sprinting, seen by two or more, pushing an enemy who had to
 come, killed on the spot of an own kill, looking the wrong way, the same peek twice, reloading, chasing, dying while well
-ahead, a low crosshair, standing still in the open, no one in position to trade, gadgets left. Deaths are ranked by the
+ahead, staying where they had been spotted, losing the defuser far from the team, a low crosshair, standing still in the open, no one in position to trade, gadgets
+or a drone left. Deaths are ranked by the
 sum. The weights are a judgement, informed by the win rates below. Each death opens from the player's side or through
 the killer's eyes. Stats shows the share of deaths with each reason against the lobby.
 

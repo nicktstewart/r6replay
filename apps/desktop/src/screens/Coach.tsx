@@ -188,7 +188,7 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
             {current && <button className="link" onClick={() => ctx.go('improve')}>{t('Choose one as your focus')}<Icon name="right" size={14} /></button>}</div>
           {!work.length ? <p className="muted">{t('Nothing stands out against the players in these rounds. Play more rounds, or widen the filters, for more checks.')}</p>
             : work.map(({ area, r, moments }) => <article key={area.id} className="advice">
-              <div className="advice-head"><h3>{t(r.m.label)}</h3><span className="nums"><b>{fmtMeasure(r.m, r.me.v)}</b> <span className="muted">{t('lobby {v}', { v: fmtMeasure(r.m, r.lobby) })}, {r.m.per === 'fight' ? t('{n} fights', { n: r.me.n }) : t('{n} rounds', { n: r.me.n })}</span></span></div>
+              <div className="advice-head"><h3>{t(r.m.label)}</h3><span className="nums"><b>{fmtMeasure(r.m, r.me.v)}</b> <span className="muted">{t('lobby {v}', { v: fmtMeasure(r.m, r.lobby) })}, {r.m.per === 'fight' ? t('{n} fights', { n: r.me.n }) : r.m.per === 'time' ? t('{n} times', { n: r.me.n }) : t('{n} rounds', { n: r.me.n })}</span></span></div>
               <p>{t(r.m.advice ?? area.todo)}</p>
               <p className="muted small">{t(r.m.plain)}</p>
               {r.m.drill && <p className="small"><b>{t('Practice')}:</b> {t(r.m.drill)}</p>}

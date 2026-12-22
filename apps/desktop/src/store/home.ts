@@ -83,6 +83,7 @@ export function matchReport(rows: Row[], matches: MatchEntry[], key: string): La
 
   const findings: Finding[] = [];
   for (const area of AREAS) for (const m of area.measures) {
+    if (m.context) continue;
     const now = m.of(mine);
     if (!now.n || !Number.isFinite(now.v) || now.n < Math.max(3, Math.round(m.minN / 6))) continue;
     const vals = earlierMatches.map((rs) => m.of(rs)).filter((x) => x.n > 0 && Number.isFinite(x.v)).map((x) => x.v);
