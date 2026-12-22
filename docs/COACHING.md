@@ -113,7 +113,7 @@ this.
   seeing the player, teammates covering, and whether that cover is a crossfire (40° or more apart).
 - **Per player-round:** enemy-seconds spent on the player (a roamer's value: attackers held away from the site),
   seconds out of the fight, and teammates who died meanwhile.
-- **Cost:** about 0.4 s a round. The app fills these in between matches, 40 rounds at a time.
+- **Cost:** about 0.4 s a round. The app fills these in between matches, 150 rounds at a time, newest matches first.
 
 ## What replays cannot measure
 

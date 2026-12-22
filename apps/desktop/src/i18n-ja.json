@@ -818,7 +818,6 @@
   "My focus": "フォーカス",
   "Match types": "試合の種類",
   "Build the 3D maps": "3Dマップを作成",
-  "Line of sight is in {d} of {n} rounds; {w} are waiting. They are added between matches, 40 at a time, or now (about 1.5 s a round).": "射線のデータは {n} ラウンド中 {d} ラウンドにあり、{w} ラウンドが待機中です。試合の合間に40ラウンドずつ追加されます。今すぐ追加することもできます（1ラウンド約1.5秒）。",
   "Adding… {n} rounds so far": "追加中… {n} ラウンド完了",
   "Add the rest now": "残りを今すぐ追加",
   "No player yet": "プレイヤーがまだいません",
@@ -1255,5 +1254,6 @@
   "No teammate was in position to trade you.": "トレードできる位置に味方がいませんでした。",
   "One weak spot": "弱点が1つ",
   "Started the round without a look at a camera": "カメラを見ずにラウンドを始めた",
-  "Players with nothing of the level between them and the drone's camera. Holes blown in walls and floors are not counted": "ドローンのカメラとの間にマップの何も挟まっていないプレイヤー。壁や床に開けた穴は数えていません"
+  "Players with nothing of the level between them and the drone's camera. Holes blown in walls and floors are not counted": "ドローンのカメラとの間にマップの何も挟まっていないプレイヤー。壁や床に開けた穴は数えていません",
+  "Line of sight is in {d} of {n} rounds; {w} are waiting. They are added between matches, 150 at a time, or now (about 1.5 s a round).": "射線のデータは {n} ラウンド中 {d} ラウンドにあり、{w} ラウンドが待機中です。試合の合間に150ラウンドずつ追加されます。今すぐ追加することもできます（1ラウンド約1.5秒）。"
 }

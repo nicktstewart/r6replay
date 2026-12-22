@@ -124,9 +124,9 @@ async function scan() {
   if (!live) {
     set({ updating: { done: 0 } });
     const onRound = () => set({ updating: { done: (state.updating?.done ?? 0) + 1 } });
-    await refreshStale('mine', { max: 40, shouldStop: () => state.live, onRound });
+    await refreshStale('mine', { max: 150, shouldStop: () => state.live, onRound });
     // line of sight and space from the 3D maps, when they are built (about 1.5 s a round)
-    await refreshSight('mine', { max: 40, shouldStop: () => state.live, onRound });
+    await refreshSight('mine', { max: 150, shouldStop: () => state.live, onRound });
     set({ updating: undefined });
   }
 }

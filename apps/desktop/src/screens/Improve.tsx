@@ -296,7 +296,7 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
 
 /**
  * How many of the rounds have line of sight and space from the 3D maps: a prompt to build the maps when there are
- * none, else the coverage, with a way to add the rest now instead of 40 at a time between matches.
+ * none, else the coverage, with a way to add the rest now instead of 150 at a time between matches.
  */
 function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   const [levels, setLevels] = useState<number | null>(null);
@@ -315,7 +315,7 @@ function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   const running = sightRunning();
   return <section className="card fsight">
     <Icon name="cube" size={24} className="muted" />
-    <p className="small">{t('Line of sight is in {d} of {n} rounds; {w} are waiting. They are added between matches, 40 at a time, or now (about 1.5 s a round).', { d: done, n: rows.length, w: waiting })}</p>
+    <p className="small">{t('Line of sight is in {d} of {n} rounds; {w} are waiting. They are added between matches, 150 at a time, or now (about 1.5 s a round).', { d: done, n: rows.length, w: waiting })}</p>
     <button disabled={running} onClick={() => { setAdded(0); void refreshSight('mine', { onRound: () => setAdded((x) => x + 1) }); }}>
       {running ? t('Adding… {n} rounds so far', { n: added }) : t('Add the rest now')}</button>
   </section>;

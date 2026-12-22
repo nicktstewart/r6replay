@@ -250,12 +250,15 @@ export async function staleRounds(space: Space): Promise<{ parse: number; facts:
   return { parse, facts };
 }
 
+/** The matches a player is most likely to open come first. */
+const newestFirst = (ix: Index) => [...ix.matches].sort((a, b) => b.time.localeCompare(a.time));
+
 /** Brings stale rounds up to date, a few at a time (shouldStop is checked between rounds). */
 export async function refreshStale(space: Space, opts: { max?: number; shouldStop?: () => boolean; onRound?: () => void } = {}): Promise<number> {
   const ix = await loadIndex(space);
   const parser = await parserVersion();
   let n = 0;
-  for (const m of ix.matches) for (const r of m.rounds) {
+  for (const m of newestFirst(ix)) for (const r of m.rounds) {
     if ((opts.max && n >= opts.max) || opts.shouldStop?.()) { if (n) await save(space); return n; }
     try {
       if (parser && r.parser !== parser && r.rec) {
@@ -299,7 +302,7 @@ async function sightPass(space: Space, opts: { max?: number; shouldStop?: () => 
   const ix = await loadIndex(space);
   const noLevel = new Set<string>();
   let n = 0;
-  for (const m of ix.matches) for (const r of m.rounds) {
+  for (const m of newestFirst(ix)) for (const r of m.rounds) {
     if ((opts.max && n >= opts.max) || opts.shouldStop?.()) { if (n) await save(space); return n; }
     if (!r.file || r.facts.sv === v) continue;
     if (noLevel.has(r.facts.map)) { if (r.facts.sv === undefined) r.facts.sv = 0; continue; }
