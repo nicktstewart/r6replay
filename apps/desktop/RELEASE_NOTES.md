@@ -14,6 +14,7 @@ Follow and Eyes in 3D go with a player onto the camera or drone they are watchin
 Rugs and display cases are no longer shown as hatches.
 Opening the app twice shows the one already running, and new matches are found while older rounds are still being updated.
 Practice on your own in a custom game no longer counts in Home or your averages.
+Team Deathmatch shows the right winner, and no rating: the rating is made for rounds.
 Rounds open in 2D unless you last used 3D.
 Soft walls in 3D now reach the ceiling, and bullet holes open where the game opens them.
 Floors, carpets, ceilings and stair panels are all there in 3D, outdoor ground too.

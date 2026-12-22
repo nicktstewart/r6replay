@@ -95,14 +95,20 @@ const HOW = (how: string, plant: number | null): RoundCell['how'] => {
 };
 
 /** The match's rounds in order, from the side of `account` (else the recorder, else team 0). */
+/** The team that won a round (-1: none). A deathmatch replay always names the first team, so its score decides. */
+const winner = (f: RoundFacts) => (isDeathmatch(f) && f.teams.length === 2 ? Math.sign(f.teams[1].score - f.teams[0].score) * 0.5 + 0.5 : f.win);
+const isDeathmatch = (f: RoundFacts) => /deathmatch/iu.test(f.mode);
+/** The rating is made for rounds with one life against opponents: not for deathmatch or practice. */
+export const rated = (m: MatchEntry) => !noOpponents(m) && !m.rounds.some((r) => isDeathmatch(r.facts));
+
 export function roundCells(m: MatchEntry, account?: string): RoundCell[] {
   const who = account ?? m.rec;
   return m.rounds.map((r) => {
-    const f = r.facts;
+    const f = r.facts, win = winner(f);
     const me = f.players.find((p) => p.p === who) ?? null;
     const team = me?.t ?? f.players.find((p) => p.p === m.rec)?.t ?? 0;
     const side = f.players.find((p) => p.t === team)?.side ?? null;
-    return { n: f.n, ot: f.ot, won: f.win < 0 ? null : f.win === team, side, how: HOW(f.how, f.plant), me, len: f.len, site: f.site, team, f };
+    return { n: f.n, ot: f.ot, won: win !== 0 && win !== 1 ? null : win === team, side, how: HOW(f.how, f.plant), me, len: f.len, site: f.site, team, f };
   });
 }
 
@@ -130,7 +136,7 @@ export function matchResult(m: MatchEntry, account?: string): { result: Result; 
   if (!last || last.teams.length !== 2) return { result: m.over ? 'unfinished' : 'live', us: 0, them: 0 };
   const team = teamOf(m, account) === 1 ? 1 : 0;
   const us = last.teams[team].score, them = last.teams[1 - team].score;
-  if (/deathmatch/iu.test(last.mode)) return { result: !m.over && recent(m) ? 'live' : last.teams[team].won ? 'win' : 'loss', us, them };
+  if (isDeathmatch(last)) return { result: !m.over && recent(m) ? 'live' : us > them ? 'win' : us < them ? 'loss' : 'draw', us, them };
   const result: Result = !matchOver(last) ? (m.over || !recent(m) ? 'unfinished' : 'live') : us > them ? 'win' : us < them ? 'loss' : 'draw';
   return { result, us, them };
 }

@@ -14,7 +14,7 @@ import { LessonCard, RoundNotesCard } from '../CoachNotes';
 import { DeathList, type Watch } from '../DeathReview';
 import { useIndex, useLibraryRev, type MatchEntry, type Space } from '../store/library';
 import { choosePlayer } from '../store/player';
-import { halfOf, matchResult, playerOf, roundCells, scoreboard, teamOf, type Line } from '../store/match';
+import { rated, halfOf, matchResult, playerOf, roundCells, scoreboard, teamOf, type Line } from '../store/match';
 import { mapPlan } from '../store/plans';
 import { useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
@@ -105,7 +105,7 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
             {!compact && <ExportButton space={space} matches={[match]} what={`${mapName(match.map)} ${match.time.slice(0, 10)}`} />}
           </div>
         </div>
-        {report && <div className="mrating" title={t('One number for the match: kills, survival, rounds with impact, opening duels, trades, objective play and clutches. About 1.0 is average.')}>
+        {report && rated(match) && <div className="mrating" title={t('One number for the match: kills, survival, rounds with impact, opening duels, trades, objective play and clutches. About 1.0 is average.')}>
           <b className={band(report.rating)}>{report.rating.toFixed(2)}</b>
           <span>{t('Your rating')}</span>
           {report.usualRating !== null && <span className="muted small"><Delta v={report.rating - report.usualRating} /> {t('against your usual {v}', { v: report.usualRating.toFixed(2) })}</span>}

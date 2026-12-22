@@ -13,7 +13,7 @@ import { importFolders, scanNow, useWatch } from '../store/watcher';
 import type { PlayerFacts } from '../store/facts';
 import type { Row } from '../store/coach';
 import { rating } from '../store/home';
-import { halfOf, matchResult, roundCells, type Result } from '../store/match';
+import { rated, halfOf, matchResult, roundCells, type Result } from '../store/match';
 import { RoundPips } from '../RoundTape';
 import { CheckNow } from '../CheckNow';
 import { band, Empty, Icon, Seg } from '../ui';
@@ -120,7 +120,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
     const out = new Map<string, { r: number; k: number; d: number }>();
     for (const m of matches) {
       const pfs = m.rounds.map((r) => r.facts.players.find((p) => p.p === m.rec)).filter((x): x is PlayerFacts => !!x);
-      if (pfs.length) out.set(m.key, { r: rating(pfs.map((pf) => ({ pf }) as Row)), k: pfs.reduce((a, x) => a + x.k, 0), d: pfs.reduce((a, x) => a + x.d, 0) });
+      if (pfs.length) out.set(m.key, { r: rated(m) ? rating(pfs.map((pf) => ({ pf }) as Row)) : NaN, k: pfs.reduce((a, x) => a + x.k, 0), d: pfs.reduce((a, x) => a + x.d, 0) });
     }
     return out;
   }, [matches]);
