@@ -12,7 +12,7 @@ code is ported from r6-dissect's own viewer (MIT, see [NOTICE.md](../NOTICE.md))
 | `floors.ts` | floor plans: r6-dissect's calibration (`public/r6-dissect/calibration.json`), plans drawn from the user's 3D level (`maps_plans`, desktop), published plans (siegemaps), or a 5 m grid |
 | `session.ts` | the open rounds, the round shown and playback, outside React so the screen finds the same moment when the user comes back |
 | `draw2d.ts`, `Map2D.tsx` | the 2D map on a canvas, with hover tips |
-| `three/` | the 3D view (desktop only, loaded on first use): `View3D.ts` the scene and cameras, `level.ts` the user's level and rays against it, `cuts.ts` the round's destruction cut into the level by a shader, `skins.ts` the game's pictures on its surfaces, `props.ts` what players put up, `figure.ts` the players' figures |
+| `three/` | the 3D view (desktop only, loaded on first use): `View3D.ts` the scene and cameras, `level.ts` the user's level and rays against it, `cuts.ts` the round's destruction cut into the level by a shader, `skins.ts` the flat colours of its surfaces, `looks.ts` the lines around shapes and how sharp a frame is drawn, `props.ts` what players put up, `figure.ts` the players' figures |
 | `Viewer.tsx`, `panels.tsx`, `viewer.css` | the screen: the match and its rounds, scoreboard, floors, layers (with what the marks mean), kill feed, player card, drone panel, match stats, timeline (which team had more players alive, behind the scrubber) |
 
 Rounds arrive from the library (`store/viewer.ts` `openInViewer`) or as files dropped on the viewer (`.json`
@@ -38,9 +38,11 @@ Reinforced walls and barricades lie along their walls.
 
 Rounds open in 2D unless the user last used 3D.
 
-**Surfaces** wear the game's own pictures and paint, soft walls and breakable floors included (r6-maps format 15,
-`skins.ts`): each vertex names a layer of one compressed texture array and a paint, and overlays (signs, cracks, leaves)
-are cut out where their picture ends. Without the graphics card's S3TC support a surface shows its average colour.
+**Surfaces** are flat (`skins.ts`), so that the level reads at a glance and does not pass for the game: each wears the one
+colour its picture and paint (r6-maps format 15) average to, pushed a little and put on nine steps of lightness. It is worked
+out once, when the level loads. Overlays (signs, cracks, leaves) are cut out where their picture ends, and only the pictures
+with holes, about one in seven, go to the graphics card. Chosen by the founder on 2026-12-23 over the game's own pictures
+and three other looks.
 Levels before format 13 get plain colours (`PART_COLORS`). From format 16 floors, ceilings, carpets and the low walls beside
 stairs are the game's own (`boards`, `sheet`). From format 17 signs and cracks are left out.
 
@@ -80,10 +82,18 @@ records itself: they come down when it marks the object collapsed (`cutObjects`)
 at the sides. In 120 rounds players crossed a barricade 887 times: 861 after its collapse, 11 after it was removed, 15
 through two knife holes one over the other, none through a whole one (2026-12-22).
 
-**Looks** (`looks.ts`, and `uLook` in `skins.ts`): four simpler ways to draw the level are being tried, so that it does not
-pass for the game: A painted, B flat, C ink, D model. The lines come from a pass over the finished frame: one over the
-distance is straight across any flat surface, so an edge is where it bends. They show only in development builds
-(`VITE_LOOKS=1`); others draw the game's own pictures.
+**Hard breaches** open an even hole centred on the charge (`BREACH_EDGE` in `cuts.ts`): after 103 Hard Breach Charges, 1 of the
+306 hits that later landed on the same reinforcement lay inside a circle of 0.54 m, and they lay all around it from there on.
+S.E.L.M.A. opens about 1.7 by 0.6 m and an Exothermic Charge its box, both checked the same way (2026-12-23).
+
+**Lines** (`looks.ts`) come from a pass over the finished frame: one over the distance is straight across any flat surface, so an
+edge is where it bends.
+
+**Speed.** The level's blocks are joined by material and cut into pieces of about 12,000 triangles (`pieces` in `level.ts`), so what
+is behind the camera is not drawn. On Clubhouse a pixel costs about half of what it did, and 1.2 instead of 2.1 million triangles
+are drawn (2026-12-23). When frames take over 21 ms, `LookPass` draws fewer pixels, down to half along each side; a step that does
+not help is taken back. A level loads in steps and its shaders compile while the screen goes on. The passes that bring old
+rounds up to date wait while a replay is on screen (`store/watching.ts`): each round held the screen for about a tenth of a second.
 
 **Players** (`figure.ts`) are low-poly figures of our own, posed from the replay: stance, lean, aim, aiming down sights,
 sprinting, reloading, shots, vaulting, rappelling, drones and cameras, shields, downed and dead. A pose is a set of joints

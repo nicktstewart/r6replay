@@ -11,6 +11,7 @@ import { playedAt } from '../i18n';
 import { replayRoots, scanReplays, type RecFile, type ReplayFolder, type Root } from './io';
 import { PARALLEL } from './parser';
 import { addRec, isSkipped, knownRecs, loadIndex, refreshSight, refreshStale, saveIndex } from './library';
+import { watching } from './watching';
 
 export const IDLE_MS = 15 * 60_000;
 export const LIVE_MS = 60_000;
@@ -121,12 +122,15 @@ async function scan() {
   set({ live, liveMatch, lastScan: Date.now(), adding: undefined });
 
   // between matches: rounds parsed by an older parser, or whose facts are older, are brought up to date
-  if (!live) {
+  // Each takes the screen for about a tenth of a second, which shows as a stutter in a replay: while one is being
+  // watched they wait for a later scan.
+  const held = () => state.live || watching();
+  if (!live && !watching()) {
     set({ updating: { done: 0 } });
     const onRound = () => set({ updating: { done: (state.updating?.done ?? 0) + 1 } });
-    await refreshStale('mine', { max: 150, shouldStop: () => state.live, onRound });
+    await refreshStale('mine', { max: 150, shouldStop: held, onRound });
     // line of sight and space from the 3D maps, when they are built (about 1.5 s a round)
-    await refreshSight('mine', { max: 150, shouldStop: () => state.live, onRound });
+    await refreshSight('mine', { max: 150, shouldStop: held, onRound });
     set({ updating: undefined });
   }
 }

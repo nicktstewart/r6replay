@@ -28,13 +28,7 @@ export type FeedKind = typeof FEED_KINDS[number];
 const FEED_DEFAULTS: Record<FeedKind, boolean> = { kill: true, down: true, revive: true, defuser: true, gadget: false };
 export const SPEEDS = [0.5, 1, 2, 4, 8, 16];
 
-/** The 3D level's looks: the game's own pictures, then the four being tried. The number is what the materials take. */
-export const LOOKS = [{ id: 0, name: 'Game' }, { id: 2, name: 'A' }, { id: 1, name: 'B' }, { id: 3, name: 'C' }, { id: 4, name: 'D' }] as const;
-/** The four are only in development builds (`VITE_LOOKS=1`) until one is chosen. */
-export const LOOKS_ON = import.meta.env.DEV || import.meta.env.VITE_LOOKS === '1';
-/** While they are tried, each starts on one map. */
-const TRIAL: [RegExp, number][] = [[/club\s?house/iu, 2], [/nighthaven/iu, 1], [/oregon/iu, 3], [/villa/iu, 4]];
-const LOOK_KEY = 'r6replay.viewer.looks', WALLS_KEY = 'r6replay.viewer.walls2d';
+const WALLS_KEY = 'r6replay.viewer.walls2d';
 const LAYER_KEY = 'r6replay.viewer.layers', FEED_KEY = 'r6replay.viewer.feed', MODE_KEY = 'r6replay.viewer.mode', SPEED_KEY = 'r6replay.viewer.speed';
 function stored<T extends object>(key: string, def: T): T {
   try {
@@ -85,14 +79,6 @@ class Session {
   })();
   feed: Record<FeedKind, boolean> = stored(FEED_KEY, FEED_DEFAULTS);
   mode: '2d' | '3d' = (() => { try { return localStorage.getItem(MODE_KEY) === '3d' ? '3d' : '2d'; } catch { return '2d'; } })();
-  private looks: Record<string, number> = (() => { try { return JSON.parse(localStorage.getItem(LOOK_KEY) || '{}') || {}; } catch { return {}; } })();
-  /** The look of the map shown: the one picked for it, else the one it is trying. */
-  get look(): number {
-    if (!LOOKS_ON) return 0;
-    const map = this.S?.mapName ?? '', own = this.looks[map];
-    return LOOKS.some((l) => l.id === own) ? own : TRIAL.find(([re]) => re.test(map))?.[1] ?? 0;
-  }
-  setLook(id: number) { if (this.S) { this.looks = { ...this.looks, [this.S.mapName]: id }; keep(LOOK_KEY, this.looks); this.emit(); } }
   statsOpen = false;
   /** Counts open() calls: the Replays screen knows whether the rounds on show are still the ones it opened. */
   opens = 0;

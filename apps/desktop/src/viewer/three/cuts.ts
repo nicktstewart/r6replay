@@ -182,7 +182,7 @@ const HARD = new Set(['Hard Breach Charge', 'Exothermic Charge', 'X-KAIROS', 'S.
 const BLAST_RADIUS: Record<string, number> = { 'Impact Grenade': 0.75, 'KS79 Lifeline': 0.75, 'Nitro Cell': 0.9, 'Frag Grenade': 0.4, 'Breach Charge': 0.9,
   'Hard Breach Charge': 0.9, 'Exothermic Charge': 1.0, 'Breaching Hammer': 0.6, Claymore: 0.45, 'Cluster Charge': 0.5, 'Breaching Round': 0.7 };
 const CUT_STUDS = 1, CUT_HARD = 2, CUT_SLAB = 4, CUT_FRAME = 8; // CUT_FRAME: a cut on a panel's frame, not its faces
-const HARD_BREACH_DROP = 0.45;
+const BREACH_EDGE = 0.04; // how far a hard breach opens past its ellipsoid input
 const CHUNK_EDGE = 0.2; // how far the game's chunks break past an ellipsoid input's edge
 
 type V3 = { x: number; y: number; z: number };
@@ -436,18 +436,19 @@ function recordCuts(cuts: Cut[], r: any, low: number, C: CutContext) {
       const o = { x: c.position.x, y: c.position.y, z: c.position.z };
       for (const [k, a] of [[0, ax], [1, ay], [2, az]] as [number, V3][]) { o.x += off[k] * s * a.x; o.y += off[k] * s * a.y; o.z += off[k] * s * a.z; }
       const hs = h.map((v) => v * s);
-      // a Hard Breach Charge on a wall opens lower than its inputs (an ellipsoid and six thin rods around the charge):
-      // on Kafe one at 1.34 m left a hole from about 0.15 to 1.7 m in the reinforced kitchen wall (round 2, seen in
-      // the game's replay viewer), centred 0.45 m below it
-      if (!slab && C.S.blasts.some((b) => b.gadget === 'Hard Breach Charge' && Math.abs(b.t - t) < 0.5 &&
-        Math.hypot(b.pos.x - c.position.x, b.pos.y - c.position.y, b.pos.z - c.position.z) < 0.5)) o.z -= HARD_BREACH_DROP;
       if (inp.radius >= Math.hypot(...h) - 0.01) {
         // an ellipsoid: its radius is the distance to the box's corner where a box input's is its largest half size
-        // (Hard Breach, S.E.L.M.A., Ram's BU-GI). The game breaks its edge into chunks that reach past the
-        // ellipsoid: a Hard Breach's 1 m ellipse made a 1.4 m hole on Kafe, a S.E.L.M.A.'s 1.6 by 0.54 m one about
-        // 2 by 1 m. Drawn as its extents on the wall's or floor's plane, grown by the game's smallest chunk (0.2 m).
+        // (Hard Breach, S.E.L.M.A., Ram's BU-GI), drawn as its extents on the wall's or floor's plane. A hard breach
+        // opens it with an even edge, centred on the charge: after 103 Hard Breach Charges, none of the 306 hits that
+        // later landed on the same reinforcement lay within 0.52 m of the charge, and they lay all around it from
+        // 0.53 m on, below it too (2026-12-23). S.E.L.M.A.'s holes are as wide and low as its input the same way.
+        // Weaker ones break into chunks that reach past it, by about the game's smallest chunk.
         const { n, u, v } = pn || slab ? plane : basis(az); // on a reinforcement: the charge's z, out of the wall
         const ext = (d: V3) => Math.hypot(...[ax, ay, az].map((a, i) => hs[i] * (a.x * d.x + a.y * d.y + a.z * d.z)));
+        if (strength >= 1e6) {
+          cuts.push({ t, o, u, v, n, r: ext(u) + BREACH_EDGE, b: ext(v) + BREACH_EDGE, p: 2, depth: Math.max(ext(n), 0.32), kind: 3, flags, discs: [] });
+          continue;
+        }
         cuts.push({ t, o, u, v, n, r: ext(u) + CHUNK_EDGE, r2: ext(v) + CHUNK_EDGE, depth: Math.max(ext(n), 0.32), kind: 4, flags, cell: 0.2, discs: [] });
         continue;
       }

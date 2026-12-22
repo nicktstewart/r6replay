@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { RoundState } from '../model';
 import { floorOf } from '../floors';
 import { cutMaterial, type CutUniforms } from './cuts';
-import { texAt, wearSkins, type Skin } from './skins';
+import { skinColor, wearFlat, type Pictures, type Skin } from './skins';
 
 /** A breakable wall or floor panel of the level (r6-maps): its entity id, shape and bounds. */
 /** `min`, `max`: the panel of studs. `plaster`: how far down and up its plaster goes, often up to a ceiling 0.5 to 1 m
@@ -164,14 +164,15 @@ const LIFT = (() => {
   for (let i = 0; i < 256; i++) t[i] = Math.round(255 * Math.pow(0.17 + 0.79 * Math.pow(i / 255, 1 / 2.2), 2.2));
   return t;
 })();
-export function liftColors(g: THREE.BufferGeometry) {
-  const a = g.attributes.color?.array;
-  if (!(a instanceof Uint8Array)) return;
-  for (let i = 0; i < a.length; i += 4) { a[i] = LIFT[a[i]]; a[i + 1] = LIFT[a[i + 1]]; a[i + 2] = LIFT[a[i + 2]]; }
+export function liftColors(g: THREE.BufferGeometry): Uint8Array {
+  const a = g.attributes.color, out = new Uint8Array(a.count * 4);
+  const lift = (v: number) => LIFT[Math.round(v * 255)];
+  for (let i = 0; i < a.count; i++) { out[i * 4] = lift(a.getX(i)); out[i * 4 + 1] = lift(a.getY(i)); out[i * 4 + 2] = lift(a.getZ(i)); out[i * 4 + 3] = 255; }
+  return out;
 }
 
 /** Soft walls and hatches can be cut open by the round's holes and blasts; glass is see-through. */
-export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUniforms, real = false, skins: { pictures: THREE.CompressedArrayTexture | null } | null = null): THREE.Material {
+export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUniforms, real = false, flat: { shapes: THREE.CompressedArrayTexture | null } | null = null): THREE.Material {
   const color = real ? 0xffffff : PART_COLORS[part] ?? PART_COLORS.structure;
   if (part === 'window') return new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
   const m = new THREE.MeshLambertMaterial({ color, vertexColors: real, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
@@ -183,7 +184,7 @@ export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUni
   else if (part === 'boards') cutMaterial(m, 4, U); // the same, drawn wherever they are: r6-maps found the joists under them
   else cutMaterial(m, 9, U); // furniture, ground: only the drone camera's peek
   if (part === 'decal') { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
-  if (skins) wearSkins(m, skins.pictures);
+  if (flat) wearFlat(m, flat.shapes);
   return m;
 }
 
@@ -191,11 +192,11 @@ export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUni
 // procedurally (that is what its destruction cuts), so the archives hold only the studs and joists inside: without
 // these faces, walls look like bare frames and floors like dark stripes. Each panel is a box over its bounds, all in
 // one mesh per kind, with the cut shader so the round's holes open in them.
-// They wear the game's own picture and paint for that wall or floor, and an outline marks what can be broken open.
+// They wear the colour of the game's picture and paint for that wall or floor, and an outline marks what can be broken open.
 const BARE: Skin = { layer: null, paint: [186, 186, 186], color: [196, 190, 178], repeats: [1, 1] }; // plaster
 const BOARDS: Skin = { ...BARE, color: [134, 112, 88] };
 export const BREAKS = 0xf2a83b; // the outline's colour
-export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: CutUniforms, pictures: THREE.CompressedArrayTexture | null = null): THREE.Group {
+export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: CutUniforms, pictures: Pictures | null = null): THREE.Group {
   const parts: Record<string, { min: number[]; max: number[]; open: number[]; thin: number; sides: [Skin, Skin] }[]> = { soft: [], hatch: [], floor: [] };
   // two panels of studs side by side behind one plaster face: no end walls between them, which would show in its holes
   const faceOf = new Map<string, Panel[]>();
@@ -224,18 +225,16 @@ export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: Cut
   for (const [kind, boxes] of Object.entries(parts)) {
     if (!boxes.length) continue;
     const pos = new Float32Array(boxes.length * 24 * 3), idx = new Uint32Array(boxes.length * 36);
-    const color = new Uint8Array(boxes.length * 24 * 4), tex = new Float32Array(boxes.length * 24 * 4), edge = new Float32Array(boxes.length * 24 * 4);
+    const color = new Uint8Array(boxes.length * 24 * 4), edge = new Float32Array(boxes.length * 24 * 4);
     const unit = new THREE.BoxGeometry(1, 1, 1), up = unit.attributes.position.array, ui = unit.index!.array;
     boxes.forEach((b, n) => {
       for (let i = 0; i < 24; i++) for (let k = 0; k < 3; k++) pos[(n * 24 + i) * 3 + k] = b.min[k] + (up[i * 3 + k] + 0.5) * (b.max[k] - b.min[k]);
       const [p, q] = [0, 1, 2].filter((k) => k !== b.thin); // the axes across the panel
+      const hue = b.sides.map((s) => skinColor(s, pictures)), rim = skinColor({ ...b.sides[1], layer: null }, null);
       for (let i = 0; i < 24; i++) {
         const v = (n * 24 + i) * 3, f = Math.floor(i / 4), face = Math.floor(f / 2) === b.thin; // its broad faces, or the rim
-        const s = face ? b.sides[f % 2 === 0 ? 1 : 0] : b.sides[1];
-        for (let k = 0; k < 3; k++) color[(n * 24 + i) * 4 + k] = Math.round(255 * (s.color[k] / 255) ** 2.2);
-        color[(n * 24 + i) * 4 + 3] = 255;
+        color.set([...(face ? hue[f % 2 === 0 ? 1 : 0] : rim), 255], (n * 24 + i) * 4);
         const [x, y] = [pos[v + p], pos[v + q]];
-        tex.set(texAt(face ? s : null, x, -y), (n * 24 + i) * 4);
         edge.set(face ? [x - b.min[p], b.max[p] - x, y - b.min[q], b.max[q] - y] : [-1, -1, -1, -1], (n * 24 + i) * 4);
       }
       for (let i = 0; i < 36; i++) idx[n * 36 + i] = b.open.includes(Math.floor(i / 6)) ? n * 24 : ui[i] + n * 24;
@@ -244,18 +243,91 @@ export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: Cut
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(color, 4, true));
-    geo.setAttribute('_tex', new THREE.BufferAttribute(tex, 4));
     geo.setAttribute('_edge', new THREE.BufferAttribute(edge, 4));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
     cutMaterial(mat, 0, U);
-    wearSkins(mat, pictures, BREAKS);
+    wearFlat(mat, null, BREAKS);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = `surface ${kind}`;
     g.add(mesh);
   }
   return g;
+}
+
+// ---------- pieces ----------
+
+const PIECE = 12000, PIECE_SPAN = 6;
+export type Block = { pos: Float32Array; idx: ArrayLike<number>; color: Uint8Array | null; tex: Uint16Array | null };
+
+/** The triangles of a block whose corners are `holed` (true) or not, with only the corners they use. */
+export function half(b: Block, holed: Uint8Array, which: boolean): Block | null {
+  const at = new Int32Array(b.pos.length / 3).fill(-1), from: number[] = [], idx: number[] = [];
+  for (let t = 0; t < b.idx.length; t += 3) {
+    if (!!holed[b.idx[t]] !== which) continue;
+    for (let k = 0; k < 3; k++) { const v = b.idx[t + k]; if (at[v] < 0) { at[v] = from.length; from.push(v); } idx.push(at[v]); }
+  }
+  if (!idx.length) return null;
+  const pos = new Float32Array(from.length * 3), color = b.color && new Uint8Array(from.length * 4), tex = which && b.tex ? new Uint16Array(from.length * 4) : null;
+  from.forEach((v, i) => {
+    for (let k = 0; k < 3; k++) pos[i * 3 + k] = b.pos[v * 3 + k];
+    for (let k = 0; k < 4; k++) { if (color) color[i * 4 + k] = b.color![v * 4 + k]; if (tex) tex[i * 4 + k] = b.tex![v * 4 + k]; }
+  });
+  return { pos, idx, color, tex };
+}
+
+/** Joins the blocks drawn with one material, which overlap each other and reach some 70 m across, and cuts the whole into
+ * pieces of about PIECE triangles that lie close together, so that what is behind the camera is not drawn. The pieces
+ * share one set of corners and one list of triangles. */
+export function pieces(blocks: Block[]): { part: Part; geometries: THREE.BufferGeometry[] } {
+  const nv = blocks.reduce((a, b) => a + b.pos.length / 3, 0), nt = blocks.reduce((a, b) => a + b.idx.length / 3, 0);
+  const pos = new Float32Array(nv * 3), all = new Uint32Array(nt * 3);
+  const color = blocks.every((b) => b.color) ? new Uint8Array(nv * 4) : null, tex = blocks.every((b) => b.tex) ? new Uint16Array(nv * 4) : null;
+  let v0 = 0, i0 = 0;
+  for (const b of blocks) {
+    pos.set(b.pos, v0 * 3);
+    if (color) color.set(b.color!, v0 * 4);
+    if (tex) tex.set(b.tex!, v0 * 4);
+    for (let i = 0; i < b.idx.length; i++) all[i0++] = b.idx[i] + v0;
+    v0 += b.pos.length / 3;
+  }
+  const mid = new Float32Array(nt * 3), order = new Uint32Array(nt);
+  for (let t = 0; t < nt; t++) {
+    order[t] = t;
+    const a = all[t * 3] * 3, b = all[t * 3 + 1] * 3, c = all[t * 3 + 2] * 3;
+    for (let k = 0; k < 3; k++) mid[t * 3 + k] = (pos[a + k] + pos[b + k] + pos[c + k]) / 3;
+  }
+  const ranges: [number, number][] = [];
+  const cut = (from: number, to: number) => {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = from; i < to; i++) for (let k = 0; k < 3; k++) { const v = mid[order[i] * 3 + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+    const span = [0, 1, 2].map((k) => hi[k] - lo[k]), axis = span.indexOf(Math.max(...span));
+    if (to - from > PIECE && span[axis] > PIECE_SPAN) {
+      const middle = (lo[axis] + hi[axis]) / 2;
+      let i = from, j = to - 1;
+      while (i <= j) { if (mid[order[i] * 3 + axis] < middle) i++; else { const q = order[i]; order[i] = order[j]; order[j--] = q; } }
+      if (i > from && i < to) { cut(from, i); cut(i, to); return; }
+    }
+    ranges.push([from, to]);
+  };
+  if (nt) cut(0, nt);
+  const idx = new Uint32Array(nt * 3);
+  for (let i = 0; i < nt; i++) for (let k = 0; k < 3; k++) idx[i * 3 + k] = all[order[i] * 3 + k];
+  const at = { position: new THREE.BufferAttribute(pos, 3), index: new THREE.BufferAttribute(idx, 1), color: color && new THREE.BufferAttribute(color, 4, true), tex: tex && new THREE.BufferAttribute(tex, 4) };
+  const geometries = ranges.map(([from, to]) => {
+    const g = new THREE.BufferGeometry(), box = new THREE.Box3(), v = new THREE.Vector3();
+    g.setAttribute('position', at.position);
+    if (at.color) g.setAttribute('color', at.color);
+    if (at.tex) g.setAttribute('_tex', at.tex);
+    g.setIndex(at.index);
+    g.setDrawRange(from * 3, (to - from) * 3);
+    for (let i = from * 3; i < to * 3; i++) box.expandByPoint(v.fromArray(pos, idx[i] * 3));
+    g.boundingBox = box;
+    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    return g;
+  });
+  return { part: { pos, idx }, geometries };
 }
 
 // ---------- rays against the level ----------

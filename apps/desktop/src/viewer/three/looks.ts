@@ -1,14 +1,13 @@
-// The 3D level's look: the game's own pictures, or one of four simpler ones. The surfaces change in their material
-// (skins.ts, by LOOK); this file draws the lines around shapes, over the finished frame.
+// The lines around shapes in the 3D level, drawn over the finished frame (its surfaces are flat colours: skins.ts), and
+// how sharp the frame is drawn: fewer pixels while a graphics card cannot keep up.
 import * as THREE from 'three';
-import { LOOK } from './skins';
 
-/** How strong the lines are, how wide, and whether they are one dark ink or a darker shade of what is under them. */
-const LINES: Record<number, { strength: number; wide: number; ink: boolean }> = {
-  1: { strength: 0.45, wide: 1, ink: false }, 2: { strength: 0.4, wide: 1, ink: false },
-  3: { strength: 0.95, wide: 1.5, ink: true }, 4: { strength: 0.6, wide: 1, ink: true },
-};
-export const BACKDROP: Record<number, number> = { 0: 0x0b1118, 1: 0x12202a, 2: 0x151a24, 3: 0x1b1d1f, 4: 0x24272b };
+const LINE = { strength: 0.45, wide: 1 };
+export const BACKDROP = 0x12202a;
+
+/** Steps of sharpness (the share of the screen's pixels along each side) and of smoothing. */
+const STEPS = [{ scale: 1, samples: 4 }, { scale: 0.85, samples: 4 }, { scale: 0.7, samples: 4 }, { scale: 0.6, samples: 2 }, { scale: 0.5, samples: 2 }];
+const SLOW = 21, FRAMES = 40; // ms a frame may take (about 48 a second) before the next step; frames looked at each time
 
 export class LookPass {
   private target: THREE.WebGLRenderTarget | null = null;
@@ -17,12 +16,12 @@ export class LookPass {
   private camera = new THREE.Camera();
   private mat = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { uColor: { value: null }, uDepth: { value: null }, uPx: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 100 }, uAngle: { value: 0.001 }, uStrength: { value: 0 }, uWide: { value: 1 }, uInk: { value: 0 } },
+    uniforms: { uColor: { value: null }, uDepth: { value: null }, uPx: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 100 }, uAngle: { value: 0.001 }, uStrength: { value: LINE.strength }, uWide: { value: 1 } },
     vertexShader: 'varying vec2 vAt; void main() { vAt = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     // One over the distance runs straight across any flat surface, so where it bends there is an edge or a corner. Many
     // bends close together are leaves or gravel: their lines fade.
     fragmentShader: `varying vec2 vAt;
-uniform sampler2D uColor; uniform highp sampler2D uDepth; uniform vec2 uPx; uniform float uNear, uFar, uAngle, uStrength, uWide, uInk;
+uniform sampler2D uColor; uniform highp sampler2D uDepth; uniform vec2 uPx; uniform float uNear, uFar, uAngle, uStrength, uWide;
 highp float w(vec2 q) { return mix(1.0 / uNear, 1.0 / uFar, texture2D(uDepth, q).x); }
 float bend(vec2 q) {
   highp float c = w(q);
@@ -39,27 +38,64 @@ void main() {
     e *= 1.0 - 0.85 * smoothstep(3.0, 6.0, busy);
     e *= smoothstep(75.0, 22.0, far);
   }
-  gl_FragColor = vec4(mix(color, mix(color * 0.12, vec3(0.006), uInk), e * uStrength), 1.0);
+  gl_FragColor = vec4(mix(color, color * 0.12, e * uStrength), 1.0);
   #include <colorspace_fragment>
 }`,
   });
   constructor() { const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); q.frustumCulled = false; this.scene.add(q); }
 
-  render(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
-    const line = LINES[LOOK.value];
-    if (!line) { this.drop(); r.render(scene, camera); return; }
-    r.getDrawingBufferSize(this.size);
-    if (!this.target || this.target.width !== this.size.x || this.target.height !== this.size.y) {
-      this.drop();
-      this.target = new THREE.WebGLRenderTarget(this.size.x, this.size.y, { samples: 4, type: THREE.HalfFloatType });
-      this.target.depthTexture = new THREE.DepthTexture(this.size.x, this.size.y, THREE.FloatType);
-    }
-    const u = this.mat.uniforms;
-    u.uColor.value = this.target.texture; u.uDepth.value = this.target.depthTexture; u.uPx.value.set(1 / this.size.x, 1 / this.size.y);
+  /** `now`: the frame's time, when it follows another at once (playing, or the camera moving): how fast frames come. */
+  render(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, now: number) {
+    this.pace(now);
+    const scale = this.ready(r), u = this.mat.uniforms;
+    u.uColor.value = this.target!.texture; u.uDepth.value = this.target!.depthTexture; u.uPx.value.set(1 / this.size.x, 1 / this.size.y);
     u.uNear.value = camera.near; u.uFar.value = camera.far; u.uAngle.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.size.y;
-    u.uStrength.value = line.strength; u.uInk.value = line.ink ? 1 : 0; u.uWide.value = line.wide * Math.max(1, r.getPixelRatio() * 0.75);
+    u.uWide.value = LINE.wide * Math.max(1, r.getPixelRatio() * scale * 0.75);
     r.setRenderTarget(this.target); r.render(scene, camera);
     r.setRenderTarget(null); r.render(this.scene, this.camera);
+  }
+
+  /** The frame to draw into, at the step's sharpness. */
+  private ready(r: THREE.WebGLRenderer): number {
+    const { scale, samples } = STEPS[this.step];
+    r.getDrawingBufferSize(this.size).multiplyScalar(scale).round();
+    if (!this.target || this.target.width !== this.size.x || this.target.height !== this.size.y || this.target.samples !== samples) {
+      this.drop();
+      // (eight bits a channel, stored as sRGB so dark colours keep their steps: half the memory traffic of half floats)
+      this.target = new THREE.WebGLRenderTarget(this.size.x, this.size.y, { samples, type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace });
+      this.target.depthTexture = new THREE.DepthTexture(this.size.x, this.size.y, THREE.UnsignedIntType);
+    }
+    return scale;
+  }
+
+  /** Gets a level's shaders ready while the screen goes on, as they will be used: drawn into the target. */
+  compile(r: THREE.WebGLRenderer, what: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene): Promise<unknown> {
+    const before = r.getRenderTarget();
+    this.ready(r);
+    r.setRenderTarget(this.target);
+    const done = r.compileAsync(what, camera, scene);
+    r.setRenderTarget(before);
+    return done;
+  }
+
+  private step = 0;
+  private last = 0;
+  private times: number[] = [];
+  private before: number | null = null; // the usual frame time before the last step down
+  private settled = false;
+  /** Steps the sharpness down while frames come too slowly. A step that does not help is taken back, and that is it: the
+   * time goes elsewhere (or the screen itself is that slow). */
+  private pace(now: number) {
+    const dt = now - this.last;
+    this.last = now;
+    if (this.settled || dt <= 0 || dt > 250) return; // (the first frame after a rest)
+    this.times.push(dt);
+    if (this.times.length < FRAMES) return;
+    const usual = this.times.sort((a, b) => a - b)[FRAMES >> 1];
+    this.times = [];
+    if (this.before !== null && usual > this.before * 0.93) { this.step--; this.settled = true; return; }
+    this.before = null;
+    if (usual > SLOW && this.step < STEPS.length - 1) { this.before = usual; this.step++; }
   }
   private drop() { this.target?.depthTexture?.dispose(); this.target?.dispose(); this.target = null; }
   dispose() { this.drop(); this.mat.dispose(); }

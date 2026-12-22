@@ -8,14 +8,14 @@ import { Icon } from '../ui';
 import { fmtT } from './model';
 import { Map2D } from './Map2D';
 import { Feed, Hud, LayersMenu, MatchStats, Name, PlayerCard, Pop, RoundInfo, RoundsBar, Timeline } from './panels';
-import { droppedFiles, fileSources, useViewer, viewer, LOOKS, LOOKS_ON } from './session';
+import { droppedFiles, fileSources, useViewer, viewer } from './session';
 import { Stage3D } from './Stage3D';
 import { CAMERAS, type Camera, type Ui3D } from './three/api';
 import type { View3D } from './three/View3D';
 import './viewer.css';
+import { setWatching } from '../store/watching';
 
 const CAMERA_LABELS: Record<Camera, string> = { orbit: 'Free', follow: 'Follow', eyes: 'Eyes', drone: 'Drone', top: 'Top' };
-const LOOK_TITLES: Record<number, string> = { 0: "The game's own pictures", 2: 'A, painted: three tones of each colour', 1: 'B, flat: one clean colour for each surface', 3: 'C, ink: drawn with dark lines', 4: 'D, model: pale clay, with what breaks in colour' };
 const CAMERA_TITLES: Record<Camera, string> = {
   orbit: "As in the game's replay: drag to look around, W A S D to move, wheel (or Q and E) down and up, Alt slower, Shift and Ctrl a floor up and down. Double-click a spot to go to it, F to frame the round. V cycles cameras",
   follow: 'Behind the followed player, looking where they aim (click a player to follow). Drag to swing around, wheel for distance, double-click to reset',
@@ -37,6 +37,7 @@ export function Viewer({ title }: { title?: string | null }) {
 
   // playback stops when the viewer leaves the screen
   useEffect(() => () => viewer.pause(), []);
+  useEffect(() => { setWatching(!!S); return () => setWatching(false); }, [!!S]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // keys: Space play, ← → 1 s, , . 0.1 s, [ ] round, 1–9 floor, Esc stop following (the 3D view adds its own)
   useEffect(() => {
@@ -92,8 +93,6 @@ export function Viewer({ title }: { title?: string | null }) {
         {is3d && v3 && ui && <>
           <div className="seg" role="group" aria-label={t('Camera')}>{CAMERAS.map((c) =>
             <button key={c} aria-pressed={ui.camera === c} title={t(CAMERA_TITLES[c])} onClick={() => v3.setCamera(c)}>{t(CAMERA_LABELS[c])}</button>)}</div>
-          {LOOKS_ON && ui.hasModel && <div className="seg" role="group" aria-label={t('Look')} title={t('How the level is drawn. The choice is kept for each map')}>{LOOKS.map((l) =>
-            <button key={l.id} aria-pressed={viewer.look === l.id} title={t(LOOK_TITLES[l.id])} onClick={() => viewer.setLook(l.id)}>{t(l.name)}</button>)}</div>}
           {ui.hasModel && <label className="rv-chk"><input type="checkbox" checked={ui.planUnder} onChange={(e) => v3.setPlanUnder(e.target.checked)} />{t('Floor plan')}</label>}
           <label className="rv-chk" title={t('Players behind walls or on other floors show as outlines')}><input type="checkbox" checked={ui.xray} onChange={(e) => v3.setXray(e.target.checked)} />{t('See through')}</label>
           <button className="rv-btn" title={t('A map model you built from your own game files (.glb). It stays on this computer.')} onClick={() => model.current?.click()}>{t('Map model…')}</button>

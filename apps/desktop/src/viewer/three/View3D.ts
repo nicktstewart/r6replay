@@ -17,13 +17,13 @@ import type { Layers } from '../session';
 import { CAMERAS, type Camera, type DroneInfo, type DroneMode, type Host, type Ui3D } from './api';
 import { boardHit, buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
 import {
-  BREAKS, buildGrid, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, PLATE_LIFT, playerFloorZ, walkGrid,
-  plastered, type Grid, type Panel, type Part,
+  BREAKS, buildGrid, half, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, pieces, PLATE_LIFT, playerFloorZ, walkGrid,
+  plastered, type Block, type Grid, type Panel, type Part,
 } from './level';
 import { BOMB, GadgetModels, gadgetObject, withoutPanes } from './models';
 import { blackMirror, type BoardHit, boardsGeometry, boardsMaterial, deployableShield, KIBA_RADIUS, kibaBarrier, mirrorGlass, REAL_MIRROR, rim, setBreaks, steelTexture, talonShield } from './props';
 import { BACKDROP, LookPass } from './looks';
-import { LOOK, picturesOf } from './skins';
+import { flatten, picturesOf } from './skins';
 import { PlayerBody } from './figure';
 
 
@@ -143,9 +143,11 @@ export class View3D {
   private levelToken = 0;
 
   constructor(private canvas: HTMLCanvasElement, private labels: HTMLDivElement, private host: Host) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, // (LookPass smooths the edges)
+      powerPreference: 'high-performance' });
     this.renderer.localClippingEnabled = true;
-    this.renderer.setClearColor(0x0b1118);
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV; // (asking waits for the compiler)
+    this.renderer.setClearColor(BACKDROP);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8d949c, 2.5));
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);
     sun.position.set(0.4, -0.6, 1);
@@ -1156,9 +1158,7 @@ export class View3D {
       // inside the shown floor (follow, eyes, or flying through a room) the ceiling and skylights stay: only a camera
       // above the floor needs the levels over it cut away
       this.clip.constant = this.levelClip();
-      const look = this.host.state().look;
-      if (LOOK.value !== look) { LOOK.value = look; this.renderer.setClearColor(BACKDROP[look] ?? BACKDROP[0]); }
-      this.lookPass.render(this.renderer, this.scene, this.camera);
+      this.lookPass.render(this.renderer, this.scene, this.camera, now);
       this.emitUi(this.droneInfo(this.placeLabels()));
     }
   };
@@ -1328,6 +1328,9 @@ export class View3D {
   }
 
   private parseModel(buf: ArrayBuffer, name: string): Promise<void> {
+    // in steps with a frame between them, so the screen does not stand still for a second or more
+    const token = this.levelToken, gone = () => this.disposed || token !== this.levelToken;
+    const rest = () => new Promise<void>((f) => { setTimeout(f, 0); });
     return new Promise((resolve) => {
       new GLTFLoader().parse(buf, '', async (gltf) => {
         if (this.disposed) { resolve(); return; }
@@ -1345,11 +1348,11 @@ export class View3D {
         }
         const r6 = json.asset?.extras?.r6maps;
         const pictures = await picturesOf(gltf.parser, r6?.pictures, this.renderer).catch(() => null);
-        if (this.disposed) { resolve(); return; }
-        const mats = new Map<string, THREE.Material>(); // one material per part, flat shaded (the levels carry no normals)
+        await rest();
+        if (gone()) { pictures?.texture?.dispose(); resolve(); return; }
         let hatches = false;
         root.traverse((o) => { if (/breakablehatch/u.test(`${o.name}`.toLowerCase().replace(/[^a-z]/gu, ''))) hatches = true; });
-        const hide: THREE.Object3D[] = [];
+        const hide: THREE.Object3D[] = [], meshes: { m: THREE.Mesh; part: string }[] = [];
         root.traverse((o) => {
           const m = o as THREE.Mesh;
           if (!m.isMesh) return;
@@ -1359,34 +1362,65 @@ export class View3D {
           // are made by the game like a soft wall's plaster. The plate's top lifted 8 cm stands for them (Kafe 3F:
           // plate 8.71 m, joist tops 8.75 m, feet 8.80 m). glTF is Y up, so up is +y here.
           if (part === 'plate' && /ground/u.test(o.name.toLowerCase())) o.position.y += PLATE_LIFT;
-          const own = !!m.geometry.attributes.color, skinned = !!m.geometry.attributes._tex, key = `${part}${own ? '+' : ''}${skinned ? '*' : ''}`;
-          if (!mats.has(key)) mats.set(key, levelMaterial(part, this.clipPlanes, this.U, own, skinned ? { pictures } : null));
-          if (own && !skinned) liftColors(m.geometry);
-          m.material = mats.get(key)!;
-          if (part === 'window') o.renderOrder = 5; // glass after the solid level
+          if (m.geometry.index) meshes.push({ m, part });
         });
         for (const o of hide) o.removeFromParent();
         const ex = json.asset?.extras || {};
-        this.panels = (ex.r6maps && ex.r6maps.panels) || [];
+        const panels: Panel[] = (ex.r6maps && ex.r6maps.panels) || [];
+        root.updateMatrixWorld(true);
+        const raw = levelParts(root); // one for each of `meshes`, in order
+        markRaised(panels, raw, r6?.format ?? 0);
+        await rest();
+        // flat colours, one material per part (the levels carry no normals)
+        const kinds = new Map<string, { part: string; own: boolean; skinned: boolean; blocks: Block[]; holed: boolean }>();
+        const add = (b: Block | null, part: string, own: boolean, skinned: boolean, holed: boolean) => {
+          if (!b) return;
+          const key = `${part} ${own} ${skinned} ${holed}`;
+          if (!kinds.has(key)) kinds.set(key, { part, own, skinned, holed, blocks: [] });
+          kinds.get(key)!.blocks.push(b);
+        };
+        meshes.forEach(({ m, part }, i) => {
+          const a = m.geometry.attributes, own = !!a.color, skinned = own && !!a._tex;
+          if (skinned) {
+            const f = flatten(m.geometry, pictures), b: Block = { ...raw[i], color: f.color, tex: f.tex };
+            if (f.tex) { add(half(b, f.holed, false), part, own, true, false); add(half(b, f.holed, true), part, own, true, true); }
+            else add(b, part, own, true, false);
+          } else add({ ...raw[i], color: own ? liftColors(m.geometry) : null, tex: null }, part, own, false, false);
+        });
+        const level = new THREE.Group(), parts: Part[] = [];
+        for (const k of kinds.values()) {
+          await rest();
+          const { part, geometries } = pieces(k.blocks);
+          const mat = levelMaterial(k.part, this.clipPlanes, this.U, k.own, k.skinned ? { shapes: k.holed ? pictures!.texture : null } : null);
+          parts.push(part);
+          for (const g of geometries) {
+            const x = new THREE.Mesh(g, mat);
+            x.name = k.part;
+            if (k.part === 'window') x.renderOrder = 5; // glass after the solid level
+            level.add(x);
+          }
+        }
+        root.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); });
+        const walls = panelSurfaces(panels.map(plastered), this.clipPlanes, this.U, pictures);
+        level.add(walls);
+        level.updateMatrixWorld(true);
+        level.traverse((o) => { o.matrixAutoUpdate = false; });
+        await this.lookPass.compile(this.renderer, level, this.camera, this.scene).catch(() => {});
+        if (gone()) { clear(level); pictures?.texture?.dispose(); resolve(); return; }
+        this.panels = panels;
         this.objects = new Set(((ex.r6maps && ex.r6maps.objects) || []).map(String));
         this.sheets = new Map(((ex.r6maps && ex.r6maps.sheets) || []).map((x: { entity: string; normal: number[] }) => [String(x.entity), x.normal]));
         this.inputs = (ex.r6maps && ex.r6maps.inputs) || {};
         this.bombs = (ex.r6maps && ex.r6maps.bombs) || [];
-        root.updateMatrixWorld(true);
-        markRaised(this.panels, levelParts(root), r6?.format ?? 0);
-        const slabs = this.panels.filter(isSlab).slice(0, 128);
+        const slabs = panels.filter(isSlab).slice(0, 128);
         slabs.forEach((pn, i) => { this.U.uSlabs.value[2 * i].set(pn.min[0], pn.min[1], pn.min[2], 0); this.U.uSlabs.value[2 * i + 1].set(pn.max[0], pn.max[1], pn.max[2], 0); });
         this.U.uSlabCount.value = slabs.length;
-        const level = new THREE.Group();
-        level.add(root, panelSurfaces(this.panels.map(plastered), this.clipPlanes, this.U, pictures));
-        level.updateMatrixWorld(true);
-        level.traverse((o) => { o.matrixAutoUpdate = false; });
-        const parts = levelParts(level);
+        parts.push(...levelParts(walls));
         this.parts = parts;
         this.grid = null;
         const S = this.host.state().S;
         this.levelFloorZ = S ? levelFloors(S, parts, this.floorZ) : null;
-        if (pictures) level.userData.pictures = pictures;
+        if (pictures?.texture) level.userData.pictures = pictures.texture;
         this.setModel({ name, scene: level });
         (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200)))(() => { if (this.parts === parts) { this.rays(); this.fitBarricades(); } }, { timeout: 2000 });
         resolve();
