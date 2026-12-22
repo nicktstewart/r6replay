@@ -149,7 +149,7 @@ export function App() {
     {id === 'matches' && (watch.live || watch.status === 'adding') && <i className="dot run" title={t('A match is being played')} />}
   </button>;
   const status = watch.live ? t('Match being played') : watch.status === 'adding' && watch.adding ? t('Adding rounds: {done}/{total}', { done: watch.adding.done, total: watch.adding.total })
-    : watch.status === 'scanning' || watch.status === 'starting' ? t('Looking for new replays…') : t('Watching your replays');
+    : watch.status === 'scanning' || watch.status === 'starting' ? t('Looking for new replays…') : watch.updating ? t('Updating older rounds: {n} done', { n: watch.updating.done }) : t('Watching your replays');
 
   const railLabel = rail ? t('Show the sidebar') : t('Fold the sidebar');
 

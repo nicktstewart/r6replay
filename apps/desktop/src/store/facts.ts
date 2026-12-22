@@ -232,6 +232,10 @@ export type RoundFacts = {
   ctl?: number[];       // attackers' share of the building every 10 s of the action phase (r6-sight)
 };
 
+/** A match nobody played against: alone (or with one's own team) in a custom game, to practise or look around. Left out of
+ * Home, the averages and the coaching unless custom games are chosen. */
+export const noOpponents = (m: { rounds: { facts: RoundFacts }[] }) => m.rounds.length > 0 && m.rounds.every((r) => new Set(r.facts.players.map((p) => p.t)).size < 2);
+
 export const TRADE_S = 5;
 export const EARLY_S = 25;
 export const LATE_S = 45;

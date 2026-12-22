@@ -5,6 +5,8 @@ Hard breach holes in 3D have the right size, shape and place.
 Reinforced walls, barricades, Mira's Black Mirrors, Azami's barriers and shields look like themselves in 3D. Black Mirrors are new in 2D too, and Azami's barriers now have their real size there.
 Follow and Eyes in 3D go with a player onto the camera or drone they are watching, and look where they turn it.
 Rugs and display cases are no longer shown as hatches.
+Opening the app twice shows the one already running, and new matches are found while older rounds are still being updated.
+Practice on your own in a custom game no longer counts in Home or your averages.
 Rounds open in 2D unless you last used 3D.
 Soft walls in 3D now reach the ceiling, and bullet holes open where the game opens them.
 Floors, carpets, ceilings and stair panels are all there in 3D, outdoor ground too.

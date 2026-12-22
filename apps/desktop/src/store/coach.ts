@@ -2,7 +2,7 @@
 // matches. Every number is measured from the replays; nothing is guessed by a model. Each metric is compared with
 // the other players of the same rounds (the lobby: people of about the same level) and, when the Tier 1 pack is
 // there, with pro players, and the focus areas (focus.ts) turn clear differences into advice.
-import { PLANT_FACTS, type PlayerFacts, type RoundFacts, type Side } from './facts';
+import { PLANT_FACTS, type PlayerFacts, type RoundFacts, type Side, noOpponents } from './facts';
 import { libraryRev, type Index, type MatchEntry, type RoundEntry, type Space } from './library';
 
 // ------------------------------------------------------------------ caches shared by every screen
@@ -50,7 +50,7 @@ export function typeGroup(m: { type: string; mode: string }, space?: Space): Typ
 
 export type Filter = {
   spaces: Space[];
-  types: TypeGroup[];          // empty: every type but deathmatch
+  types: TypeGroup[];          // empty: every type but deathmatch, and no matches without opponents
   party: 'all' | Party;
   side: 'all' | Side;
   maps: string[];              // empty: every map
@@ -122,7 +122,7 @@ function selectNow(indexes: Partial<Record<Space, Index | null>>, subjectIn: Set
     for (const m of ix.matches) {
       if (!m.rounds.some((r) => r.facts.players.some((p) => subject.has(p.p)))) continue;
       const g = typeGroup(m, space);
-      if (f.types.length ? !f.types.includes(g) : g === 'deathmatch') continue;
+      if (f.types.length ? !f.types.includes(g) : g === 'deathmatch' || noOpponents(m)) continue;
       if (f.maps.length && !f.maps.includes(m.map)) continue;
       if (f.tags.length && !m.tags.some((t) => f.tags.includes(t))) continue;
       entries.push({ m, space });
