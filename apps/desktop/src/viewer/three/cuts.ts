@@ -7,6 +7,7 @@
 // Ported from r6-dissect's viewer/viewer3d.js (MIT, nicktstewart; see NOTICE.md).
 import * as THREE from 'three';
 import type { Gadget, RoundState } from '../model';
+import { MIRROR } from './props';
 import { isHatch, isSlab, type Panel } from './level';
 
 const CUT_W = 1024;
@@ -697,6 +698,16 @@ export function buildCuts(C: CutContext, U: CutUniforms) {
           flags: CUT_STUDS | CUT_SLAB | (hard ? CUT_HARD : 0), discs: [] });
       }
     }
+  }
+  // a Black Mirror's opening goes clean through its wall, straight-edged, 4 s after it is set (the replay's own cut
+  // there breaks in chunks and leaves the far face's edges standing in the glass)
+  for (const g of S.gadgets) {
+    if (g.shield !== 'mirror' || !g.rotation) continue;
+    const q = new THREE.Quaternion(g.rotation[0], g.rotation[1], g.rotation[2], g.rotation[3]);
+    const [u, v, n] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(([x, y, z]) => new THREE.Vector3(x, y, z).applyQuaternion(q));
+    const mid = (MIRROR.front + MIRROR.back) / 2;
+    cuts.push({ t: g.start + 4.2, o: { x: g.pos.x + n.x * mid, y: g.pos.y + n.y * mid, z: g.pos.z + n.z * mid }, u, v, n, r: MIRROR.w / 2 + 0.03, depth: MIRROR.h / 2 + 0.03, kind: 2, half: 0.35,
+      flags: CUT_STUDS | CUT_HARD, discs: [] });
   }
   const damagedWalls = C.hasModel && r ? dropIslands(cuts, C.panels) : [];
   cuts.sort((a, b) => a.t - b.t);

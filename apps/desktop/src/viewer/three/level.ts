@@ -5,11 +5,13 @@ import * as THREE from 'three';
 import type { RoundState } from '../model';
 import { floorOf } from '../floors';
 import { cutMaterial, type CutUniforms } from './cuts';
+import { texAt, wearSkins, type Skin } from './skins';
 
 /** A breakable wall or floor panel of the level (r6-maps): its entity id, shape and bounds. */
 /** `min`, `max`: the panel of studs. `plaster`: how far down and up its plaster goes, often up to a ceiling 0.5 to 1 m
- * over the studs, and `faces`: the ids of its plaster faces, which the replay's cuts name (r6-maps format 14). */
-export type Panel = { entity: string | number; shape: string; min: number[]; max: number[]; raised?: boolean; faces?: (string | number)[]; plaster?: [number, number] };
+ * over the studs, and `faces`: the ids of its plaster faces, which the replay's cuts name (r6-maps format 14). `sides`: what its two sides wear, a wall's towards the lower and the
+ * higher coordinate, a floor's below and above (format 15). */
+export type Panel = { entity: string | number; shape: string; min: number[]; max: number[]; raised?: boolean; faces?: (string | number)[]; plaster?: [number, number]; sides?: [Skin | null, Skin | null] };
 
 /** A soft wall as high as its plaster: what is drawn and cut. Reinforcements cover only the studs' height. */
 export const plastered = (pn: Panel): Panel => (pn.plaster
@@ -23,13 +25,13 @@ export const isSlab = (pn: Panel) => !pn.raised && (pn.shape === 'floor' || pn.s
  * 0.8 m over the floor). A hatch lies flush with the floor around it, so straight down just outside at least two of
  * its edges the level's first surface is near its top; the others are left alone (not drawn as hatch faces, not
  * opened as hatches, not slabs). One pass over the triangles, each checked only against the points near it. */
-export function markRaised(panels: Panel[], parts: Part[]) {
+export function markRaised(panels: Panel[], parts: Part[], format = 0) {
   type Probe = { x: number; y: number; from: number; z: number };
   const near = new Map<number, Probe[]>(), key = (ix: number, iy: number) => (ix + 32768) * 65536 + (iy + 32768);
   const all: { pn: Panel; probes: Probe[] }[] = [];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const pn of panels) {
-    if (pn.shape !== 'hatch' && pn.shape !== 'floor') continue;
+    if (pn.shape !== 'floor' && (pn.shape !== 'hatch' || format >= 15)) continue; // format 15 knows a hatch by its object
     const cx = (pn.min[0] + pn.max[0]) / 2, cy = (pn.min[1] + pn.max[1]) / 2;
     const probes = [[pn.min[0] - 0.3, cy], [pn.max[0] + 0.3, cy], [cx, pn.min[1] - 0.3], [cx, pn.max[1] + 0.3]].map(([x, y]) => ({ x, y, from: pn.max[2] + 0.5, z: -Infinity }));
     all.push({ pn, probes });
@@ -150,13 +152,8 @@ export function partOf(o: THREE.Object3D, levelHasHatches: boolean): string {
 }
 
 export const PLATE_LIFT = 0.08;
-// One colour, one meaning: destructible walls and banisters orange, hatches yellow, glass light blue, furniture and
-// props light brown; reinforcements blue and barricades red (View3D). Everything else, breakable floors included,
-// is grey.
-const PART_COLORS: Record<string, number> = { soft: 0xe5843f, railing: 0xe5843f, hatch: 0xe3c34a, floor: 0x9aa2ac, window: 0xa9d4ee, object: 0xc4a47c, plate: 0x7d8691, boards: 0x9aa2ac, ground: 0x7a838e, structure: 0xa6aeb8 };
-
-/** What wears the game's own colours (r6-maps format 13): everything whose colour does not say how it breaks. */
-const REAL = new Set(['structure', 'ground', 'object', 'boards', 'plate']);
+// For levels without the game's colours (before r6-maps format 13), and glass.
+const PART_COLORS: Record<string, number> = { soft: 0xb8a88f, railing: 0xa08a6c, hatch: 0xa08a6c, floor: 0x9aa2ac, window: 0xa9d4ee, object: 0xc4a47c, plate: 0x7d8691, boards: 0x9aa2ac, ground: 0x7a838e, structure: 0xa6aeb8 };
 
 /** The game's colours lifted for reading: its rooms are lit by lamps the level does not have, so dark wood and paint
  * would be black. Everything moves up into the lighter part of the range and keeps its hue. */
@@ -172,8 +169,7 @@ export function liftColors(g: THREE.BufferGeometry) {
 }
 
 /** Soft walls and hatches can be cut open by the round's holes and blasts; glass is see-through. */
-export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUniforms, own = false): THREE.Material {
-  const real = own && REAL.has(part);
+export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUniforms, real = false, skins: { pictures: THREE.CompressedArrayTexture | null } | null = null): THREE.Material {
   const color = real ? 0xffffff : PART_COLORS[part] ?? PART_COLORS.structure;
   if (part === 'window') return new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
   const m = new THREE.MeshLambertMaterial({ color, vertexColors: real, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
@@ -183,6 +179,7 @@ export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUni
   else if (part === 'structure') cutMaterial(m, 5, U); // panelling and skirting on a soft wall: only inside damaged soft walls
   else if (part === 'boards') cutMaterial(m, 4, U); // the same, drawn wherever they are: r6-maps found the joists under them
   else cutMaterial(m, 9, U); // furniture, ground: only the drone camera's peek
+  if (skins) wearSkins(m, skins.pictures);
   return m;
 }
 
@@ -190,9 +187,12 @@ export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUni
 // procedurally (that is what its destruction cuts), so the archives hold only the studs and joists inside: without
 // these faces, walls look like bare frames and floors like dark stripes. Each panel is a box over its bounds, all in
 // one mesh per kind, with the cut shader so the round's holes open in them.
-const SURFACE_COLORS: Record<string, number> = { soft: 0xe5843f, hatch: 0xe3c34a, floor: 0x8a929c };
-export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: CutUniforms): THREE.Group {
-  const parts: Record<string, { min: number[]; max: number[]; open: number[] }[]> = { soft: [], hatch: [], floor: [] };
+// They wear the game's own picture and paint for that wall or floor, and an outline marks what can be broken open.
+const BARE: Skin = { layer: null, paint: [186, 186, 186], color: [196, 190, 178], repeats: [1, 1] }; // plaster
+const BOARDS: Skin = { ...BARE, color: [134, 112, 88] };
+export const BREAKS = 0xf2a83b; // the outline's colour
+export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: CutUniforms, pictures: THREE.CompressedArrayTexture | null = null): THREE.Group {
+  const parts: Record<string, { min: number[]; max: number[]; open: number[]; thin: number; sides: [Skin, Skin] }[]> = { soft: [], hatch: [], floor: [] };
   // two panels of studs side by side behind one plaster face: no end walls between them, which would show in its holes
   const faceOf = new Map<string, Panel[]>();
   for (const pn of panels) for (const f of pn.faces || []) { const l = faceOf.get(String(f)); if (l) l.push(pn); else faceOf.set(String(f), [pn]); }
@@ -210,25 +210,43 @@ export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: Cut
       if (Math.abs(o.min[a] - pn.max[a]) < 0.05) open.push(2 * a);
       if (Math.abs(o.max[a] - pn.min[a]) < 0.05) open.push(2 * a + 1);
     }
-    parts[kind].push({ min: pn.min.map((v, k) => v - pad[k]), max: pn.max.map((v, k) => v + pad[k]), open });
+    const plain = kind === 'soft' ? BARE : BOARDS, [below, above] = pn.sides ?? [null, null];
+    // a wall painted on one side only has the same plaster on the other; a ceiling says nothing of the floor over it
+    const sides: [Skin, Skin] = kind === 'soft' ? [below ?? above ?? plain, above ?? below ?? plain] : [below ?? plain, above ?? plain];
+    parts[kind].push({ min: pn.min.map((v, k) => v - pad[k]), max: pn.max.map((v, k) => v + pad[k]), open, thin: kind === 'soft' ? 1 - a : 2, sides });
   }
   const g = new THREE.Group();
   g.name = 'panel surfaces';
   for (const [kind, boxes] of Object.entries(parts)) {
     if (!boxes.length) continue;
     const pos = new Float32Array(boxes.length * 24 * 3), idx = new Uint32Array(boxes.length * 36);
+    const color = new Uint8Array(boxes.length * 24 * 4), tex = new Float32Array(boxes.length * 24 * 4), edge = new Float32Array(boxes.length * 24 * 4);
     const unit = new THREE.BoxGeometry(1, 1, 1), up = unit.attributes.position.array, ui = unit.index!.array;
     boxes.forEach((b, n) => {
       for (let i = 0; i < 24; i++) for (let k = 0; k < 3; k++) pos[(n * 24 + i) * 3 + k] = b.min[k] + (up[i * 3 + k] + 0.5) * (b.max[k] - b.min[k]);
+      const [p, q] = [0, 1, 2].filter((k) => k !== b.thin); // the axes across the panel
+      for (let i = 0; i < 24; i++) {
+        const v = (n * 24 + i) * 3, f = Math.floor(i / 4), face = Math.floor(f / 2) === b.thin; // its broad faces, or the rim
+        const s = face ? b.sides[f % 2 === 0 ? 1 : 0] : b.sides[1];
+        for (let k = 0; k < 3; k++) color[(n * 24 + i) * 4 + k] = Math.round(255 * (s.color[k] / 255) ** 2.2);
+        color[(n * 24 + i) * 4 + 3] = 255;
+        const [x, y] = [pos[v + p], pos[v + q]];
+        tex.set(texAt(face ? s : null, x, -y), (n * 24 + i) * 4);
+        edge.set(face ? [x - b.min[p], b.max[p] - x, y - b.min[q], b.max[q] - y] : [-1, -1, -1, -1], (n * 24 + i) * 4);
+      }
       for (let i = 0; i < 36; i++) idx[n * 36 + i] = b.open.includes(Math.floor(i / 6)) ? n * 24 : ui[i] + n * 24;
     });
     unit.dispose();
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(color, 4, true));
+    geo.setAttribute('_tex', new THREE.BufferAttribute(tex, 4));
+    geo.setAttribute('_edge', new THREE.BufferAttribute(edge, 4));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
-    const mat = new THREE.MeshLambertMaterial({ color: SURFACE_COLORS[kind], side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
     cutMaterial(mat, 0, U);
+    wearSkins(mat, pictures, BREAKS);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = `surface ${kind}`;
     g.add(mesh);

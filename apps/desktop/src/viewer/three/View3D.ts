@@ -16,25 +16,26 @@ import type { Layers } from '../session';
 import { CAMERAS, type Camera, type DroneInfo, type DroneMode, type Host, type Ui3D } from './api';
 import { buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
 import {
-  buildGrid, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, PLATE_LIFT, playerFloorZ, walkGrid,
+  BREAKS, buildGrid, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, PLATE_LIFT, playerFloorZ, walkGrid,
   plastered, type Grid, type Panel, type Part,
 } from './level';
+import { blackMirror, boardsGeometry, boardsMaterial, deployableShield, kibaBarrier, rim, steelTexture, talonShield } from './props';
+import { picturesOf } from './skins';
 
 
 const DRONE_EYE = 0.12; // the drone camera over the drone's recorded position, metres
 const DRONE_FOV = 78, VIEW_FOV = 55, OVER_FOV = 65;
 const EYE = { stand: 1.62, crouch: 1.05, prone: 0.35 };
-const FORTIFY_SIZE: Record<string, [number, number, number]> = { // metres: width, height, thickness (entities.md: anchors)
+const FORTIFY_SIZE: Record<string, [number, number, number]> = {
   reinforcement: [1.15, 2.5, 0.4], // thicker than the panel so it shows on both faces of the wall
-  'hatch reinforcement': [1.2, 1.2, 0.3],
+  'hatch reinforcement': [2.2, 2.2, 0.3],
   barricade: [1.2, 2.2, 0.04],
-  'hatch cover': [1.2, 1.2, 0.04],
+  'hatch cover': [2.2, 2.2, 0.04],
 };
-const COLORS = { reinforcement: 0x4a86d4, barricade: 0xc0503c, hole: 0x111111, floorHole: 0x000000, shield: 0x3b4656, kiba: 0xe4edf7 };
-/** Cover players fight from, in metres (width, thickness, height): the shield's own axes are x across, y the way it
- * faces (its owner's view when set down), z up, from its anchor on the floor. A Kiba Barrier is a lump of foam
- * around its anchor (the replay's rotation of it is not read yet). */
-const COVER_SIZE = { deployable: [1.05, 0.08, 0.95], talon: [1.0, 0.06, 1.3], kiba: [1.3, 1.3, 1.3] } as const;
+const COLORS = { hole: 0x111111, floorHole: 0x000000, shield: 0x3b4656 };
+/** Cover players fight from, in metres (width, height): the shield's own axes are x across, y the way it faces (its
+ * owner's view when set down), z up, from its anchor on the floor. */
+const COVER_SIZE = { deployable: [1.05, 0.95], talon: [1.0, 1.3] } as const;
 /** Carried shields (width, height) in front of the player, and Le Roc extended. */
 const CARRIED = { up: [0.62, 1.0], extended: [0.8, 1.85] } as const;
 const DRONE_MODE_KEY = 'r6replay.viewer.droneMode', XRAY_KEY = 'r6replay.viewer.xray', PLAN_UNDER_KEY = 'r6replay.viewer.planUnder';
@@ -82,7 +83,7 @@ export class View3D {
   private levelFloorZ: number[] | null = null;
   private floorMeshes: FloorMesh[] = [];
   private holes: { mesh: THREE.Mesh; t: number }[] = [];
-  private fortify: { mesh: THREE.Mesh; g: Gadget }[] = [];
+  private fortify: { mesh: THREE.Object3D; g: Gadget }[] = [];
   private covers: { obj: THREE.Object3D; g: Gadget }[] = [];
   private players = new Map<string, Figure>();
   private shots: THREE.LineSegments | null = null;
@@ -130,7 +131,7 @@ export class View3D {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.localClippingEnabled = true;
     this.renderer.setClearColor(0x0b1118);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x404850, 2.2));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8d949c, 2.5));
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);
     sun.position.set(0.4, -0.6, 1);
     this.scene.add(sun);
@@ -390,24 +391,17 @@ export class View3D {
     // reinforcements and barricades: oriented panels (anchors measured on Y11S4 exports: reinforcements at the
     // floor, barricades at the top of the opening; the object's own axes are Y up)
     for (const g of S.gadgets) {
-      if (!g.fortify || !g.rotation) continue;
+      if (!g.fortify) continue;
       const size = FORTIFY_SIZE[g.type];
-      if (!size) continue;
-      const [w, h0, d] = size;
-      const isBarricade = g.type === 'barricade' || g.type === 'hatch cover';
-      const q = new THREE.Quaternion(g.rotation[0], g.rotation[1], g.rotation[2], g.rotation[3]);
+      if (!size || (!g.rotation && !/hatch/u.test(g.type))) continue; // (hatch covers come without a rotation: they lie flat)
+      const q = g.rotation ? new THREE.Quaternion(g.rotation[0], g.rotation[1], g.rotation[2], g.rotation[3]) : new THREE.Quaternion();
       if (g.type === 'barricade') {
         const fz = this.floorZ[floorOf(S, g.pos.z - 1.2)] ?? g.pos.z - 2.2;
         const above = g.pos.z - fz;
-        const h = above > 2.35 ? 1.45 : Math.max(1, Math.min(2.4, above)); // windows sit higher than doors
-        const gg = new THREE.BoxGeometry(w, h, d);
-        gg.translate(0, -h / 2, 0);
-        this.addFortify(gg, q, g, COLORS.barricade, 0.75);
-      } else {
-        const geo = new THREE.BoxGeometry(w, h0, d);
-        geo.translate(0, isBarricade ? -h0 / 2 : h0 / 2, 0);
-        this.addFortify(geo, q, g, isBarricade ? COLORS.barricade : COLORS.reinforcement, 0.92);
-      }
+        // until the level says how tall the opening is (fitBarricades); windows' widths are 1.41 and 2.6 m
+        this.addBoards(g, q, g.width ?? size[0], g.width === 1.412 || above > 2.6 ? 1.45 : Math.max(1, Math.min(2.5, above)));
+      } else if (g.type === 'hatch cover') this.addBoards(g, new THREE.Quaternion(), size[0], size[1]);
+      else this.addSteel(g, q, size);
     }
 
     // players
@@ -448,6 +442,7 @@ export class View3D {
     if (!this.framed) this.frameRound();
     this.applyFloors();
     this.fitFortify();
+    if (this.grid) this.fitBarricades(); // (else once the level's rays are ready)
     this.rebuildCuts();
   }
 
@@ -496,31 +491,26 @@ export class View3D {
     return mesh;
   }
 
-  /** A deployable shield, a Talon-8 or a Kiba Barrier: solid cover outlined in its owner's team colour, so who can
+  /** A deployable shield, a Talon-8, a Kiba Barrier or a Black Mirror, edged in its owner's team colour, so who can
    * fight from behind it reads at a glance. */
   private addCover(S: RoundState, g: Gadget) {
-    const kind = g.shield!;
-    const [w, d, h] = COVER_SIZE[kind];
-    const clippingPlanes = this.clipPlanes;
-    const geo = kind === 'kiba' ? new THREE.IcosahedronGeometry(0.5, 1).scale(w, d, h) : new THREE.BoxGeometry(w, d, h).translate(0, 0, h / 2);
-    const team = new THREE.Color(colorOf(S, g.owner));
-    const mat = new THREE.MeshLambertMaterial({
-      color: new THREE.Color(kind === 'kiba' ? COLORS.kiba : COLORS.shield).lerp(team, kind === 'kiba' ? 0.25 : 0.5),
-      transparent: kind === 'talon', opacity: kind === 'talon' ? 0.5 : 1, clippingPlanes,
-    });
-    const obj = new THREE.Mesh(geo, mat);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: team.clone().lerp(new THREE.Color(0xffffff), 0.45), clippingPlanes }));
-    obj.add(edges);
-    if (kind !== 'kiba' && g.rotation) obj.quaternion.set(g.rotation[0], g.rotation[1], g.rotation[2], g.rotation[3]);
+    const team = new THREE.Color(colorOf(S, g.owner)), clip = this.clipPlanes;
+    const obj = g.shield === 'mirror' ? blackMirror(team, clip) : g.shield === 'kiba' ? kibaBarrier(team, clip)
+      : g.shield === 'talon' ? talonShield(...COVER_SIZE.talon, team, clip) : deployableShield(...COVER_SIZE.deployable, team, clip);
+    if (g.rotation) obj.quaternion.set(g.rotation[0], g.rotation[1], g.rotation[2], g.rotation[3]);
     obj.position.set(g.pos.x, g.pos.y, g.pos.z);
     obj.visible = false;
     this.roundGroup.add(obj);
     this.covers.push({ obj, g });
   }
 
-  private addFortify(geo: THREE.BufferGeometry, q: THREE.Quaternion, g: Gadget, color: number, opacity: number) {
-    const mat = new THREE.MeshLambertMaterial({ color, transparent: opacity < 1, opacity, clippingPlanes: this.clipPlanes });
-    if (g.type === 'reinforcement' || g.type === 'hatch reinforcement') cutMaterial(mat, 1, this.U); // blasts open them
+  /** Reinforced walls and hatches: the game's ribbed steel in a red frame. Hard breaches open them. */
+  private addSteel(g: Gadget, q: THREE.Quaternion, [w, h, d]: [number, number, number]) {
+    const hatch = g.type === 'hatch reinforcement';
+    const geo = new THREE.BoxGeometry(w, h, d);
+    if (!hatch) geo.translate(0, h / 2, 0);
+    const mat = new THREE.MeshLambertMaterial({ map: steelTexture(hatch), clippingPlanes: this.clipPlanes });
+    cutMaterial(mat, 1, this.U);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.quaternion.copy(q);
     mesh.position.set(g.pos.x, g.pos.y, g.pos.z);
@@ -530,13 +520,54 @@ export class View3D {
     this.fortify.push({ mesh, g });
   }
 
+  /** A barricade over a doorway, a window or a hatch: boards, edged in the colour of what breaks. */
+  private addBoards(g: Gadget, q: THREE.Quaternion, w: number, h: number) {
+    const group = new THREE.Group();
+    group.add(new THREE.Mesh(boardsGeometry(w, h), boardsMaterial(this.clipPlanes)), rim(w, h, BREAKS, this.clipPlanes));
+    group.quaternion.copy(q);
+    group.position.set(g.pos.x, g.pos.y, g.pos.z);
+    if (g.type === 'hatch cover') group.position.y += h / 2; // hung from its middle
+    group.visible = false;
+    group.userData.size = [w, h];
+    this.roundGroup.add(group);
+    this.fortify.push({ mesh: group, g });
+  }
+
+  /** Makes each doorway's and window's barricade as tall as the opening of the level it hangs in: straight down from
+   * its top edge to the sill or the floor, at five places across it (a window's bars stop some). */
+  private fitBarricades() {
+    const grid = this.rays();
+    if (!grid) return;
+    const down = new THREE.Vector3(0, 0, -1), o = new THREE.Vector3();
+    for (const f of this.fortify) {
+      if (f.g.type !== 'barricade') continue;
+      const [w, h] = f.mesh.userData.size as [number, number];
+      const reach: number[] = [];
+      for (const k of [-0.4, -0.2, 0.03, 0.2, 0.4]) {
+        o.set(k * w, -0.12, 0).applyQuaternion(f.mesh.quaternion).add(f.mesh.position);
+        const d = walkGrid(o, down, 3.2, grid, 1e6);
+        if (d !== null && d > 0.4) reach.push(d + 0.12);
+      }
+      if (!reach.length) continue;
+      const tall = reach.sort((a, b) => a - b)[Math.floor(reach.length / 2)];
+      if (Math.abs(tall - h) < 0.03) continue;
+      const [boards, edge] = f.mesh.children as THREE.Mesh[];
+      boards.geometry.dispose(); edge.geometry.dispose();
+      boards.geometry = boardsGeometry(w, tall);
+      const line = rim(w, tall, BREAKS, this.clipPlanes);
+      edge.geometry = line.geometry;
+      (line.material as THREE.Material).dispose();
+      f.mesh.userData.size = [w, tall];
+    }
+    this.dirty = true;
+  }
+
   /** Sizes each reinforcement to the wall panel (or hatch) of the level it sits on: the replay gives only its anchor,
    * and panels differ (1.6 to 2.4 m wide, 3 m tall). Without a level, the replay's own shape is kept. */
   private fitFortify() {
     for (const f of this.fortify) {
-      const g = f.g, own = f.mesh.userData.own as { geo: THREE.BufferGeometry; q: THREE.Quaternion; pos: THREE.Vector3 } | undefined;
-      const kind = g.type === 'reinforcement' ? 'wall' : g.type === 'hatch reinforcement' ? 'floor' : null;
-      if (!kind || !own) continue;
+      const g = f.g, kind = g.type === 'reinforcement' ? 'wall' : /hatch/u.test(g.type) ? 'hatch' : null;
+      if (!kind) continue;
       let best: { pn: Panel; out: number } | null = null;
       const gp = [g.pos.x, g.pos.y, g.pos.z];
       for (const pn of this.panels) {
@@ -544,18 +575,27 @@ export class View3D {
         const out = [0, 1, 2].reduce((a, k) => a + Math.max(pn.min[k] - gp[k], 0, gp[k] - pn.max[k]) ** 2, 0);
         if (out < 0.3 * 0.3 && (!best || out < best.out)) best = { pn, out };
       }
-      if (f.mesh.geometry !== own.geo) f.mesh.geometry.dispose();
-      if (!best) {
-        f.mesh.geometry = own.geo; f.mesh.quaternion.copy(own.q); f.mesh.position.copy(own.pos);
+      if (g.type === 'hatch cover') {
+        if (best) f.mesh.position.set((best.pn.min[0] + best.pn.max[0]) / 2, best.pn.max[1], best.pn.max[2] + 0.04);
         continue;
       }
-      const { min, max } = best.pn;
-      const e = [0, 1, 2].map((k) => max[k] - min[k]);
-      const thin = e[0] < e[1] ? 0 : 1; // the wall's thickness axis
-      const size = kind === 'wall' ? e.map((v, k) => (k === thin ? v + 0.1 : v + 0.02)) : [e[0] + 0.02, e[1] + 0.02, Math.max(0.12, e[2] + 0.1)];
-      f.mesh.geometry = new THREE.BoxGeometry(size[0], size[1], size[2]);
-      f.mesh.quaternion.identity();
-      f.mesh.position.set((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+      const mesh = f.mesh as THREE.Mesh, own = mesh.userData.own as { geo: THREE.BufferGeometry; q: THREE.Quaternion; pos: THREE.Vector3 };
+      if (mesh.geometry !== own.geo) mesh.geometry.dispose();
+      if (!best) {
+        mesh.geometry = own.geo; mesh.quaternion.copy(own.q); mesh.position.copy(own.pos);
+        continue;
+      }
+      const { min, max } = best.pn, e = [0, 1, 2].map((k) => max[k] - min[k]);
+      if (kind === 'wall') { // built x along the wall, y up, z through it, so the steel's ribs lie level
+        const thin = e[0] < e[1] ? 0 : 1;
+        mesh.geometry = new THREE.BoxGeometry(e[1 - thin] + 0.02, e[2] + 0.02, e[thin] + 0.1);
+        const up = new THREE.Vector3(0, 0, 1), along = thin === 0 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+        mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, up, along.clone().cross(up)));
+      } else {
+        mesh.geometry = new THREE.BoxGeometry(e[0] + 0.02, e[1] + 0.02, Math.max(0.12, e[2] + 0.1));
+        mesh.quaternion.identity();
+      }
+      mesh.position.set((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
     }
   }
 
@@ -1189,7 +1229,7 @@ export class View3D {
 
   private parseModel(buf: ArrayBuffer, name: string): Promise<void> {
     return new Promise((resolve) => {
-      new GLTFLoader().parse(buf, '', (gltf) => {
+      new GLTFLoader().parse(buf, '', async (gltf) => {
         if (this.disposed) { resolve(); return; }
         const root = gltf.scene;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1203,6 +1243,9 @@ export class View3D {
           // r6-maps writes ordinary glTF (Y up): the replay's (x, y, z) as (x, z, -y)
           root.rotation.x = Math.PI / 2;
         }
+        const r6 = json.asset?.extras?.r6maps;
+        const pictures = await picturesOf(gltf.parser, r6?.pictures, this.renderer).catch(() => null);
+        if (this.disposed) { resolve(); return; }
         const mats = new Map<string, THREE.Material>(); // one material per part, flat shaded (the levels carry no normals)
         let hatches = false;
         root.traverse((o) => { if (/breakablehatch/u.test(`${o.name}`.toLowerCase().replace(/[^a-z]/gu, ''))) hatches = true; });
@@ -1216,9 +1259,9 @@ export class View3D {
           // are made by the game like a soft wall's plaster. The plate's top lifted 8 cm stands for them (Kafe 3F:
           // plate 8.71 m, joist tops 8.75 m, feet 8.80 m). glTF is Y up, so up is +y here.
           if (part === 'plate' && /ground/u.test(o.name.toLowerCase())) o.position.y += PLATE_LIFT;
-          const own = !!m.geometry.attributes.color, key = `${part}${own ? '+' : ''}`;
-          if (!mats.has(key)) mats.set(key, levelMaterial(part, this.clipPlanes, this.U, own));
-          if (own) liftColors(m.geometry);
+          const own = !!m.geometry.attributes.color, skinned = !!m.geometry.attributes._tex, key = `${part}${own ? '+' : ''}${skinned ? '*' : ''}`;
+          if (!mats.has(key)) mats.set(key, levelMaterial(part, this.clipPlanes, this.U, own, skinned ? { pictures } : null));
+          if (own && !skinned) liftColors(m.geometry);
           m.material = mats.get(key)!;
           if (part === 'window') o.renderOrder = 5; // glass after the solid level
         });
@@ -1228,12 +1271,12 @@ export class View3D {
         this.objects = new Set(((ex.r6maps && ex.r6maps.objects) || []).map(String));
         this.inputs = (ex.r6maps && ex.r6maps.inputs) || {};
         root.updateMatrixWorld(true);
-        markRaised(this.panels, levelParts(root));
+        markRaised(this.panels, levelParts(root), r6?.format ?? 0);
         const slabs = this.panels.filter(isSlab).slice(0, 128);
         slabs.forEach((pn, i) => { this.U.uSlabs.value[2 * i].set(pn.min[0], pn.min[1], pn.min[2], 0); this.U.uSlabs.value[2 * i + 1].set(pn.max[0], pn.max[1], pn.max[2], 0); });
         this.U.uSlabCount.value = slabs.length;
         const level = new THREE.Group();
-        level.add(root, panelSurfaces(this.panels.map(plastered), this.clipPlanes, this.U));
+        level.add(root, panelSurfaces(this.panels.map(plastered), this.clipPlanes, this.U, pictures));
         level.updateMatrixWorld(true);
         level.traverse((o) => { o.matrixAutoUpdate = false; });
         const parts = levelParts(level);
@@ -1241,14 +1284,16 @@ export class View3D {
         this.grid = null;
         const S = this.host.state().S;
         this.levelFloorZ = S ? levelFloors(S, parts, this.floorZ) : null;
+        if (pictures) level.userData.pictures = pictures;
         this.setModel({ name, scene: level });
-        (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200)))(() => { if (this.parts === parts) this.rays(); }, { timeout: 2000 });
+        (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200)))(() => { if (this.parts === parts) { this.rays(); this.fitBarricades(); } }, { timeout: 2000 });
         resolve();
       }, (err) => { this.host.status(`${(err as unknown as Error).message || err}`); resolve(); });
     });
   }
 
   private setModel(m: { name: string; scene: THREE.Object3D } | null) {
+    (this.model?.scene.userData.pictures as THREE.Texture | undefined)?.dispose();
     clear(this.mapGroup);
     if (!m) { this.grid = null; this.parts = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.inputs = {}; this.U.uSlabCount.value = 0; }
     this.model = m;

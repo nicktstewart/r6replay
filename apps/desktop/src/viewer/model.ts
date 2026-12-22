@@ -64,8 +64,10 @@ export type Ev = {
 export type Gadget = {
   type: string; owner: string; start: number; end: number; removed: boolean; pos: { x: number; y: number; z: number; yaw: number };
   rotation: number[] | null; samples: { t: number; x: number; y: number; z: number; yaw: number }[] | null; fortify: boolean; drone: boolean; floor?: number;
-  /** Cover a player can fight from: a deployable shield, Osa's Talon-8, Azami's Kiba Barrier. */
-  shield?: 'deployable' | 'talon' | 'kiba';
+  /** Cover a player can fight from: a deployable shield, Osa's Talon-8, Azami's Kiba Barrier, Mira's Black Mirror. */
+  shield?: 'deployable' | 'talon' | 'kiba' | 'mirror';
+  /** A barricade's width in metres: its doorway's or window's. */
+  width?: number;
 };
 export type Pos = { x: number; y: number; z: number };
 export type Ping = { t: number; kind: string; player: string; pos: Pos; floor?: number };
@@ -229,6 +231,13 @@ export function yawOf(q: number[] | null | undefined): number | null {
   return Math.hypot(fx, fy) < 1e-6 ? null : (Math.atan2(fy, fx) * 180) / Math.PI;
 }
 
+/** The way an object's own z axis points: out of the wall for a Black Mirror, across a Kiba Barrier's disc. */
+export function facingOf(q: number[] | null | undefined): [number, number, number] | null {
+  if (!q) return null;
+  const [x, y, z, w] = q;
+  return [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
+}
+
 /** A drone sample without a rotation keeps the facing before it. Exports made before r6-dissect carried the facing
  * forward write 0 there (an exact 0 from a real rotation is rare enough to read the same way). */
 function fillYaw(samples: { yaw: number }[], placed: number | null) {
@@ -284,7 +293,9 @@ function buildGadgets(round: Raw): Gadget[] {
     // its owner's Deployable Shield action within 2 s
     const placedAt = e.placed?.time;
     const deployable = e.kind === 150 && Number.isFinite(placedAt) && placings.some((x) => x.who === e.owner && Math.abs(x.t - placedAt) < 2);
-    const type: string | undefined = deployable ? 'Deployable Shield' : e.type;
+    // r6-dissect calls Mira's mirror by her name alone: kind 146 (her "Mira effect" is what falls out of the wall)
+    const mirror = e.kind === 146 && e.type === 'Mira gadget';
+    const type: string | undefined = deployable ? 'Deployable Shield' : mirror ? 'Black Mirror' : e.type;
     if (!type || type === 'dropped weapon') continue;
     const start = (e.placed || e.spawned || {}).time;
     // lastSeen is only the last position update (a static object sends one): an object stays until removed
@@ -301,7 +312,7 @@ function buildGadgets(round: Raw): Gadget[] {
     const last = samples[samples.length - 1];
     out.push({
       type, owner: e.owner || e.ownerGuess || '', start, end: endT == null ? Infinity : endT,
-      shield: deployable ? 'deployable' : type === 'Talon-8 Shield' ? 'talon' : type === 'Kiba Barrier' ? 'kiba' : undefined,
+      shield: deployable ? 'deployable' : type === 'Talon-8 Shield' ? 'talon' : type === 'Kiba Barrier' ? 'kiba' : mirror ? 'mirror' : undefined, width: e.width || undefined,
       removed: !!e.removed, pos: { x: p.x, y: p.y, z: p.z, yaw: (deployable || /shield/iu.test(type)) && placedYaw != null ? placedYaw : last ? last.yaw : placedYaw ?? 0 }, rotation: e.rotation || null,
       // drones keep their path even when they only turn on the spot: the drone camera looks where they face
       samples: moving || (drone && samples.length > 1) ? samples : null, fortify: FORTIFY_TYPES.has(e.type), drone,

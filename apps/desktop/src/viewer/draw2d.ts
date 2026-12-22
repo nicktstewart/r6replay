@@ -6,7 +6,7 @@ import { t } from '../i18n';
 import { floorOf, floorSize } from './floors';
 import {
   actionAt, colorOf, EFFECT_SECONDS, firstAfter, fmtT, gadgetPos, GAITS, HAND_ACTIONS, KILL_LINE_SECONDS, PING_SECONDS, sampleAt,
-  shieldAt, SHOT_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, VIEW_ACTIONS,
+  facingOf, shieldAt, SHOT_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, VIEW_ACTIONS,
   type Action, type At, type Floor, type Gadget, type Player, type RoundState, type Status,
 } from './model';
 import type { Layers } from './session';
@@ -332,9 +332,9 @@ export function drawMap(ctx: CanvasRenderingContext2D, dpr: number, w: number, h
 }
 
 /** Metres across of placed cover (as in the 3D view) and of a carried shield, up or extended. */
-const COVER_WIDTH = { deployable: 1.05, talon: 1.0, kiba: 1.3 };
+const COVER_WIDTH = { deployable: 1.05, talon: 1.0, kiba: 2.3, mirror: 1.46 };
 const CARRIED_WIDTH = { up: 0.62, extended: 0.8 };
-const COVER_NAMES = { deployable: 'Deployable Shield', talon: 'Talon-8 Shield', kiba: 'Kiba Barrier' };
+const COVER_NAMES = { deployable: 'Deployable Shield', talon: 'Talon-8 Shield', kiba: 'Kiba Barrier', mirror: 'Black Mirror' };
 
 /** A bar across a point: the shields' faces, seen from above, in their owner's team colour over a dark edge. */
 function shieldBar(ctx: CanvasRenderingContext2D, floor: Floor, x: number, y: number, yawDeg: number, width: number, color: string, thick: number) {
@@ -349,14 +349,23 @@ function shieldBar(ctx: CanvasRenderingContext2D, floor: Floor, x: number, y: nu
   ctx.lineCap = 'butt';
 }
 
-/** Cover players fight from: deployable shields, Talon-8s and Kiba Barriers, always on (they decide gunfights). */
+/** Cover players fight from: deployable shields, Talon-8s, Kiba Barriers and Black Mirrors, always on (they decide gunfights). */
 function drawCovers(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, fi: number, px: number, at: number,
   hit: (x: number, y: number, r: number, tip: Rich[], player?: string) => void) {
   for (const g of S.gadgets as Gadget[]) {
     if (!g.shield || at < g.start || at > g.end || floorOf(S, g.pos.z) !== fi) continue;
     const c = colorOf(S, g.owner);
     const [x, y] = worldToImage(floor, g.pos.x, g.pos.y);
-    if (g.shield === 'kiba') {
+    const out = g.shield === 'kiba' || g.shield === 'mirror' ? facingOf(g.rotation) : null;
+    if (out && Math.hypot(out[0], out[1]) > 0.5) { // upright, on a wall: seen from above, a bar along it
+      const yaw = (Math.atan2(out[1], out[0]) * 180) / Math.PI;
+      shieldBar(ctx, floor, g.pos.x, g.pos.y, yaw + 90, COVER_WIDTH[g.shield], c, (g.shield === 'mirror' ? 5 : 7) * px);
+      if (g.shield === 'mirror') { // black glass between its team-coloured ends, and a tick on the side it is looked through from
+        shieldBar(ctx, floor, g.pos.x, g.pos.y, yaw + 90, COVER_WIDTH.mirror * 0.7, '#0b0f14', 3 * px);
+        const [x1, y1] = worldToImage(floor, g.pos.x + out[0] * 0.6, g.pos.y + out[1] * 0.6);
+        ctx.strokeStyle = c; ctx.lineWidth = 2 * px; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x1, y1); ctx.stroke();
+      }
+    } else if (g.shield === 'kiba') {
       const [x1] = worldToImage(floor, g.pos.x + COVER_WIDTH.kiba / 2, g.pos.y);
       const r = Math.max(5 * px, Math.abs(x1 - x));
       ctx.fillStyle = 'rgba(228,237,247,.85)'; ctx.strokeStyle = c; ctx.lineWidth = 2.5 * px;

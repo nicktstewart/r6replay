@@ -12,7 +12,7 @@ code is ported from r6-dissect's own viewer (MIT, see [NOTICE.md](../NOTICE.md))
 | `floors.ts` | floor plans: r6-dissect's calibration (`public/r6-dissect/calibration.json`), plans drawn from the user's 3D level (`maps_plans`, desktop), published plans (siegemaps), or a 5 m grid |
 | `session.ts` | the open rounds, the round shown and playback, outside React so the screen finds the same moment when the user comes back |
 | `draw2d.ts`, `Map2D.tsx` | the 2D map on a canvas, with hover tips |
-| `three/` | the 3D view (desktop only, loaded on first use): `View3D.ts` the scene and cameras, `level.ts` the user's level and rays against it, `cuts.ts` the round's destruction cut into the level by a shader |
+| `three/` | the 3D view (desktop only, loaded on first use): `View3D.ts` the scene and cameras, `level.ts` the user's level and rays against it, `cuts.ts` the round's destruction cut into the level by a shader, `skins.ts` the game's pictures on its surfaces, `props.ts` what players put up |
 | `Viewer.tsx`, `panels.tsx`, `viewer.css` | the screen: the match and its rounds, scoreboard, floors, layers (with what the marks mean), kill feed, player card, drone panel, match stats, timeline (which team had more players alive, behind the scrubber) |
 
 Rounds arrive from the library (`store/viewer.ts` `openInViewer`) or as files dropped on the viewer (`.json`
@@ -28,10 +28,23 @@ between the clean and detailed plans drawn from the user's level and the publish
 
 ## 3D (desktop app)
 
-Rounds open in 2D unless the user last used 3D. The level's surfaces wear the game's own colours (r6-maps format 13: the
-average of each material's texture), lifted because the level has no lamps (`liftColors`). What can be broken keeps a
-colour that says how: soft walls and banisters orange, hatches yellow, glass light blue; reinforcements are blue and
-barricades red.
+Rounds open in 2D unless the user last used 3D.
+
+**Surfaces** wear the game's own pictures and paint, soft walls and breakable floors included (r6-maps format 15,
+`skins.ts`): each vertex names a layer of one compressed texture array and a paint, and overlays (signs, cracks, leaves)
+are cut out where their picture ends. Without the graphics card's S3TC support a surface shows its average colour.
+Levels before format 13 get plain colours (`PART_COLORS`).
+
+**What can be broken** wears no colour of its own: an amber outline (`BREAKS`) runs round every soft wall panel, hatch and
+barricade.
+
+**What players put up** is built in `props.ts` from simple shapes, nothing from the game: reinforcements in ribbed steel
+with a red frame, sized to their panel; barricades as boards, as wide as the replay says and as tall as the level's
+opening (`fitBarricades`); deployable shields and Talon-8s. In their owner's team colour:
+- Black Mirrors (r6-dissect's "Mira gadget", kind 146): clear from the side Mira set them from (their own +z), black
+  from the other, in the 1.34 x 0.6 m opening the game's destruction input cuts;
+- Kiba Barriers: a flat disc 2.3 m across and 8 cm thick in the plane their rotation gives. In six rounds, all 32
+  bullet marks on them lay within 4 cm of that plane and up to about 1.2 m from the middle.
 
 **Opening.** The level is shown as soon as it is parsed; the grid for rays against it (`buildGrid`, flat arrays over the
 building and 60 m around it) is made when the window is next idle. On Fortress this took opening from 10.4 s to 3.0 s
