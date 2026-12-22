@@ -69,33 +69,34 @@ result.
 ## Coaching events
 
 `PlayerFacts.ev` keeps the moments themselves, so that a measure opens at the right second and not at the player's
-death. Each kind was checked by hand on 10 to 18 random moments against the export (2026-12-23):
+death. The kinds below were checked by hand on random moments against the export
+(2026-12-23). Trades, flashes, traps and the passive note reuse the rules of the older counts and only add the time.
 
 - **Spotted (`sp`):** the enemy's spotted marker on the player (10 of 10 right), outside a fight and 20 s apart. Moved: 3 m
   or more from there after 8 s.
 - **Drone looks (`dl`):** off an own drone that moved during the look and is 8 m or more away. Went there: 3 m or more
   closer within 20 s (10 of 10). A drone left to watch a flank can count as "did not go".
-- **Standing still (`id`):** attack, before the plant, 10 s within 1.5 m, off cameras and gadgets. The first version also
+- **Standing still (`id`):** attack, before the plant, 10 s within 1.5 m, off cameras and gadgets (8 of 8 plausible after the fix). The first version also
   caught players holding an angle on an enemy next to them, so an enemy within 12 m now rules it out. Holding a flank
   or a long line still looks the same: the app says so.
 - **Drones unused:** two minus the drones that were out, plus the ones picked up again (16 of 16 plausible), from 20 s in.
   Twitch is left out.
-- **Defuser:** the export's carrier, dead with it, and the metres to the nearest living teammate.
+- **Defuser:** the export's carrier, dead with it, and the metres to the nearest living teammate (10 of 10).
 - **Plant attempts (`pa`):** within 15 m of the planter, in a fight, or throwing something. Attempts under 2 s are left out as
   fakes. A plant that stops is not credited to anyone, as planters often break off by themselves; only killing the
-  planter is.
+  planter is (6 checked after the fix; one was near, but busy with another fight).
 
 What they went with, on 611 ranked rounds. These are not proof of cause:
 
 | | |
 | --- | --- |
-| Defender dead in the first minute, no kill, not traded | team wins 38 %, against 61 % when they live longer |
+| Defender dead in the first minute, no kill, not traded | team won 35 %, against 60 % when they lived longer |
 | Went where the drone had looked | a kill in the next 25 s 14 % of the time, against 9 % |
-| Stayed after being spotted | dead 8 to 30 s later 26 % of the time, against 19 % |
-| Inside within 30 s on attack | round won 46 %, against 38 % |
+| Stayed after being spotted | dead within 30 s 30 % of the time, against 23 % (close to the edge of chance) |
+| Inside within 30 s on attack (235 rounds with 3D data) | round won 46 %, against 38 % |
 | Carrier dead 15 m or more from the team | round won 17 %, against 25 % nearer |
 | Fight in sight of two or more | won 43 %, against 51 % |
-| Stood still 40 s or more on attack | round won 35 % (26 rounds), against 44 % with none |
+| Stood still 40 s or more on attack | round won 35 % (26 rounds, too few to be sure), against 43 % with none |
 | Drone unused at death | no difference |
 | Near the enemy's plant attempt | no difference, so it is a note and not a measure |
 | Moving in the 3 s after a kill | no difference in dying soon after, so only deaths on the spot are counted |

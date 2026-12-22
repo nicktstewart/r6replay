@@ -295,7 +295,7 @@ export const AREAS: Area[] = [
     todo: 'After every kill, move before you do anything else, then reload behind cover. Let a hurt enemy go unless you know they are alone.',
     practice: 'For one session, say “move” out loud after every kill.',
     measures: [
-      rate('refrag', 'Killed right after your own kill', 'Of your deaths in rounds where you had a kill, how often you died within 5 s of it and within 2 m of the spot.', 'low',
+      rate('refrag', 'Killed right after your own kill', 'Of your deaths in rounds where you had a kill, how often you died 1 to 5 s after it and within 2 m of the spot.', 'low',
         (r) => !!r.pf.dth && r.pf.dth.sk !== null, (r) => !!r.pf.hb?.rf, 12, 'Stayed on the spot after a kill'),
       metric('diedReloading', 'Died reloading', 'Of your deaths, how often you were in the middle of a reload.', 15, (r) => r.pf.dRl, 'Died in the middle of a reload'),
       rate('chase', 'Chasing a hurt enemy', 'Of your deaths, how often you were following an enemy you had just hurt.', 'low', (r) => !!r.pf.dth, (r) => r.pf.dth!.ch, 25, 'Followed a hurt enemy and died'),
@@ -377,7 +377,7 @@ export const AREAS: Area[] = [
         'high', 's', (r) => def(r) && !!r.pf.spc, (r) => r.pf.spc!.hlo, 12),
       rate('emptyRoam', 'Roams that cost the team', 'Defence rounds you died away from the site having held the attackers up for under 10 s and won no fight there (3D maps).', 'low',
         (r) => def(r) && !!r.pf.spc, (r) => r.pf.spc!.dOff !== null && r.pf.spc!.kOff === 0 && r.pf.spc!.hlo < 10, 10, 'Died roaming, gave them nothing'),
-      rate('earlyNothing', 'Early deaths for nothing', 'Defence rounds you died in the first minute without a kill and without being traded. In ranked rounds, teams win 38% of the rounds in which a defender does this, and 61% of those in which that defender lives longer.', 'low',
+      rate('earlyNothing', 'Early deaths for nothing', 'Defence rounds you died in the first minute without a kill and without being traded. In ranked rounds, teams won 35% of the rounds in which a defender did this, and 60% of those in which that defender lived longer.', 'low',
         def, (r) => r.pf.dt !== null && r.pf.dt < 60 && r.pf.k === 0 && !r.pf.tr, 15, 'Died in the first minute for nothing'),
       rate('back', 'Back at the site in time', 'Of the defence rounds you were alive with a minute left (or when the plant began), how often you were at the site within 15 s. Rounds in which you were holding an attacker up elsewhere are left out (3D maps).', 'high',
         (r) => r.pf.hs3?.bk != null, (r) => !!r.pf.hs3!.bk, 12, 'Away from the site when it needed you'),
@@ -420,7 +420,7 @@ export const AREAS: Area[] = [
     todo: 'Change one thing every round: the window you enter through, the height you hold at, or the side of the room.',
     practice: 'Before each round, say where they saw you last, and pick somewhere else.',
     measures: [
-      events('spotted', 'Moving after you are spotted', 'Of the times an enemy marked you as spotted outside a fight, how often you were 3 m or more from there 8 s later. In ranked rounds, 26% of those who stayed died in the next half minute, and 19% of those who moved.', 'high', 'sp', (v) => v >= 3, 15, 'They marked you and you stayed'),
+      events('spotted', 'Moving after you are spotted', 'Of the times an enemy marked you as spotted outside a fight, how often you were 3 m or more from there 8 s later. In ranked rounds, 30% of those who stayed were dead within half a minute, and 23% of those who moved.', 'high', 'sp', (v) => v >= 3, 15, 'They marked you and you stayed'),
       repeats('sameSpot', 'spot', 'Same spot on the same site', 'When you defended a site you had already defended in the match, how often you spent the start of the round within 4 m of an earlier spot.', 'Held the same spot as in an earlier round'),
       repeats('sameEntry', 'entry', 'Same way in, three times', 'From your third attack round of a match, how often you came in within 4 m of where you had entered at least twice before (3D maps).', 'Came in the same way a third time'),
     ],

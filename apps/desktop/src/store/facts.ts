@@ -138,7 +138,7 @@ export type HabitFact = {
   fl: [number, number]; // own flashes near an enemy, and those followed by a push or a fight
   tp: [number, number]; // own traps an enemy set off, and those followed by a push or a fight
   psv: boolean | null;  // behind in players with the clock against the team, for 10 s or more: took no fight (null: did not happen)
-  rf: boolean;          // killed within 5 s of an own kill, still within 2 m of the spot
+  rf: boolean;          // killed 1 to 5 s after an own kill (sooner is a double kill), still within 2 m of the spot
   sp?: [number, number, number]; // defence: where the player spent most of the first 90 s
 };
 
@@ -853,7 +853,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
         const q = posAt(n, t);
         const up = 1 + mates.filter((m) => aliveT(m, t)).length - foes.filter((m) => aliveT(m, t)).length;
         if (q && anchor && up < 2 && dist(q, anchor) < 1.5 && !busy.some((b) => b[0] <= t && b[1] >= t) && !mine.some((x) => Math.abs(x - t) < 5)
-          && !foes.some((f) => { const o = aliveT(f, t) && posAt(f, t); return o && dist(o, q) < 12; })) run += 0.5;
+          && foes.some((f) => aliveT(f, t)) && !foes.some((f) => { const o = aliveT(f, t) && posAt(f, t); return o && dist(o, q) < 12; })) run += 0.5;
         else { close(t); anchor = q; }
       }
       close(t);
@@ -895,7 +895,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const own = [...c.enemy].reverse().find((x) => x.k === n && c.timeOf(x.tick) <= t + 0.05);
       const sk = own ? t - c.timeOf(own.tick) : null, at0 = own ? posAt(n, c.timeOf(own.tick)) : null;
       const skm = at0 && me ? dist(at0, me) : null;
-      rf = sk !== null && sk <= 5 && skm !== null && skm <= 2;
+      rf = sk !== null && sk >= 1 && sk <= 5 && skm !== null && skm <= 2;
       // chasing: hurt an enemy in the 10 s before, both lived, and closed at least 3 m on where they were
       const ch = duels.some((d) => {
         const mine = (d.sides ?? []).find((x: Any) => clean(x.username) === n), other = (d.sides ?? []).find((x: Any) => clean(x.username) !== n);

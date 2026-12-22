@@ -63,7 +63,7 @@ export function RoundNotesCard({ list, focus, focusLabel, onWatch }: { list: Rou
 export function LessonSteps({ res }: { res: AreaResult }) {
   const l = LESSONS[res.area.id];
   return <div className="lsteps">
-    <p>{t(l.why)} <span className="muted small">{t('Taught by {n} of the {of} coaches we studied.', { n: l.coaches, of: COACHES })}</span></p>
+    <p>{t(l.why)}{l.coaches && <> <span className="muted small">{t('Taught by {n} of the {of} coaches we studied.', { n: l.coaches, of: COACHES })}</span></>}</p>
     <ol>{l.steps.map((s) => {
       const r = s.see ? res.results.find((x) => x.m.id === s.see) : undefined;
       const cls = !r || !r.enough || r.m.context ? '' : r.good <= -LIKELY ? 'bad' : r.good >= LIKELY ? 'ok' : '';

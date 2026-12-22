@@ -6,8 +6,8 @@ import type { AreaId } from './focus';
 export type Step = { do: string; /** the measure of the area that checks it */ see?: string };
 export type Lesson = {
   why: string; steps: Step[];
-  /** of the 26 coaches whose videos were read (2026-12), how many teach it */
-  coaches: number;
+  /** of the 26 coaches whose videos were read (2026-12), how many teach it (absent: not counted) */
+  coaches?: number;
 };
 export const COACHES = 26;
 
@@ -111,7 +111,6 @@ export const LESSONS: Record<AreaId, Lesson> = {
     ],
   },
   impact: {
-    coaches: 14,
     why: 'Kills are the result, not the method. If this area is behind while your aim is fine, the reason is usually which fights you take.',
     steps: [
       { do: 'Watch one fight you lost and ask: did I know they were there, and could only one of them see me?', see: 'duelWin' },

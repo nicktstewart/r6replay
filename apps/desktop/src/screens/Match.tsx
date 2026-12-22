@@ -52,8 +52,8 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
   const prog = useMemo(() => (me?.focus && sel ? progress(me.focus, sel.subject) : null), [me, sel]);
   const plan = usePlan(match?.map);
   const deaths = useMemo(() => (report && reviewable(report.rows) ? deathReview(report.rows) : null), [report]);
-  const notes = useMemo(() => (report ? roundNotes(report.rows) : []), [report]);
-  const lesson = useMemo(() => (report && reviewable(report.rows) ? matchLesson(report.rows, me?.focus?.area) : null), [report, me?.focus?.area]);
+  const notes = useMemo(() => (report && !respawns(report.rows) ? roundNotes(report.rows) : []), [report]);
+  const lesson = useMemo(() => (report && reviewable(report.rows) && !respawns(report.rows) ? matchLesson(report.rows, me?.focus?.area) : null), [report, me?.focus?.area]);
 
   if (!ix) return <p className="muted">{t('Loading…')}</p>;
   if (!match || !board) return <Empty icon="list" title={t('This match is no longer in the library')} />;
@@ -158,6 +158,9 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
     </section>}
   </div>;
 }
+
+/** Deathmatch: players come back, so notes on rounds and trades mean nothing. */
+const respawns = (rows: Row[]) => rows.some((r) => typeGroup(r.m) === 'deathmatch');
 
 function usePlan(map?: string) {
   const [url, setUrl] = useState<string | null>(null);
