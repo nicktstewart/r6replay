@@ -12,7 +12,7 @@ code is ported from r6-dissect's own viewer (MIT, see [NOTICE.md](../NOTICE.md))
 | `floors.ts` | floor plans: r6-dissect's calibration (`public/r6-dissect/calibration.json`), plans drawn from the user's 3D level (`maps_plans`, desktop), published plans (siegemaps), or a 5 m grid |
 | `session.ts` | the open rounds, the round shown and playback, outside React so the screen finds the same moment when the user comes back |
 | `draw2d.ts`, `Map2D.tsx` | the 2D map on a canvas, with hover tips |
-| `three/` | the 3D view (desktop only, loaded on first use): `View3D.ts` the scene and cameras, `level.ts` the user's level and rays against it, `cuts.ts` the round's destruction cut into the level by a shader, `skins.ts` the flat colours of its surfaces, `looks.ts` the lines around shapes and how sharp a frame is drawn, `props.ts` what players put up, `figure.ts` the players' figures |
+| `three/` | the 3D view (desktop only, loaded on first use): `View3D.ts` the scene and cameras, `level.ts` the user's level and rays against it, `cuts.ts` the round's destruction cut into the level by a shader, `skins.ts` the flat colours of its surfaces, `looks.ts` the lines around shapes and how sharp a frame is drawn, `props.ts` what players put up, `figure.ts` the players' figures, `weapons.ts` and `guns.ts` what they hold, `slices.ts` long work spread over frames |
 | `Viewer.tsx`, `panels.tsx`, `viewer.css` | the screen: the match and its rounds, scoreboard, floors, layers (with what the marks mean), kill feed, player card, drone panel, match stats, timeline (which team had more players alive, behind the scrubber) |
 
 Rounds arrive from the library (`store/viewer.ts` `openInViewer`) or as files dropped on the viewer (`.json`
@@ -44,7 +44,8 @@ out once, when the level loads. Overlays (signs, cracks, leaves) are cut out whe
 with holes, about one in seven, go to the graphics card. Chosen by the founder on 2026-12-23 over the game's own pictures
 and three other looks.
 Levels before format 13 get plain colours (`PART_COLORS`). From format 16 floors, ceilings, carpets and the low walls beside
-stairs are the game's own (`boards`, `sheet`). From format 17 signs and cracks are left out.
+stairs are the game's own (`boards`, `sheet`). From format 17 signs and cracks are left out. From format 18 lawns, kerbs and
+roads outside the building keep their edges: before, dark gaps and stepped outlines showed between them (Coastline's car park).
 
 **What can be broken** wears no colour of its own: an amber outline (`BREAKS`) runs round every soft wall panel, hatch and
 barricade.
@@ -63,9 +64,12 @@ opening (`fitBarricades`), broken as the replay says (below); deployable shields
 - Kiba Barriers: a flat disc 2.3 m across and 8 cm thick in the plane their rotation gives. In six rounds, all 32
   bullet marks on them lay within 4 cm of that plane and up to about 1.2 m from the middle.
 
-**Opening.** The level is shown as soon as it is parsed; the grid for rays against it (`buildGrid`, flat arrays over the
-building and 60 m around it) is made when the window is next idle. On Fortress this took opening from 10.4 s to 3.0 s
-in the browser preview (2026-12-22): the old grid used a Map, covered the whole landscape and was built twice.
+**Opening.** Everything a map needs before it can be shown (its pieces, the grid for rays against it (`buildGrid`, flat arrays
+over the building and 60 m around it), the round's holes) is worked out by generators that `slices.ts` runs in steps of 10 ms,
+while the shaders compile, so the window goes on answering. The longest time it stood still went from 0.9 to 2.7 s to 0.1 to
+0.26 s on Villa, Lair and Coastline, and opening takes as long as before (production build, 2026-12-23). A round is not drawn
+until its shaders are compiled. Which pieces of a cut wall hang on nothing (`dropIslands`) takes 22 to 84 ms a round instead
+of 231 to 1105, with the same result in all 17 rounds compared.
 
 The round on the floor plans laid flat at each floor's height, or in the level built from the user's own game
 (`maps_level`; it never leaves the computer), with the round's holes and blasts cut into soft walls, hatches and
@@ -98,7 +102,17 @@ rounds up to date wait while a replay is on screen (`store/watching.ts`): each r
 **Players** (`figure.ts`) are low-poly figures of our own, posed from the replay: stance, lean, aim, aiming down sights,
 sprinting, reloading, shots, vaulting, rappelling, drones and cameras, shields, downed and dead. A pose is a set of joints
 worked out for the time shown, so scrubbing works both ways, and steps follow the ground covered, so feet hold it.
-The replay does not say which weapon is in hand: everyone holds the same rifle, shield carriers a pistol.
+They hold what they have in hand (`weapons.ts`): the replay says when a weapon is drawn, fired, reloaded or put away, and
+when a gadget is used. Right before the first shot of 99.4 % of 8,370 spells of shooting it was the weapon then fired. The shapes
+are our own, one for each class (`guns.ts`: rifle, submachine gun, machine gun, shotgun, marksman rifle, pistol, launcher,
+hammer), with a box for a gadget and a phone; a long gun not in hand hangs on the back. One geometry holds them all and only
+the part in hand is drawn.
+
+**Yokai drones** hover tilted, so which way one points is not certain (half are off by more than 24°): its card says so, as it
+does for the others whose direction is a guess.
+
+**Maps the parser does not know** (`mapNames.ts`) are called "Unknown map", never "Map(408127340483)". That number is Yacht: all
+199 objects cut in the four rounds of such a match are in Yacht's level and in no other. `maps.rs` finds its level by the same name.
 
 **Soft walls** are drawn as high as their plaster (r6-maps format 14), which often goes on to a ceiling 0.5 to 1 m over
 the studs; reinforcements cover the studs only. Bullets open a face when their damage adds up: strength times scale of
