@@ -5,9 +5,12 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Ctx } from '../App';
 import { t } from '../i18n';
 import { DEFAULT_FILTER, select, typeGroup, TYPE_LABEL, type Row } from '../store/coach';
-import { AREA, fmtMeasure, progress, type Moment } from '../store/focus';
-import { deathReview, goodShots, reviewable } from '../store/deaths';
+import { AREA, fmtMeasure, progress } from '../store/focus';
+import { deathReview, reviewable } from '../store/deaths';
+import { noOpponents } from '../store/facts';
+import { matchLesson, roundNotes } from '../store/notes';
 import { matchReport, type Finding } from '../store/home';
+import { LessonCard, RoundNotesCard } from '../CoachNotes';
 import { DeathList, type Watch } from '../DeathReview';
 import { useIndex, useLibraryRev, type MatchEntry, type Space } from '../store/library';
 import { choosePlayer } from '../store/player';
@@ -50,7 +53,8 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
   const prog = useMemo(() => (me?.focus && sel ? progress(me.focus, sel.subject) : null), [me, sel]);
   const plan = usePlan(match?.map);
   const deaths = useMemo(() => (report && reviewable(report.rows) ? deathReview(report.rows) : null), [report]);
-  const good = useMemo(() => (report ? goodShots(report.rows) : []), [report]);
+  const notes = useMemo(() => (report && !uncoached(report.rows) ? roundNotes(report.rows) : []), [report]);
+  const lesson = useMemo(() => (report && reviewable(report.rows) && !uncoached(report.rows) ? matchLesson(report.rows, me?.focus?.area) : null), [report, me?.focus?.area]);
 
   if (!ix) return <p className="muted">{t('Loading…')}</p>;
   if (!match || !board) return <Empty icon="list" title={t('This match is no longer in the library')} />;
@@ -64,10 +68,16 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
   const half = halfOf(match);
 
   const area = me?.focus ? AREA.get(me.focus.area) : undefined;
-  const moments: { mo: Moment; tag: string; focus?: boolean }[] = report ? [
-    ...(prog ? prog.moments.filter((x) => x.row.m.key === match.key).slice(0, 3).map((mo) => ({ mo, tag: area ? t(area.label) : t('Focus'), focus: true })) : []),
-    ...report.findings.filter((f) => f.kind === 'bad').flatMap((f) => f.moments.slice(0, 2).map((mo) => ({ mo, tag: t(f.area.label) }))),
-  ].slice(0, 6) : [];
+  // the focus's moments in this match, once each, without the ones the round notes already show
+  const noted = new Set(notes.flatMap((r) => r.notes.map((n) => `${r.row.rf.n}/${Math.round(n.t)}`)));
+  const seenMoments = new Set<string>();
+  const focusMoments = (prog?.moments ?? []).filter((x) => {
+    const k = `${x.row.rf.n}/${x.what}`;
+    if (x.row.m.key !== match.key || seenMoments.has(k) || (x.t !== null && noted.has(`${x.row.rf.n}/${Math.round(x.t)}`))) return false;
+    seenMoments.add(k);
+    return true;
+  }).slice(0, 4);
+  const watchAt = (row: Row, at: number | null) => watch(row.rf.n, at, row.pf.u);
 
   const watchDeath: Watch = (row, at, follow, eyes) => watch(row.rf.n, at, follow, eyes);
   const seen = report && report.earlier < 5
@@ -107,27 +117,40 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
       </div>
     </section>
 
-    {report ? <div className={`mcols ${aside ? 'three' : ''}`}>
+    {report && !compact && <>
+      {lesson && <LessonCard l={lesson} rounds={report.rows.length} focus={me?.focus?.area} onWatch={watchAt} onFocus={() => ctx.go('improve')} />}
       <section className="card">
-        <div className="card-head"><h2>{report.findings.length ? t('What stood out') : t('A normal match for you')}</h2>
-          {report.findings.length > 0 && <span className="muted small">{t('against your last {n} matches', { n: report.earlier })}</span>}</div>
-        {report.findings.length ? <div className="findings">{report.findings.map((f) => <FindingRow key={f.m.id} f={f} onWatch={(r, at) => watch(r.rf.n, at)} />)}</div>
-          : <p className="muted">{seen}</p>}
+        <div className="card-head"><h2>{t('Your deaths')}</h2><span className="muted small">{t('Most avoidable first')}</span></div>
+        {deaths ? deaths.length ? <DeathList deaths={deaths} onWatch={watchDeath} /> : <p className="muted">{t('You did not die to an enemy in this match.')}</p>
+          : <p className="muted">{t('This match is being read again for the death review. It appears here in a few minutes.')}</p>}
       </section>
-      {compact ? <section className="card">
+      <div className="mcols">
+        <RoundNotesCard list={notes} focus={focusMoments} focusLabel={area?.label} onWatch={watchAt} />
+        <section className="card">
+          <div className="card-head"><h2>{report.findings.length ? t('What stood out') : t('A normal match for you')}</h2>
+            {report.findings.length > 0 && <span className="muted small">{t('against your last {n} matches', { n: report.earlier })}</span>}</div>
+          {report.findings.length ? <div className="findings">{report.findings.map((f) => <FindingRow key={f.m.id} f={f} onWatch={watchAt} />)}</div>
+            : <p className="muted">{seen}</p>}
+        </section>
+      </div>
+    </>}
+    {report && compact ? <div className={`mcols ${aside ? 'three' : ''}`}>
+      <section className="card lesson-short">
+        <div className="card-head"><h2>{lesson ? t('Take this into your next match') : report.findings.length ? t('What stood out') : t('A normal match for you')}</h2></div>
+        {lesson && <LessonCard short l={lesson} rounds={report.rows.length} focus={me?.focus?.area} onWatch={watchAt} onFocus={() => ctx.go('improve')} />}
+        {report.findings.length ? <ul className="fshort">{report.findings.map((f) => <li key={f.m.id} title={t(f.m.plain)}>
+          <Icon name={f.kind === 'good' ? 'up' : 'down'} size={16} className={f.kind === 'good' ? 'ok' : 'bad'} /><span>{t(f.m.label)}</span>
+          <b className={f.kind === 'good' ? 'ok' : 'bad'}>{fmtMeasure(f.m, f.now)}</b><span className="muted small">{t('usually {v}', { v: fmtMeasure(f.m, f.usual) })}</span></li>)}</ul>
+          : !lesson && <p className="muted">{seen}</p>}
+      </section>
+      <section className="card">
         <div className="card-head"><h2>{t('Deaths to learn from')}</h2>
           {deaths && deaths.length > 0 && <button className="link" onClick={() => ctx.go('match', { match: { space, key: match.key } })}>{t('All {n}', { n: deaths.length })}<Icon name="right" size={14} /></button>}</div>
         {deaths ? deaths.length ? <DeathList deaths={deaths} onWatch={watchDeath} max={3} short /> : <p className="muted">{t('You did not die to an enemy in this match.')}</p>
           : <p className="muted">{t('This match is being read again for the death review. It appears here in a few minutes.')}</p>}
-      </section> : <Moments moments={moments} good={good} onWatch={watch} />}
+      </section>
       {aside}
-    </div> : aside}
-
-    {!compact && report && <section className="card">
-      <div className="card-head"><h2>{t('Your deaths')}</h2><span className="muted small">{t('Most avoidable first')}</span></div>
-      {deaths ? deaths.length ? <DeathList deaths={deaths} onWatch={watchDeath} /> : <p className="muted">{t('You did not die to an enemy in this match.')}</p>
-        : <p className="muted">{t('This match is being read again for the death review. It appears here in a few minutes.')}</p>}
-    </section>}
+    </div> : compact ? aside : null}
 
     {compact ? null : <section className="card flush">
       <div className="card-head"><h2>{t('Scoreboard')}</h2></div>
@@ -137,20 +160,8 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
   </div>;
 }
 
-/** The moments of a match beside what stood out: the ones to fix, and the shots worth repeating. */
-function Moments({ moments, good, onWatch }: { moments: { mo: Moment; tag: string; focus?: boolean }[]; good: Moment[]; onWatch: (round: number, at: number | null) => void }) {
-  const row = (mo: Moment, key: string, tag: string, focus?: boolean, ok?: boolean) => <li key={key}>
-    <button className="moment" onClick={() => onWatch(mo.row.rf.n, mo.t)} title={`${tag}. ${t('Watch from 3 s before')}`}><Icon name="play" size={18} className={ok ? 'ok' : ''} />
-      <span><b>{t('Round {n}', { n: mo.row.rf.n })}{mo.t !== null && mo.t >= 0 ? `, ${mmss(mo.t)}` : ''}</b><span className="muted small">{t(mo.what)}</span></span>
-      {focus && <><span className="grow" /><span className="muted small nowrap" title={tag}>{t('Your focus')}</span></>}</button>
-  </li>;
-  return <section className="card">
-    <div className="card-head"><h2>{t('Moments to review')}</h2></div>
-    {moments.length ? <ul className="moments">{moments.map(({ mo, tag, focus }, i) => row(mo, `m${i}`, tag, focus))}</ul>
-      : <p className="muted">{t('Nothing to review here beyond your deaths.')}</p>}
-    {good.length > 0 && <><h3 className="good-head">{t('Worth repeating')}</h3><ul className="moments">{good.slice(0, 4).map((mo, i) => row(mo, `g${i}`, t('Worth repeating'), false, true))}</ul></>}
-  </section>;
-}
+/** Deathmatch, where players come back, and games with no one on the other team: nothing to coach. */
+const uncoached = (rows: Row[]) => rows.some((r) => typeGroup(r.m) === 'deathmatch' || noOpponents(r.m));
 
 function usePlan(map?: string) {
   const [url, setUrl] = useState<string | null>(null);
@@ -170,7 +181,8 @@ function FindingRow({ f, onWatch }: { f: Finding; onWatch: (r: Row, at: number |
       <b className={f.kind === 'good' ? 'ok' : 'bad'}>{fmtMeasure(f.m, f.now)}</b><span className="muted small">{t('usually {v}', { v: fmtMeasure(f.m, f.usual) })}</span>
     </div>
     <div className="finding-bar" aria-hidden><i className={f.kind} style={{ width: w(f.now) }} /><em style={{ left: w(f.usual) }} /></div>
-    {f.m.plain && <p className="small muted">{t(f.m.plain)}</p>}
+    <p className="small muted">{t(f.m.plain)}</p>
+    {f.kind === 'bad' && f.m.advice && <p className="small">{t(f.m.advice)}</p>}
     {first && <button className="link small" onClick={() => onWatch(first.row, first.t)}>{t('Watch round {n}', { n: first.row.rf.n })}{first.t !== null && first.t >= 0 ? `, ${mmss(first.t)}` : ''}</button>}
   </article>;
 }

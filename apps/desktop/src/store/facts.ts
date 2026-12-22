@@ -5,7 +5,7 @@
 // (scripts/build-tier1-pack.mjs) imports this file directly with Node's type stripping.
 
 /** Bump when a fact's definition changes: stored rounds then get their facts again from their stored export. */
-export const FACTS_VERSION = 8;
+export const FACTS_VERSION = 9;
 /** From this version the plant's time is right (before it, every plant read as the start of prep, and with it late
  * kills, deaths after the plant, late plants and whose side the clock was on). */
 export const PLANT_FACTS = 7;
@@ -74,7 +74,23 @@ export type PlayerFacts = {
   dth?: DeathFact;      // the player's death, for the death review (killed by an enemy)
   hb?: HabitFact;       // habits over the round (docs/COACHING.md, "Habits")
   hs3?: SightHabit;     // habits that need the map's 3D level (desktop, withSight)
+  ev?: CoachEvent[];    // moments a coach would point at, with their time (docs/COACHING.md, "Coaching events")
 };
+
+/**
+ * One moment of a player's round: its kind, when (seconds into the action phase), and what came of it.
+ * - `sp` marked as spotted outside a fight: metres from there 8 s later
+ * - `dl` got off their own drone, 8 m or more from it: 1 went to the space it had shown within 20 s, 0 did not
+ * - `id` attack, before the plant: stood still off cameras with no enemy within 12 m, for this many seconds
+ * - `tr` traded a teammate (killed their killer within TRADE_S)
+ * - `fl` / `tp` own flash near an enemy / own trap set off: 0 did nothing, 1 pushed or fought, 2 got a kill off it
+ * - `pa` defence, an enemy began to plant: 0 nowhere near, 1 near or fighting, 2 killed the planter
+ * - `pv` behind in players with the clock against the team, and took no fight from here on
+ */
+export type CoachEvent = [kind: 'sp' | 'dl' | 'id' | 'tr' | 'fl' | 'tp' | 'pa' | 'pv', t: number, v: number];
+
+/** Seconds between an own kill and the death from which staying on the spot was a choice: react, then clear 2 m. */
+export const REFRAG_MIN = 1.5;
 
 /** What a coach would ask about a death. Times in seconds, distances in metres. */
 export type DeathFact = {
@@ -95,6 +111,9 @@ export type DeathFact = {
   left: string[];       // of those, the ones still in hand, one entry each
   ch: boolean;          // chasing an enemy they had hurt
   shot: boolean;        // the player fired at the killer in the 5 s before
+  dl?: number;          // attack, from 30 s in: drones not used yet (0 to 2)
+  bomb?: number;        // carrying the defuser: metres to the nearest living teammate
+  spt?: [number, number]; // marked as spotted in the 30 s before: seconds since, and metres moved since
   sg?: DeathSight;      // line of sight (desktop, withSight)
 };
 
@@ -121,8 +140,8 @@ export type HabitFact = {
   dh?: [number, number]; // defence: enemy drones destroyed, of those in prep
   fl: [number, number]; // own flashes near an enemy, and those followed by a push or a fight
   tp: [number, number]; // own traps an enemy set off, and those followed by a push or a fight
-  psv: boolean | null;  // behind in players with the clock against the team, for 10 s or more: took no fight (null: did not happen)
-  rf: boolean;          // killed within 5 s of an own kill, still within 2 m of the spot
+  psv: boolean | null;  // behind in players with the clock against the team, for 15 s or more: took no fight (null: did not happen)
+  rf: boolean;          // killed 1.5 to 5 s after an own kill (sooner there was no time to leave), still within 2 m of the spot
   sp?: [number, number, number]; // defence: where the player spent most of the first 90 s
 };
 
@@ -135,6 +154,8 @@ export type SightHabit = {
   cp: boolean | null;   // attack: close to the teammate who planted, or watching them
   en?: [number, number, number]; // attack: where the player first came inside
   ed?: 0 | 1 | 2;       // attack: a drone watched near that spot first: none, own, a teammate's
+  et?: number;          // attack: when that was
+  ms?: number[];        // when a teammate died whom the player was in position to trade, and they did not fight the killer
 };
 
 /** Line of sight in one duel, from the map's 3D level (r6-sight, apps/desktop/sight/src/duels.rs). */
@@ -700,8 +721,8 @@ type HabitCtx = {
   enemy: { k: string; v: string; hs: boolean; tick: number }[]; deathTick: Map<string, number>; plant: number | null; len: number;
 };
 
-function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: HabitFact }> {
-  const out = new Map<string, { dth?: DeathFact; hb?: HabitFact }>();
+function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: HabitFact; ev?: CoachEvent[] }> {
+  const out = new Map<string, { dth?: DeathFact; hb?: HabitFact; ev?: CoachEvent[] }>();
   if (!Array.isArray(r.movement) || !Array.isArray(r.actions)) return out;
   const r1 = (v: number) => Math.round(v * 10) / 10;
   const actions = r.actions as Any[], duels = (r.duels ?? []) as Any[];
@@ -719,6 +740,15 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
     && (eTime(x.start) ?? 99) < b && (eTime(x.end) ?? c.len) > a);
   /** a fight of the player with any enemy that starts in the window */
   const fights = (n: string, a: number, b: number) => duels.some((d) => { const t = eTime(d.start) ?? -99; return t >= a && t <= b && (d.sides ?? []).some((x: Any) => clean(x.username) === n); });
+  const looks = actions.filter((x) => x.action === 'observe' && x.source === 'hud');
+  const droneList = ((r.entities ?? []) as Any[]).filter((e) => e.type === 'drone' || e.type === 'drone (action)');
+  /** when a drone was first in the world (one still in the pocket can already have a record) */
+  const outAt = (e: Any): number => eTime(e.placed) ?? eTime(e.samples?.[0]) ?? eTime(e.spawned) ?? 99;
+  const spots = ((r.pings ?? []) as Any[]).filter((p) => p.kind === 'spotted' && !p.cleared && typeof p.time === 'number');
+  const plants = ((r.defuserActions ?? []) as Any[]).filter((a) => a.kind === 'plant' && eTime(a.start) !== null);
+  const killsOf = (n: string, a: number, b: number) => c.enemy.some((x) => { const t = x.k === n ? c.timeOf(x.tick) : -99; return t >= a && t <= b; });
+  /** where a drone was at a time, and whether it moved in a window */
+  const droneAt = (e: Any, t: number) => { let last = e.position; for (const q of (e.samples ?? []) as Any[]) { if (q.time > t) break; last = q; } return last; };
   const flashes = ((r.effects ?? []) as Any[]).filter((e) => e.kind === 'flash' && e.position);
 
   for (const p of c.present) {
@@ -726,6 +756,8 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
     const track = c.tracks.get(n) ?? [], myDeath = deathT.get(n), end = Math.min(c.len, myDeath ?? Infinity);
     const foes = c.present.filter((q) => q.teamIndex !== ti).map(c.name), mates = c.present.filter((q) => q.teamIndex === ti && c.name(q) !== n).map(c.name);
     const sprint = sprinting(r, n);
+    const ev: CoachEvent[] = [];
+    const event = (kind: CoachEvent[0], t: number, v: number) => ev.push([kind, r1(t), r1(v)]);
     /** moved at least `m` metres closer to a point between two times */
     const pushed = (at: Vec, a: number, b: number, m: number) => { const x = posAt(n, a), y = posAt(n, Math.min(b, end)); return !!x && !!y && dist(x, at) - dist(y, at) >= m; };
 
@@ -757,7 +789,10 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       taken.add(fx);
       const t = c.timeOf(fx.tick);
       if (!foes.some((f) => { const q = aliveT(f, t) && posAt(f, t); return q && dist(q, fx.position) <= 10; })) continue;
-      fN++; if (fights(n, t - 0.5, t + 4) || pushed(fx.position, t, t + 3, 2)) fA++;
+      const did = fights(n, t - 0.5, t + 4) || pushed(fx.position, t, t + 3, 2);
+      if (!did && end < t + 2) continue; // no time left to act on it
+      fN++; if (did) fA++;
+      event('fl', t, killsOf(n, t, t + 5) ? 2 : +did);
     }
     // own traps that ended with an enemy on them
     let tN = 0, tA = 0;
@@ -766,7 +801,10 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const t = eTime(e.removed);
       if (t === null || t < 0 || !aliveT(n, t)) continue;
       if (!foes.some((f) => aliveT(f, t - 1) && [0, 0.5, 1, 2, 3].some((b) => { const q = posAt(f, t - b); return !!q && dist(q, e.position) <= 2.5; }))) continue;
-      tN++; if (fights(n, t - 3, t + 5) || pushed(e.position, t - 3, t + 4, 2)) tA++;
+      const did = fights(n, t - 3, t + 5) || pushed(e.position, t - 3, t + 4, 2);
+      if (!did && end < t + 2) continue;
+      tN++; if (did) tA++;
+      event('tp', t, killsOf(n, t - 3, t + 6) ? 2 : +did);
     }
 
     // behind in players with the clock against the team (attack: under a minute left and no plant; defence: planted)
@@ -776,11 +814,74 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const t = t0 + 0.01;
       const against = side === 'A' ? t >= 120 && (c.plant === null || c.plant > t) : c.plant !== null && t >= c.plant;
       const us = 1 + mates.filter((m) => aliveT(m, t)).length, them = foes.filter((m) => aliveT(m, t)).length;
-      if (!against || us >= them || end - t < 10) continue;
+      if (!against || us >= them || end - t < 15) continue;
       const until = side === 'A' && c.plant !== null ? Math.min(end, c.plant) : end;
       psv = !fights(n, t - 2, until);
+      if (psv) event('pv', t0, end - t0);
       break;
     }
+
+    // marked as spotted, outside a fight: did they leave the place? One event per 20 s
+    let lastSpot = -99;
+    const spotted: number[] = [];
+    for (const p2 of spots) {
+      const t = p2.time as number;
+      if (clean(p2.target) !== n || t <= 0 || t < lastSpot + 20 || t > end) continue;
+      lastSpot = t; spotted.push(t);
+      if (fights(n, t - 3, t + 3) || end < t + 8) continue;
+      const a = posAt(n, t), b = posAt(n, t + 8);
+      if (a && b) event('sp', t, dist(a, b));
+    }
+
+    // off their own drone, with the drone somewhere they are not yet: did they go there while it was fresh?
+    if (side === 'A') looks.forEach((a) => {
+      const from = eTime(a.start), t = eTime(a.end);
+      if (clean(a.username) !== n || from === null || t === null || from < -2 || t < 3 || t - from < 3 || t > end - 12 || (c.plant !== null && t > c.plant)) return;
+      if (looks.some((b) => b !== a && clean(b.username) === n && (eTime(b.start) ?? 99) >= t && (eTime(b.start) ?? 99) < t + 5) || fights(n, t - 1, t + 3)) return;
+      const e = droneList.find((q) => clean(q.owner) === n && (eTime(q.spawned) ?? 99) < t && (eTime(q.removed) ?? 999) > t
+        && ((q.samples ?? []) as Any[]).some((z) => z.time >= from && z.time <= t));
+      const at0 = e && droneAt(e, t), me = posAt(n, t);
+      if (!at0 || !me) return;
+      const d0 = dist(at0, me);
+      if (d0 < 8) return;
+      const near = Math.min(...[5, 10, 15, 20].map((s) => { const q = posAt(n, Math.min(t + s, end - 0.1)); return q ? dist(at0, q) : Infinity; }));
+      const went = d0 - near >= 3;
+      if (went || end >= t + 20) event('dl', t, +went); // dead or over before the 20 s: not known
+    });
+
+    // attack, before the plant: standing still off cameras (10 s or more within 1.5 m) with no enemy within 12 m, who
+    // would make it holding an angle, unless the team is two or more up and can afford to wait
+    if (side === 'A') {
+      const busy = actions.filter((a) => clean(a.username) === n && ['observe', 'plant', 'reinforce', 'deploy', 'ability', 'throw', 'drone'].includes(a.action))
+        .map((a) => [eTime(a.start) ?? -99, eTime(a.end) ?? c.len]);
+      const mine = duels.filter((d) => (d.sides ?? []).some((x: Any) => clean(x.username) === n)).map((d) => eTime(d.start) ?? -99);
+      const until = Math.min(end, c.plant ?? Infinity);
+      let run = 0, anchor = posAt(n, 1);
+      const close = (t: number) => { if (run >= 10) event('id', t - run, run); run = 0; };
+      let t = 1;
+      for (; t < until; t += 0.5) {
+        const q = posAt(n, t);
+        const up = 1 + mates.filter((m) => aliveT(m, t)).length - foes.filter((m) => aliveT(m, t)).length;
+        if (q && anchor && up < 2 && dist(q, anchor) < 1.5 && !busy.some((b) => b[0] <= t && b[1] >= t) && !mine.some((x) => Math.abs(x - t) < 5)
+          && foes.some((f) => aliveT(f, t)) && !foes.some((f) => { const o = aliveT(f, t) && posAt(f, t); return o && dist(o, q) < 12; })) run += 0.5;
+        else { close(t); anchor = q; }
+      }
+      close(t);
+    }
+
+    // an enemy began to plant while this defender was alive
+    if (side === 'D') for (const a of plants) {
+      const t = eTime(a.start)!, until = eTime(a.end) ?? c.len, who = clean(a.username ?? a.player);
+      const spot = posAt(who, t), me = posAt(n, t);
+      // an attempt broken off within 2 s is often a fake
+      if (!aliveT(n, t) || !spot || !me || (!a.completed && until - t < 2)) continue;
+      const there = dist(me, spot) <= 15 || fights(n, t - 3, until + 0.5)
+        || actions.some((x) => clean(x.username) === n && x.action === 'throw' && (eTime(x.released) ?? -99) >= t - 2 && (eTime(x.released) ?? -99) <= until);
+      event('pa', t, c.enemy.some((x) => x.k === n && x.v === who && c.timeOf(x.tick) >= t && c.timeOf(x.tick) <= until + 0.5) ? 2 : +there);
+    }
+
+    // kills that traded a teammate
+    for (const x of c.enemy) if (x.k === n && c.enemy.some((y) => y.k === x.v && c.team.get(y.v) === ti && y.tick <= x.tick && c.timeOf(x.tick) - c.timeOf(y.tick) <= TRADE_S)) event('tr', c.timeOf(x.tick), 1);
 
     // where a defender spent most of the first 90 s (3 m cells)
     let sp: HabitFact['sp'];
@@ -804,7 +905,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const own = [...c.enemy].reverse().find((x) => x.k === n && c.timeOf(x.tick) <= t + 0.05);
       const sk = own ? t - c.timeOf(own.tick) : null, at0 = own ? posAt(n, c.timeOf(own.tick)) : null;
       const skm = at0 && me ? dist(at0, me) : null;
-      rf = sk !== null && sk <= 5 && skm !== null && skm <= 2;
+      rf = sk !== null && sk >= REFRAG_MIN && sk <= 5 && skm !== null && skm <= 2;
       // chasing: hurt an enemy in the 10 s before, both lived, and closed at least 3 m on where they were
       const ch = duels.some((d) => {
         const mine = (d.sides ?? []).find((x: Any) => clean(x.username) === n), other = (d.sides ?? []).find((x: Any) => clean(x.username) !== n);
@@ -818,6 +919,12 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const kp = c.present.find((q) => c.name(q) === kill.k), feed = ((r.matchFeedback ?? []) as Any[]).find((u) => typeName(u) === 'Kill' && clean(u.target) === n && clean(u.username) === kill.k);
       const planted = c.plant !== null && c.plant <= t;
       const before = t - 0.05;
+      // drones not used yet: everyone attacks with two (Twitch's are another kind), and one picked up again is back in the pocket
+      const out2 = droneList.filter((e) => clean(e.owner) === n && outAt(e) <= t).length;
+      const back = actions.filter((a) => clean(a.username) === n && a.action === 'pickup' && a.item === 'Drone' && (eTime(a.start) ?? 99) <= t).length;
+      const carries = ((r.defuserCarriers ?? []) as Any[]).some((q) => clean(q.player) === n && (eTime(q.from) ?? 99) <= t && Math.abs((eTime(q.to) ?? 999) - t) < 1.5 && q.ended === 'dropped');
+      const mateD = Math.min(...mates.filter((m) => aliveT(m, t)).map((m) => { const q = posAt(m, t); return q && me ? dist(q, me) : Infinity; }));
+      const seenAt = spotted.filter((x) => x <= t - 3 && x >= t - 30).pop(), where = seenAt === undefined ? null : posAt(n, seenAt);
       dth = {
         by: kill.k, bo: kp?.operator?.name ?? '', bw: feed?.weaponName ?? '', hs: kill.hs,
         dst: me && him ? r1(dist(me, him)) : 0, spr: sprint(t), st: Math.round((me as Any)?.stance ?? 1), spd: r1((me as Any)?.speed ?? 0),
@@ -827,6 +934,9 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
         rl: ((r.reloads ?? []) as Any[]).some((x) => clean(x.username) === n && (eTime(x.start) ?? 99) <= t && (eTime(x.end) ?? -99) >= t - 0.05),
         car: cap, left: carried ? Array.from({ length: Math.max(0, cap - used) }, () => carried) : [],
         ch, shot: duels.some((d) => { const mine = (d.sides ?? []).find((x: Any) => clean(x.username) === n), o = (d.sides ?? []).some((x: Any) => clean(x.username) === kill.k); return !!mine && o && (mine.shots ?? 0) > 0 && (eTime(d.end) ?? 0) > t - 5; }),
+        ...(side === 'A' && t > 30 && out2 && p.operator?.name !== 'Twitch' ? { dl: Math.max(0, Math.min(2, 2 - out2 + back)) } : {}),
+        ...(carries && Number.isFinite(mateD) ? { bomb: r1(mateD) } : {}),
+        ...(seenAt !== undefined && where && me ? { spt: [r1(t - seenAt), r1(dist(where, me))] as [number, number] } : {}),
       };
     }
 
@@ -840,6 +950,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
           : { dr: [((r.entities ?? []) as Any[]).filter((e) => (e.type === 'drone' || e.type === 'drone (action)') && clean(e.owner) === n).length, mineD.length, mineD.filter((d) => d.t < 0).length, picked] as [number, number, number, number] }),
         ...(sp ? { sp } : {}),
       },
+      ev: ev.sort((a, b) => a[1] - b[1]),
     });
   }
   return out;
@@ -855,11 +966,16 @@ function withHabitSight(f: RoundFacts, r: Any, habits: Any) {
     if (!x) continue;
     if (x.death && p.dth) p.dth.sg = x.death;
     // teammates' deaths the player could trade, and whether they then fought the killer
-    let fought = 0;
+    let fought = 0, late = 0;
+    const until = Math.min(p.dt ?? Infinity, f.len);
+    const missed: number[] = [];
     for (const [killer, t] of (x.could ?? []) as [string, number][]) {
       if (duels.some((d) => { const s = eTime(d.start) ?? -99, us = (d.sides ?? []).map((q: Any) => clean(q.username)); return us.includes(p.u) && us.includes(clean(killer)) && s >= t - 1 && s <= t + TRADE_S; })) fought++;
+      else if (until < t + 1.5) late++; // dead or over before they could answer
+      else missed.push(Math.round(t * 10) / 10);
     }
-    const en = x.entry as { t: number; at: [number, number, number] } | null;
+    // no one is inside before 10 s: an earlier entry is a roof near the spawn (a gate, a truck), so the way in is not known
+    const en0 = x.entry as { t: number; at: [number, number, number] } | null, en = en0 && en0.t >= 10 ? en0 : null;
     let ed: 0 | 1 | 2 | undefined;
     if (p.side === 'A' && en) {
       const team = new Set(f.players.filter((q) => q.t === p.t).map((q) => q.u));
@@ -878,8 +994,8 @@ function withHabitSight(f: RoundFacts, r: Any, habits: Any) {
       }
     }
     p.hs3 = {
-      mo: x.moving ?? 0, nc: x.bare ?? 0, ncc: x.bareLow ?? 0, tp: [x.mateDeaths ?? 0, (x.could ?? []).length, fought],
-      bk: x.back ?? null, cp: x.planter ?? null, ...(en ? { en: en.at } : {}), ...(ed !== undefined ? { ed } : {}),
+      mo: x.moving ?? 0, nc: x.bare ?? 0, ncc: x.bareLow ?? 0, tp: [x.mateDeaths ?? 0, (x.could ?? []).length - late, fought],
+      bk: x.back ?? null, cp: x.planter ?? null, ...(en ? { en: en.at, et: en.t } : {}), ...(missed.length ? { ms: missed } : {}), ...(ed !== undefined ? { ed } : {}),
     };
   }
 }

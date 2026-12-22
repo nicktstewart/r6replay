@@ -6,8 +6,9 @@
 // Self-contained apart from the stores it reads, like coach.ts.
 import { playedAt } from '../i18n';
 import { idOf, memo, METRIC, stat, zScore, type Row } from './coach';
-import { PLANT_FACTS } from './facts';
+import { PLANT_FACTS, type CoachEvent } from './facts';
 import { duels, engaged, GUN_METRIC, gunStat, type Duel } from './gunfights';
+import { TEACH } from './lessons';
 
 export type AreaId = 'angles' | 'trading' | 'fights' | 'gunfights' | 'info' | 'utility' | 'roaming' | 'attack' | 'clutch' | 'after' | 'predict' | 'impact';
 
@@ -22,8 +23,8 @@ export type Measure = {
   id: string; label: string; plain: string;
   better: 'high' | 'low';
   unit: '%' | '/rd' | '°' | '' | 's' | 'm';
-  /** fights (duels) or rounds: what n counts */
-  per: 'fight' | 'round';
+  /** fights (duels), rounds, or the times something came up: what n counts */
+  per: 'fight' | 'round' | 'time';
   minN: number;
   of: (rows: Row[]) => MeasureValue;
   /** the player against the lobby (and pros): value, baseline, z (positive: better) */
@@ -33,6 +34,8 @@ export type Measure = {
   /** how to improve this one number, when it needs its own words, and a practice routine */
   advice?: string; drill?: string;
   /** something to know about the player's own rounds that is neither good nor bad */
+  /** shown, but neither good nor bad: it never ranks an area or lists moments */
+  context?: boolean;
   note?: (rows: Row[]) => { text: string; values: Record<string, string | number> } | null;
 };
 export type Moment = { row: Row; t: number | null; what: string };
@@ -172,6 +175,27 @@ function mean(id: string, label: string, plain: string, better: 'high' | 'low', 
   };
 }
 
+/** A measure over the events of the rounds (facts.ts CoachEvent): of the player's events of a kind, the share where
+ * `hit` holds. Its moments open at the event itself, not at the player's death. */
+function events(id: string, label: string, plain: string, better: 'high' | 'low', kind: CoachEvent[0], hit: (v: number) => boolean, minN: number, what: string): Measure {
+  const of = (rows: Row[]) => rows.flatMap((row) => (row.pf.ev ?? []).filter((e) => e[0] === kind).map((e) => ({ row, t: e[1], hit: hit(e[2]) })));
+  const val = (rows: Row[]) => memo(rows, `events:${id}`, () => { const x = of(rows); return { v: pct(x.filter((e) => e.hit).length, x.length), n: x.length }; });
+  return {
+    id, label, plain, better, unit: '%', per: 'time', minN, of: val,
+    compare: (me, lobby, pros) => {
+      const a = val(me), b = val(lobby), p = val(pros), sd = Math.sqrt(Math.max(0, b.v * (1 - b.v)));
+      const z = a.n && sd > 0 && Number.isFinite(b.v) ? (a.v - b.v) / (sd / Math.sqrt(a.n)) : 0;
+      return { me: a, lobby: b.v, pros: p.n ? p.v : NaN, good: better === 'low' ? -z : z };
+    },
+    moments: (rows) => of(rows).filter((e) => e.hit === (better === 'low')).sort((a, b) => newest(a.row, b.row) || a.t - b.t).map(({ row, t }) => ({ row, t, what })),
+  };
+}
+/** The same measure with its moments at their own time: `times` gives the ones of a round (empty: none). */
+const timed = (m: Measure, what: string, times: (r: Row) => number[]): Measure => ({
+  ...m, moments: (rows) => [...rows].sort(newest).flatMap((row) => times(row).map((t) => ({ row, t, what }))),
+});
+const eventsAt = (r: Row, kind: CoachEvent[0], hit: (v: number) => boolean) => (r.pf.ev ?? []).filter((e) => e[0] === kind && hit(e[2])).map((e) => e[1]);
+
 const died = (r: Row) => r.pf.d === 1;
 const atk = (r: Row) => r.pf.side === 'A';
 const def = (r: Row) => r.pf.side === 'D';
@@ -217,12 +241,18 @@ const camRound = (r: Row) => def(r) && r.pf.hb?.cam !== undefined && !(r.party =
 const cameras: Measure = {
   ...rate('camStart', 'Cameras at round start', 'Defence rounds in which you looked at a camera in the first 15 s of the action phase. Rounds in a stack where a teammate did it for you are left out.', 'high',
     camRound, (r) => !!r.pf.hb!.cam, 15, 'Started the round without a look at a camera'),
+  // a note, not a fault (the founder's call): never ranked, no moments to review
+  context: true, moments: () => [],
   advice: 'As soon as the action phase starts, take 3 s on the camera nearest their spawn: you learn where the push comes from before you move.',
   note: (rows) => {
     const d = rows.filter((r) => def(r) && r.pf.hb?.cam !== undefined), left = d.filter((r) => !r.pf.hb!.cam && r.pf.hb!.camM).length;
     return d.length >= 15 && left / d.length >= 0.15 ? { text: 'In {p}% of your defence rounds a teammate checked the cameras and you did not. That is fine when you are in a call with them; in solo queue, look yourself.', values: { p: Math.round((left / d.length) * 100) } } : null;
   },
 };
+
+const clutchFight = (d: Duel) => d.row.pf.cvT != null && d.t >= d.row.pf.cvT - 0.2;
+const clutchOne = sightRate('clutchOne', 'Clutch fights against two at once', 'Of your fights as the last one alive, how often two or more enemies had you in sight when it began (3D maps).',
+  'low', clutchFight, (d) => d.sg!.ex >= 2, 10, 'Last alive, and fought in sight of two');
 
 export const AREAS: Area[] = [
   {
@@ -265,7 +295,7 @@ export const AREAS: Area[] = [
     todo: 'After every kill, move before you do anything else, then reload behind cover. Let a hurt enemy go unless you know they are alone.',
     practice: 'For one session, say “move” out loud after every kill.',
     measures: [
-      rate('refrag', 'Killed right after your own kill', 'Of your deaths in rounds where you had a kill, how often you died within 5 s of it and within 2 m of the spot.', 'low',
+      rate('refrag', 'Killed right after your own kill', 'Of your deaths in rounds where you had a kill, how often you died 1.5 to 5 s after it and within 2 m of the spot.', 'low',
         (r) => !!r.pf.dth && r.pf.dth.sk !== null, (r) => !!r.pf.hb?.rf, 12, 'Stayed on the spot after a kill'),
       metric('diedReloading', 'Died reloading', 'Of your deaths, how often you were in the middle of a reload.', 15, (r) => r.pf.dRl, 'Died in the middle of a reload'),
       rate('chase', 'Chasing a hurt enemy', 'Of your deaths, how often you were following an enemy you had just hurt.', 'low', (r) => !!r.pf.dth, (r) => r.pf.dth!.ch, 25, 'Followed a hurt enemy and died'),
@@ -279,8 +309,10 @@ export const AREAS: Area[] = [
     measures: [
       rate('advantage', 'Dying when your team is well ahead', 'Rounds your team was 2+ players up in which you died anyway.', 'low', (r) => r.pf.advR, (r) => r.pf.adv, 8, 'Died while well ahead'),
       gun('needless', undefined, undefined, 'Peeked when they had to come to you'),
-      rate('passive', 'Too passive when behind', 'Rounds you were alive for 10 s or more with fewer players and the clock against you (under a minute left on attack, the defuser down on defence) in which you took no fight.', 'low',
-        (r) => r.pf.hb?.psv != null, (r) => !!r.pf.hb!.psv, 12, 'Behind with the clock running, and took no fight'),
+      timed(rate('passive', 'Too passive when behind', 'Rounds you were alive for 10 s or more with fewer players and the clock against you (under a minute left on attack, the defuser down on defence) in which you took no fight.', 'low',
+        (r) => r.pf.hb?.psv != null, (r) => !!r.pf.hb!.psv, 12), 'Behind with the clock running, and took no fight', (r) => eventsAt(r, 'pv', () => true)),
+      timed(mean('idle', 'Standing still on attack', 'Seconds per attack round, before the plant, that you stood still for 10 s or more off cameras with no enemy within 12 m. Not counted while your team is two or more up. Holding a flank looks the same, so check the moments.', 'low', 's',
+        (r) => atk(r) && !!r.pf.ev, (r) => r.pf.ev!.reduce((s, e) => s + (e[0] === 'id' ? e[2] : 0), 0), 15), 'Stood still with no one near and no camera up', (r) => eventsAt(r, 'id', (v) => v >= 15)),
       rate('clock', 'Attack rounds that ran out of time', 'Attack rounds lost on time with no plant, or planted with under 20 s left.', 'low', atk,
         (r) => (!r.pf.won && r.rf.how === 'Time' && r.rf.plant === null) || (r.rf.plantLeft !== null && r.rf.plantLeft < 20), 15, 'The clock ran down before the plant'),
     ],
@@ -297,8 +329,8 @@ export const AREAS: Area[] = [
         'high', () => true, (d) => d.sg!.cx > 0, 20, 'Fought with no teammate covering'),
       ratio('position', 'In position to trade', 'Of the teammates who died while you were alive, how often you saw their killer, were within 10 m on foot, or had a shot through a soft wall (3D maps).', 'high',
         (r) => r.pf.hs3?.tp[1], (r) => r.pf.hs3?.tp[0], 30),
-      ratio('tradeTry', 'Went for the trade', 'Of the teammates you were in position to trade, how often you then fought their killer within 5 s, whether or not you got the kill. Peeking for the refrag and losing is far better than not peeking (3D maps).', 'high',
-        (r) => r.pf.hs3?.tp[2], (r) => r.pf.hs3?.tp[1], 15, 'Could have traded a teammate and did not fight', (r) => r.pf.hs3!.tp[1] > r.pf.hs3!.tp[2]),
+      timed(ratio('tradeTry', 'Went for the trade', 'Of the teammates you were in position to trade, how often you then fought their killer within 5 s, whether or not you got the kill. Peeking for the refrag and losing is far better than not peeking (3D maps).', 'high',
+        (r) => r.pf.hs3?.tp[2], (r) => r.pf.hs3?.tp[1], 15), 'Could have traded a teammate and did not fight', (r) => r.pf.hs3?.ms ?? []),
       metric('traded', 'Deaths traded', 'Of your deaths, how many a teammate traded within 5 s.', 12, (r) => died(r) && !r.pf.tr, 'Death not traded'),
     ],
   },
@@ -309,8 +341,11 @@ export const AREAS: Area[] = [
     practice: 'This week, name the room your drone is in before each attack round starts.',
     measures: [
       rate('drone', 'Fights after droning', 'Attack rounds with a fight in which you used a drone or camera before it.', 'high', (r) => atk(r) && r.pf.contact, (r) => r.pf.info, 15, 'Fought without droning first'),
-      rate('entryDrone', 'A drone where you go in', 'Attack rounds in which you, or a teammate, had just looked through a drone near the spot where you entered the building (3D maps).', 'high',
-        (r) => r.pf.hs3?.ed !== undefined, (r) => r.pf.hs3!.ed! > 0, 15, 'Went in with no drone near the entry'),
+      timed(rate('entryDrone', 'A drone where you go in', 'Attack rounds in which you, or a teammate, had just looked through a drone near the spot where you entered the building (3D maps).', 'high',
+        (r) => r.pf.hs3?.ed !== undefined, (r) => r.pf.hs3!.ed! > 0, 15), 'Went in with no drone near the entry', (r) => (r.pf.hs3?.ed === 0 && r.pf.hs3.et !== undefined ? [r.pf.hs3.et] : [])),
+      events('droneAct', 'Going where your drone looked', 'Of the times you got off your own drone with it 8 m or more away, how often you went at least 3 m towards it within 20 s. In ranked rounds, players who did got a kill in the next 25 s more often (14% against 10%).', 'high', 'dl', (v) => v > 0, 15, 'Droned a room and did not go there'),
+      rate('droneLeft', 'Dying with a drone unused', 'Of your deaths on attack, how often you still had a drone you had not sent out. Everyone attacks with two.', 'low',
+        (r) => r.pf.dth?.dl !== undefined, (r) => r.pf.dth!.dl! > 0, 15, 'Died with a drone unused'),
       ratio('dronesLost', 'Drones lost to the enemy', 'Of your drones, the share the defenders destroyed. Picking one up again to use later is as good as leaving it hidden.', 'low',
         (r) => r.pf.hb?.dr && Math.min(r.pf.hb.dr[1], r.pf.hb.dr[0]), (r) => r.pf.hb?.dr?.[0], 20),
       mean('droneHunt', 'Enemy drones destroyed', 'Attacker drones you shot per defence round, in prep and after. Each one is information they no longer have.', 'high', '/rd', (r) => !!r.pf.hb?.dh, (r) => r.pf.hb!.dh![0], 15),
@@ -326,10 +361,10 @@ export const AREAS: Area[] = [
       gun('gadgetFirst'),
       rate('unused', 'Died with gadgets left', 'Of your deaths while carrying grenades, flashes, smokes or a nitro cell, how often you still had one.', 'low',
         (r) => !!r.pf.dth && r.pf.dth.car > 0, (r) => r.pf.dth!.left.length > 0, 15, 'Died with a gadget unused'),
-      ratio('flashAct', 'Acting on your flash', 'Of your flashes that went off within 10 m of an enemy, how often you pushed towards it or fought within the next seconds.', 'high',
-        (r) => r.pf.hb?.fl[1], (r) => r.pf.hb?.fl[0], 10, 'Flashed an enemy and did nothing with it', (r) => r.pf.hb!.fl[0] > r.pf.hb!.fl[1]),
-      ratio('trapAct', 'Acting on your trap', 'Of your traps an enemy set off while you were alive, how often you pushed towards it or fought within the next seconds.', 'high',
-        (r) => r.pf.hb?.tp[1], (r) => r.pf.hb?.tp[0], 10, 'Your trap went off and you did not act on it', (r) => r.pf.hb!.tp[0] > r.pf.hb!.tp[1]),
+      timed(ratio('flashAct', 'Acting on your flash', 'Of your flashes that went off within 10 m of an enemy, how often you pushed towards it or fought within the next seconds.', 'high',
+        (r) => r.pf.hb?.fl[1], (r) => r.pf.hb?.fl[0], 10), 'Flashed an enemy and did nothing with it', (r) => eventsAt(r, 'fl', (v) => v === 0)),
+      timed(ratio('trapAct', 'Acting on your trap', 'Of your traps an enemy set off while you were alive, how often you pushed towards it or fought within the next seconds.', 'high',
+        (r) => r.pf.hb?.tp[1], (r) => r.pf.hb?.tp[0], 10), 'Your trap went off and you did not act on it', (r) => eventsAt(r, 'tp', (v) => v === 0)),
     ],
   },
   {
@@ -342,6 +377,8 @@ export const AREAS: Area[] = [
         'high', 's', (r) => def(r) && !!r.pf.spc, (r) => r.pf.spc!.hlo, 12),
       rate('emptyRoam', 'Roams that cost the team', 'Defence rounds you died away from the site having held the attackers up for under 10 s and won no fight there (3D maps).', 'low',
         (r) => def(r) && !!r.pf.spc, (r) => r.pf.spc!.dOff !== null && r.pf.spc!.kOff === 0 && r.pf.spc!.hlo < 10, 10, 'Died roaming, gave them nothing'),
+      rate('earlyNothing', 'Early deaths for nothing', 'Defence rounds you died in the first minute without a kill and without being traded. In ranked rounds, teams won 35% of the rounds in which a defender did this, and 60% of those in which that defender lived longer.', 'low',
+        def, (r) => r.pf.dt !== null && r.pf.dt < 60 && r.pf.k === 0 && !r.pf.tr, 15, 'Died in the first minute for nothing'),
       rate('back', 'Back at the site in time', 'Of the defence rounds you were alive with a minute left (or when the plant began), how often you were at the site within 15 s. Rounds in which you were holding an attacker up elsewhere are left out (3D maps).', 'high',
         (r) => r.pf.hs3?.bk != null, (r) => !!r.pf.hs3!.bk, 12, 'Away from the site when it needed you'),
     ],
@@ -354,6 +391,10 @@ export const AREAS: Area[] = [
     measures: [
       rate('postPlant', 'Pushing after the plant', 'Lost attack rounds where you died after the plant before the disable began.', 'low',
         (r) => atk(r) && r.rf.v >= PLANT_FACTS && r.rf.plant !== null && (r.pf.dt === null || r.pf.dt > r.rf.plant!), (r) => r.pf.ppd && !r.pf.won, 6, 'Pushed after the plant'),
+      timed(rate('inside', 'Inside in the first 30 s', 'Attack rounds in which you were in the building within 30 s, of those you got in at all (3D maps). In ranked rounds, 46% of the rounds with an early entry were won, and 38% of the later ones.', 'high',
+        (r) => r.pf.hs3?.et !== undefined, (r) => r.pf.hs3!.et! <= 30, 15), 'Got inside late', (r) => ((r.pf.hs3?.et ?? 0) > 30 ? [r.pf.hs3!.et!] : [])),
+      rate('carrier', 'Losing the defuser far from your team', 'Of your deaths while carrying the defuser, how often the nearest teammate was 15 m away or more.', 'low',
+        (r) => r.pf.dth?.bomb !== undefined, (r) => r.pf.dth!.bomb! >= 15, 8, 'Died far from the team with the defuser'),
       rate('cover', 'Covering the planter', 'When a teammate planted while you were alive, how often you were within 15 m on foot or had them in sight (3D maps).', 'high',
         (r) => r.pf.hs3?.cp != null, (r) => !!r.pf.hs3!.cp, 8, 'Far away while a teammate planted'),
       mean('lostOutA', 'Teammates lost while you were out of it', 'Per attack round, teammates who died while you had no defender near you or in sight, more than 20 m away from them (3D maps).',
@@ -379,6 +420,7 @@ export const AREAS: Area[] = [
     todo: 'Change one thing every round: the window you enter through, the height you hold at, or the side of the room.',
     practice: 'Before each round, say where they saw you last, and pick somewhere else.',
     measures: [
+      events('spotted', 'Moving after you are spotted', 'Of the times an enemy marked you as spotted outside a fight, how often you were 3 m or more from there 8 s later. In ranked rounds, 30% of those who stayed were dead within half a minute, and 23% of those who moved.', 'high', 'sp', (v) => v >= 3, 15, 'They marked you and you stayed'),
       repeats('sameSpot', 'spot', 'Same spot on the same site', 'When you defended a site you had already defended in the match, how often you spent the start of the round within 4 m of an earlier spot.', 'Held the same spot as in an earlier round'),
       repeats('sameEntry', 'entry', 'Same way in, three times', 'From your third attack round of a match, how often you came in within 4 m of where you had entered at least twice before (3D maps).', 'Came in the same way a third time'),
     ],
@@ -390,10 +432,13 @@ export const AREAS: Area[] = [
     practice: 'In every clutch this week, wait 3 s and listen before your first move.',
     measures: [
       metric('clutch', 'Clutches won', 'Of the rounds you were your team’s last alive, how many you won.', 8, (r) => r.pf.cv > 0 && !r.pf.cw, 'Lost a clutch'),
+      clutchOne,
       rate('lastDefender', 'Quick deaths as the last defender', 'As the last defender, how often you died within 10 s.', 'low', (r) => def(r) && r.pf.cv > 0, (r) => r.pf.cvDie, 6, 'Died quickly as the last defender'),
     ],
   },
 ];
+// every measure teaches something: the ones without words of their own take them from lessons.ts
+for (const a of AREAS) for (const m of a.measures) { const x = TEACH[m.id]; if (x) { m.advice ??= x.advice; m.drill ??= x.drill; } }
 export const AREA = new Map(AREAS.map((a) => [a.id, a]));
 
 /** z past this is a clear difference; past LIKELY a probable one (the Gunfights card uses the same). */
@@ -428,7 +473,7 @@ function evaluateNow(me: Row[], lobby: Row[], pros: Row[], tier: Tier): AreaResu
       const good = material(m, c.me.v, c.lobby) ? c.good : Math.max(-1, Math.min(1, c.good));
       return { m, ...c, good, enough: c.me.n >= m.minN && Number.isFinite(c.me.v) };
     });
-    const judged = results.filter((r) => r.enough);
+    const judged = results.filter((r) => r.enough && !r.m.context);
     const worst = judged.length ? judged.reduce((a, b) => (b.good < a.good ? b : a)) : null;
     const best = judged.length ? judged.reduce((a, b) => (b.good > a.good ? b : a)) : null;
     // behind = how far the worst measure sits below the lobby, with the next worst adding a little
@@ -504,7 +549,7 @@ export function progress(focus: Focus, rows: Row[]): Progress {
       z = matches.size && Number.isFinite(p) && sd > 0 ? (now.v - p) / (sd / Math.sqrt(matches.size)) : 0;
     }
     const good = m.better === 'low' ? -z : z;
-    const verdict = now.n < Math.max(8, Math.round(m.minN * 0.6)) || !Number.isFinite(p) ? 'early' : good >= LIKELY ? 'better' : good <= -LIKELY ? 'worse' : 'same';
+    const verdict = m.context || now.n < Math.max(8, Math.round(m.minN * 0.6)) || !Number.isFinite(p) ? 'early' : good >= LIKELY ? 'better' : good <= -LIKELY ? 'worse' : 'same';
     return { m, base, now, good, verdict };
   });
   const head = area.measures[0];

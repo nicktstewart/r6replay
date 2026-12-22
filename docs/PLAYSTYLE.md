@@ -77,6 +77,9 @@ one mark per round (`RoundPips`), and the viewer draws the same shape behind its
   about the same level. The z-score uses the lobby's spread and the player's number of rounds.
 - **Pro column:** shown when the Tier 1 pack is installed.
 
+The match page (`Match.tsx`) reads top to bottom as a coach would go through it: the round line, one lesson for the next
+match, the deaths, the notes of each round, then what differed from the player's usual.
+
 Advice comes from the focus areas ([COACHING.md](COACHING.md)), which replaced a second set of threshold rules in
 December 2026: the two could disagree about the same player.
 
