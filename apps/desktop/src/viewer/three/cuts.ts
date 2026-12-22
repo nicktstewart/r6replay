@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import type { Gadget, RoundState } from '../model';
 import { MIRROR } from './props';
 import { isHatch, isSlab, type Panel } from './level';
+import type { Steps } from './slices';
 
 const CUT_W = 1024;
 const GRID_CELL = 4;
@@ -558,7 +559,7 @@ const cutReach = (c: Cut) => c.kind === 2 || c.kind === 5 ? Math.hypot(c.r, c.de
 // those the cuts opened.
 const ISLAND_CELL = 0.02, ISLAND_NECK = 0.15;
 /** Returns the soft walls a cut went through, for structure on them (mode 5). */
-function dropIslands(cuts: Cut[], panels: Panel[]): { min: number[]; max: number[] }[] {
+function* dropIslands(cuts: Cut[], panels: Panel[]): Steps<{ min: number[]; max: number[] }[]> {
   const damaged: { min: number[]; max: number[] }[] = [];
   const strong = cuts.filter((c) => !(c.flags & CUT_FRAME) && !(c.flags & CUT_SLAB) && !(c.flags & CUT_HARD && !(c.flags & CUT_STUDS)));
   if (!strong.length) return damaged;
@@ -576,6 +577,7 @@ function dropIslands(cuts: Cut[], panels: Panel[]): { min: number[]; max: number
       return [0, 1, 2].every((q) => o[q] > pn.min[q] - c.reach! && o[q] < pn.max[q] + c.reach!);
     });
     if (!near.length) continue;
+    yield;
     const nx = Math.ceil((hi[0] - lo[0]) / g), nz = Math.ceil((hi[1] - lo[1]) / g);
     const at = (i: number, j: number) => { const p = [0, 0, 0]; p[a] = lo[0] + (i + 0.5) * g; p[2] = lo[1] + (j + 0.5) * g; p[k] = mid; return { x: p[0], y: p[1], z: p[2] }; };
     const n = nx * nz, openT = new Float64Array(n).fill(Infinity); // when each cell opens (Infinity: never)
@@ -648,7 +650,7 @@ function dropIslands(cuts: Cut[], panels: Panel[]): { min: number[]; max: number
 }
 
 /** Computes the round's cuts and puts them in the shader's texture. */
-export function buildCuts(C: CutContext, U: CutUniforms) {
+export function* buildCuts(C: CutContext, U: CutUniforms): Steps<void> {
   const cuts: Cut[] = [];
   const S = C.S, r = S.round;
   // the lowest ground players stood on: floor hits within 1 m of it are on the ground, which does not break
@@ -659,6 +661,7 @@ export function buildCuts(C: CutContext, U: CutUniforms) {
   const X = { x: 1, y: 0, z: 0 }, Y = { x: 0, y: 1, z: 0 }, Z = { x: 0, y: 0, z: 1 };
   if (C.hasModel && r && (r.cuts || []).length && Object.keys(C.inputs).length) {
     recordCuts(cuts, r, low, C);
+    yield;
   } else if (C.hasModel && r) {
     const opened: { t: number; o: V3 }[] = []; // blasts that have an opening, by time and place
     for (const hl of r.holes || []) {
@@ -722,7 +725,7 @@ export function buildCuts(C: CutContext, U: CutUniforms) {
     cuts.push({ t: g.start + 4.2, o: { x: g.pos.x + n.x * mid, y: g.pos.y + n.y * mid, z: g.pos.z + n.z * mid }, u, v, n, r: MIRROR.w / 2 + 0.03, depth: MIRROR.h / 2 + 0.03, kind: 2, half: 0.35,
       flags: CUT_STUDS | CUT_HARD, discs: [] });
   }
-  const damagedWalls = C.hasModel && r ? dropIslands(cuts, C.panels) : [];
+  const damagedWalls = C.hasModel && r ? yield* dropIslands(cuts, C.panels) : [];
   cuts.sort((a, b) => a.t - b.t);
   const list = cuts.slice(0, 4096);
   const nDiscs = list.reduce((a, c) => a + c.discs.length, 0);
