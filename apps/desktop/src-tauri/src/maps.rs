@@ -16,6 +16,10 @@ fn levels_dir(state: &AppState) -> PathBuf {
 
 /// Map names compared loosely: "BorderY10" (replay), "Border" (r6-maps) and "Calypso Casino" all agree.
 fn norm(name: &str) -> String {
+    // rounds stored before the parser knew this number (src/mapNames.ts has the proof)
+    if name == "Map(408127340483)" {
+        return "yacht".into();
+    }
     let s: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
     // a trailing season tag such as "y10"
     match s.rfind('y') {
@@ -204,5 +208,6 @@ mod tests {
         assert_eq!(norm("CalypsoCasino"), norm("Calypso Casino"));
         assert_eq!(norm("KafeDostoyevskyY10"), norm("Kafe Dostoyevsky"));
         assert_eq!(norm("Emerald Plains"), "emeraldplains");
+        assert_eq!(norm("Map(408127340483)"), norm("Yacht"));
     }
 }
