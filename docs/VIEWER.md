@@ -41,6 +41,13 @@ The round on the floor plans laid flat at each floor's height, or in the level b
 (`maps_level`; it never leaves the computer), with the round's holes and blasts cut into soft walls, hatches and
 floors.
 
+**Soft walls** are drawn as high as their plaster (r6-maps format 14), which often goes on to a ceiling 0.5 to 1 m over
+the studs; reinforcements cover the studs only. Bullets open a face when their damage adds up: strength times scale of
+the hits within 0.35 m comes to 1000 (two Keratos shots, six rifle hits). Checked on 338 rounds (2026-12-22), with the
+points where a bullet marked only the far face as open and points hit again as closed: on matches left out of the fit it
+finds 94 % of the open points and wrongly opens 14 % of the closed ones; the old rule, four hits close together, found
+65 % and 11 %. Known difference: thin strips the game sometimes drops between bullet holes stay.
+
 - **Free**, like the game's replay camera: drag to look, `W` `A` `S` `D` to move, wheel or `Q` `E` down and up, `Alt`
   slower, `Shift` and `Ctrl` a floor up and down, double-click a spot to glide there, `F` to frame the round.
 - **Follow**: behind the followed player's shoulder, looking along their aim; drag to swing, wheel for distance.

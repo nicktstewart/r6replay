@@ -7,7 +7,13 @@ import { floorOf } from '../floors';
 import { cutMaterial, type CutUniforms } from './cuts';
 
 /** A breakable wall or floor panel of the level (r6-maps): its entity id, shape and bounds. */
-export type Panel = { entity: string | number; shape: string; min: number[]; max: number[]; raised?: boolean };
+/** `min`, `max`: the panel of studs. `plaster`: how far down and up its plaster goes, often up to a ceiling 0.5 to 1 m
+ * over the studs, and `faces`: the ids of its plaster faces, which the replay's cuts name (r6-maps format 14). */
+export type Panel = { entity: string | number; shape: string; min: number[]; max: number[]; raised?: boolean; faces?: (string | number)[]; plaster?: [number, number] };
+
+/** A soft wall as high as its plaster: what is drawn and cut. Reinforcements cover only the studs' height. */
+export const plastered = (pn: Panel): Panel => (pn.plaster
+  ? { ...pn, min: [pn.min[0], pn.min[1], Math.min(pn.min[2], pn.plaster[0])], max: [pn.max[0], pn.max[1], Math.max(pn.max[2], pn.plaster[1])] } : pn);
 
 // hatch panels: shape "hatch" since r6-maps format 5; in older levels, a breakable floor at most 2.4 m across
 export const isHatch = (pn: Panel) => !pn.raised && (pn.shape === 'hatch' || (pn.shape === 'floor' && Math.max(pn.max[0] - pn.min[0], pn.max[1] - pn.min[1]) <= 2.4));
@@ -186,7 +192,10 @@ export function levelMaterial(part: string, clipPlanes: THREE.Plane[], U: CutUni
 // one mesh per kind, with the cut shader so the round's holes open in them.
 const SURFACE_COLORS: Record<string, number> = { soft: 0xe5843f, hatch: 0xe3c34a, floor: 0x8a929c };
 export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: CutUniforms): THREE.Group {
-  const parts: Record<string, { min: number[]; max: number[] }[]> = { soft: [], hatch: [], floor: [] };
+  const parts: Record<string, { min: number[]; max: number[]; open: number[] }[]> = { soft: [], hatch: [], floor: [] };
+  // two panels of studs side by side behind one plaster face: no end walls between them, which would show in its holes
+  const faceOf = new Map<string, Panel[]>();
+  for (const pn of panels) for (const f of pn.faces || []) { const l = faceOf.get(String(f)); if (l) l.push(pn); else faceOf.set(String(f), [pn]); }
   for (const pn of panels) {
     const e = [0, 1, 2].map((k) => pn.max[k] - pn.min[k]);
     let kind: string | null = null;
@@ -194,7 +203,14 @@ export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: Cut
     if (pn.shape === 'wall' && Math.min(e[0], e[1]) >= 0.05 && e[2] >= 1.5) kind = 'soft';
     else if (isSlab(pn) && e[2] >= 0.2) kind = isHatch(pn) ? 'hatch' : 'floor';
     if (!kind) continue;
-    parts[kind].push({ min: pn.min.map((v, k) => v - pad[k]), max: pn.max.map((v, k) => v + pad[k]) });
+    const open: number[] = []; // the box's sides left out, as BoxGeometry orders them: +x, -x, +y, -y
+    const a = e[0] < e[1] ? 1 : 0; // along the wall
+    for (const o of new Set((pn.faces || []).flatMap((f) => faceOf.get(String(f))!))) {
+      if (o === pn) continue;
+      if (Math.abs(o.min[a] - pn.max[a]) < 0.05) open.push(2 * a);
+      if (Math.abs(o.max[a] - pn.min[a]) < 0.05) open.push(2 * a + 1);
+    }
+    parts[kind].push({ min: pn.min.map((v, k) => v - pad[k]), max: pn.max.map((v, k) => v + pad[k]), open });
   }
   const g = new THREE.Group();
   g.name = 'panel surfaces';
@@ -204,7 +220,7 @@ export function panelSurfaces(panels: Panel[], clipPlanes: THREE.Plane[], U: Cut
     const unit = new THREE.BoxGeometry(1, 1, 1), up = unit.attributes.position.array, ui = unit.index!.array;
     boxes.forEach((b, n) => {
       for (let i = 0; i < 24; i++) for (let k = 0; k < 3; k++) pos[(n * 24 + i) * 3 + k] = b.min[k] + (up[i * 3 + k] + 0.5) * (b.max[k] - b.min[k]);
-      for (let i = 0; i < 36; i++) idx[n * 36 + i] = ui[i] + n * 24;
+      for (let i = 0; i < 36; i++) idx[n * 36 + i] = b.open.includes(Math.floor(i / 6)) ? n * 24 : ui[i] + n * 24;
     });
     unit.dispose();
     const geo = new THREE.BufferGeometry();

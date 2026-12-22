@@ -270,8 +270,14 @@ function recordCuts(cuts: Cut[], r: any, low: number, C: CutContext) {
   const inside = (pn: Panel, p: V3, m: number) => p.x >= pn.min[0] - m && p.x <= pn.max[0] + m && p.y >= pn.min[1] - m && p.y <= pn.max[1] + m && p.z >= pn.min[2] - m && p.z <= pn.max[2] + m;
   const vol = (pn: Panel) => (pn.max[0] - pn.min[0] + 0.01) * (pn.max[1] - pn.min[1] + 0.01) * (pn.max[2] - pn.min[2] + 0.01);
   // the panel a cut or object is on: by its id, else the smallest panel around its position
+  // (a plaster face can span two panels of studs side by side: the one the position is on)
+  const byFace = new Map<string, Panel[]>();
+  for (const pn of C.panels) for (const f of pn.faces || []) { const l = byFace.get(String(f)); if (l) l.push(pn); else byFace.set(String(f), [pn]); }
+  const off = (pn: Panel, p: V3) => [p.x, p.y, p.z].reduce((a, v, k) => a + Math.max(pn.min[k] - v, 0, v - pn.max[k]) ** 2, 0);
   const panelOf = (id: unknown, p: V3): Panel | null => {
     if (byId.has(String(id))) return byId.get(String(id))!;
+    const own = byFace.get(String(id));
+    if (own) return own.reduce((a, b) => (off(b, p) < off(a, p) ? b : a));
     if (C.objects.has(String(id))) return null;
     let best: Panel | null = null;
     for (const pn of C.panels) if (inside(pn, p, 0.12) && (!best || vol(pn) < vol(best))) best = pn;
@@ -329,13 +335,14 @@ function recordCuts(cuts: Cut[], r: any, low: number, C: CutContext) {
   // The game picks a shotgun pellet's input by range: point-blank and near (to about 6 m, strength 1850) or far
   // (strength 150, smaller fragments). Strong hits (1000 and more: near pellets, slugs) break their chunk at once:
   // in a custom game one M590A1 shot from 4 to 5 m opened see-through holes in Clubhouse's gym, plank and shutter
-  // walls. Weaker hits (far pellets, bullets) mark the face they hit (a dark mark, not through the wall); a chunk of
-  // the face breaks out only once `minChunks` hits (4) have landed within 1.5 times the input's `fragments` of each
-  // other on that object: five far ITA12S shots grouped on Bank stripped a 0.6 m patch of the near face, five spread
-  // wider on Clubhouse left only marks, and a Bailiff 410 from 5 m on Kafe left marks. Each pellet's hit is listed
-  // once per layer it reached; repeats 3 cm apart in one tick count once. openAt gives the time each weak hit's
-  // chunk opens, or none.
-  const STRONG = 1000, FACE = 0.05; // FACE: the depth of a cut that opens only the face it is on
+  // walls. Weaker hits (bullets, far pellets) mark the face they hit (a dark mark, not through the wall), and their
+  // damage adds up: once the strength times scale of the hits within GIVE_REACH of a hit comes to 1000 as well, the
+  // plaster around it falls out. Two Keratos shots (500 each) or six rifle hits (175) do it. The replays show when a
+  // face is open: a bullet then marks the far face at full scale and not the near one. On such points from 338 rounds
+  // this rule opens 9 of 10, and 1 in 7 of the points hit later, which were still closed. Each pellet's hit is
+  // listed once per layer it reached; repeats 3 cm apart in one tick count once. openAt gives the time each weak
+  // hit's plaster falls, or none.
+  const STRONG = 1000, FACE = 0.05, GIVE_REACH = 0.35, GIVE = 0.2; // FACE: the depth of a cut that opens only the face it is on; GIVE: how far around a hit the plaster falls
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const openAt = new Map<any, number>();
   {
@@ -353,11 +360,14 @@ function recordCuts(cuts: Cut[], r: any, low: number, C: CutContext) {
       list.sort((a, b) => a.time.time - b.time.time);
       const hits: typeof list = [];
       for (const c of list) if (!hits.some((h) => h.time.tick === c.time.tick && !far(h.position, c.position, 0.03))) hits.push(c);
+      const harm = hits.map((h) => Math.max(...(C.inputs[h.source].strength || [0])) * (h.scale || 1)); // in time order, as hits is
       for (const c of list) {
-        const inp = C.inputs[c.source];
-        const R = Math.max(inp.fragments! * 1.5, inp.radius);
-        const near = hits.filter((h) => !far(h.position, c.position, R)).map((h) => Math.max(h.time.time, c.time.time)).sort((a, b) => a - b);
-        if (near.length >= inp.minChunks!) openAt.set(c, near[inp.minChunks! - 1]);
+        let sum = 0;
+        for (let i = 0; i < hits.length; i++) {
+          if (far(hits[i].position, c.position, GIVE_REACH) || (sum += harm[i]) < STRONG) continue;
+          openAt.set(c, Math.max(hits[i].time.time, c.time.time));
+          break;
+        }
       }
     }
   }
@@ -393,7 +403,7 @@ function recordCuts(cuts: Cut[], r: any, low: number, C: CutContext) {
         continue;
       }
       const t2 = openAt.get(c) ?? t;
-      const R = Math.max(inp.fragments * s, inp.radius);
+      const R = Math.max(inp.fragments * s, strong ? inp.radius : GIVE);
       cuts.push({ t: t2, o: c.position, u, v, n, r: R, depth: strong || slab ? through : FACE, kind: 4, flags, cell: cellOf(R), discs: [] });
       if (pn && inp.pieces && !frame && strength >= 1000) { // shotguns: rifle sprays leave plaster between holes
         const key = `${c.source} ${c.time.tick} ${c.object}`, pu = dot(c.position, u), pv = dot(c.position, v);

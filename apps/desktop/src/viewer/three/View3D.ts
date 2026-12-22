@@ -17,7 +17,7 @@ import { CAMERAS, type Camera, type DroneInfo, type DroneMode, type Host, type U
 import { buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
 import {
   buildGrid, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, PLATE_LIFT, playerFloorZ, walkGrid,
-  type Grid, type Panel, type Part,
+  plastered, type Grid, type Panel, type Part,
 } from './level';
 
 
@@ -1233,7 +1233,7 @@ export class View3D {
         slabs.forEach((pn, i) => { this.U.uSlabs.value[2 * i].set(pn.min[0], pn.min[1], pn.min[2], 0); this.U.uSlabs.value[2 * i + 1].set(pn.max[0], pn.max[1], pn.max[2], 0); });
         this.U.uSlabCount.value = slabs.length;
         const level = new THREE.Group();
-        level.add(root, panelSurfaces(this.panels, this.clipPlanes, this.U));
+        level.add(root, panelSurfaces(this.panels.map(plastered), this.clipPlanes, this.U));
         level.updateMatrixWorld(true);
         level.traverse((o) => { o.matrixAutoUpdate = false; });
         const parts = levelParts(level);
@@ -1272,7 +1272,7 @@ export class View3D {
   private rebuildCuts() {
     const S = this.builtRound;
     if (!S) return;
-    buildCuts({ S, hasModel: !!this.model, panels: this.panels, objects: this.objects, inputs: this.inputs, fortify: this.fortify.map((f) => f.g) }, this.U);
+    buildCuts({ S, hasModel: !!this.model, panels: this.panels.map(plastered), objects: this.objects, inputs: this.inputs, fortify: this.fortify.map((f) => f.g) }, this.U);
     this.dirty = true;
   }
 
