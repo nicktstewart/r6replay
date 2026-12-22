@@ -6,7 +6,9 @@
 // floor under them), so poses blend by blending joints, and elbows and knees follow from hands and feet. Nothing is
 // kept between frames: a pose depends only on the time shown, so scrubbing works both ways.
 import * as THREE from 'three';
-import { deathStart, sampleAt, shieldAt, statusAt, stepAt, type At, type Player } from '../model';
+import { actionAt, deathStart, HAND_ACTIONS, sampleAt, shieldAt, statusAt, stepAt, type At, type Player, type RoundState } from '../model';
+import { HOLD, SHAPES } from './guns';
+import { armsOf, gunAt, GUNS, type Arms, type Gun } from './weapons';
 
 type V = THREE.Vector3;
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -17,15 +19,18 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 // ---------- the shape ----------
 
-const BONES = ['pelvis', 'torso', 'head', 'armL', 'armR', 'foreL', 'foreR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR', 'rifle', 'pistol', 'tablet'] as const;
+const BONES = ['pelvis', 'torso', 'head', 'armL', 'armR', 'foreL', 'foreR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR', 'gun', 'back', 'item'] as const;
 type Bone = typeof BONES[number];
 const LONG = { torso: 0.5, arm: 0.28, fore: 0.27, thigh: 0.44, shin: 0.43 };
 /** What each part is painted: cloth in the player's colour, the rest nearly neutral. */
-type Paint = 'cloth' | 'gear' | 'dark' | 'skin' | 'gun' | 'glass' | 'screen';
+type Paint = 'cloth' | 'gear' | 'dark' | 'skin' | 'gun' | 'steel' | 'wood' | 'glass' | 'screen';
+/** What is in the hands: a gun, a gadget being set down or thrown, the phone, or nothing. */
+type InHand = Gun | 'gadget' | 'phone' | null;
 
-/** One geometry for everybody: rigid parts, each following one bone. */
+/** One set of corners for everybody: rigid parts, each following one bone. Everything that can be held is in it, and which
+ * triangles are drawn says what is (`holding`): a figure costs no more for the guns it does not hold. */
 const shape = (() => {
-  let made: { geo: THREE.BufferGeometry; paints: Paint[] } | null = null;
+  let made: ReturnType<typeof build> | null = null;
   return () => (made ??= build());
 })();
 
@@ -85,33 +90,29 @@ function build() {
     const foot = box(0.25, 0.092, 0.075); // x: heel to toe
     add(`foot${s}`, 'dark', foot, 0.065, 0, -0.035);
   }
-  // the rifle: its grip at the origin, along x
-  add('rifle', 'gun', box(0.36, 0.045, 0.075), 0.06, 0, 0.045);
-  add('rifle', 'gun', box(0.22, 0.05, 0.055), 0.33, 0, 0.05);
-  const barrel = new THREE.CylinderGeometry(0.011, 0.011, 0.24, 8); barrel.rotateZ(Math.PI / 2);
-  add('rifle', 'gun', barrel, 0.54, 0, 0.052);
-  const muzzle = new THREE.CylinderGeometry(0.018, 0.018, 0.07, 8); muzzle.rotateZ(Math.PI / 2);
-  add('rifle', 'gun', muzzle, 0.66, 0, 0.052);
-  add('rifle', 'gun', box(0.2, 0.035, 0.04), -0.2, 0, 0.045);
-  add('rifle', 'gun', box(0.035, 0.04, 0.13), -0.3, 0, 0.012);
-  const mag = box(0.05, 0.028, 0.16); mag.rotateY(-0.18);
-  add('rifle', 'gun', mag, 0.13, 0, -0.06);
-  const grip = box(0.04, 0.032, 0.1); grip.rotateY(0.3);
-  add('rifle', 'gun', grip, -0.01, 0, -0.03);
-  add('rifle', 'dark', box(0.09, 0.04, 0.05), 0.08, 0, 0.112); // the sight
-  add('pistol', 'gun', box(0.19, 0.03, 0.035), 0.06, 0, 0.045);
-  const butt = box(0.04, 0.028, 0.1); butt.rotateY(0.2);
-  add('pistol', 'gun', butt, -0.005, 0, -0.015);
-  add('tablet', 'gun', box(0.018, 0.24, 0.155));
-  add('tablet', 'screen', box(0.006, 0.21, 0.125), -0.011);
+  // what can be held: each a run of triangles of its own. Long guns are there twice, in the hands and on the back
+  const body = idx.length, runs = new Map<string, [number, number]>();
+  const run = (key: string, put: () => void) => { const from = idx.length; put(); runs.set(key, [from, idx.length]); };
+  for (const gun of GUNS) for (const at of ['gun', 'back'] as const) if (at === 'gun' || gun !== 'pistol') run(`${at} ${gun}`, () => { for (const [paint, g] of SHAPES[gun]()) add(at, paint, g); });
+  run('gun gadget', () => { add('item', 'steel', box(0.13, 0.15, 0.07)); add('item', 'dark', new THREE.CylinderGeometry(0.045, 0.045, 0.04, 10).rotateX(Math.PI / 2), 0, 0, 0.05); });
+  run('gun phone', () => { add('item', 'gun', box(0.018, 0.24, 0.155)); add('item', 'screen', box(0.006, 0.21, 0.125), -0.011); });
 
   const geo = new THREE.BufferGeometry(), n = pos.length / 3;
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(bone.flatMap((b) => [b, 0, 0, 0]), 4));
   geo.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(new Uint8Array(n * 4).map((_, i) => (i % 4 ? 0 : 255)), 4, true));
-  geo.setIndex(idx);
-  return { geo, paints };
+  const made = new Map<string, THREE.BufferAttribute>();
+  const holding = (hand: InHand, back: Gun | null) => {
+    const key = `${hand} ${back}`;
+    let list = made.get(key);
+    if (!list) {
+      const parts = [idx.slice(0, body), ...[`gun ${hand}`, `back ${back}`].map((k) => idx.slice(...(runs.get(k) ?? [0, 0])))];
+      made.set(key, list = new THREE.Uint16BufferAttribute(parts.flat(), 1));
+    }
+    return list;
+  };
+  return { geo, paints, holding };
 }
 
 /** The shared shape in one player's colours. */
@@ -119,12 +120,11 @@ function dressed(color: THREE.Color): THREE.BufferGeometry {
   const { geo, paints } = shape();
   const tint = (hex: number, k: number) => new THREE.Color(hex).lerp(color, k);
   const by: Record<Paint, THREE.Color> = {
-    cloth: tint(0xffffff, 0.94), gear: tint(0x3c4148, 0.3), dark: tint(0x1d2024, 0.1), skin: new THREE.Color(0xc39a7a), gun: new THREE.Color(0x17191c),
+    cloth: tint(0xffffff, 0.94), gear: tint(0x3c4148, 0.3), dark: tint(0x1d2024, 0.1), skin: new THREE.Color(0xc39a7a), gun: new THREE.Color(0x17191c), steel: new THREE.Color(0x474d55), wood: new THREE.Color(0x5b3d26),
     glass: new THREE.Color(0x0b0e12), screen: new THREE.Color(0x9fe4ff),
   };
   const g = new THREE.BufferGeometry();
   for (const k of ['position', 'normal', 'skinIndex', 'skinWeight']) g.setAttribute(k, geo.attributes[k]);
-  g.setIndex(geo.index);
   g.setAttribute('color', new THREE.Float32BufferAttribute(paints.flatMap((p) => by[p].toArray()), 3));
   return g;
 }
@@ -187,15 +187,15 @@ function strideAt(p: Player, t: number): number {
 type Pose = {
   pelvis: V; neck: V; head: V; look: V; // look: the way the face points
   shoulder: [V, V]; hand: [V, V]; elbow: [V, V]; hip: [V, V]; foot: [V, V]; toe: [V, V]; knee: [V, V]; // left, right
-  gun: V; gunDir: V; gunUp: V; pistol: number; tablet: number;
+  gun: V; gunDir: V; gunUp: V; back: V; backDir: V; backUp: V; item: V; itemDir: V;
 };
-const POINTS = ['pelvis', 'neck', 'head', 'look', 'gun', 'gunDir', 'gunUp'] as const;
+const POINTS = ['pelvis', 'neck', 'head', 'look', 'gun', 'gunDir', 'gunUp', 'back', 'backDir', 'backUp', 'item', 'itemDir'] as const;
 const PAIRS = ['shoulder', 'hand', 'elbow', 'hip', 'foot', 'toe', 'knee'] as const;
 
 function blend(a: Pose, b: Pose, k: number): Pose {
   if (k <= 0) return a;
   if (k >= 1) return b;
-  const out = { pistol: k > 0.5 ? b.pistol : a.pistol, tablet: k > 0.5 ? b.tablet : a.tablet } as Pose;
+  const out = {} as Pose;
   for (const n of POINTS) out[n] = a[n].clone().lerp(b[n], k);
   for (const n of PAIRS) out[n] = [a[n][0].clone().lerp(b[n][0], k), a[n][1].clone().lerp(b[n][1], k)];
   return out;
@@ -217,6 +217,7 @@ type Doing = {
   stance: number; lean: number; ads: number; turn: number; pitch: number; // turn: the aim against the body, radians
   speed: number; way: [number, number]; stride: number; sprint: number; tucked: number;
   state: string; downed: boolean; reload: number | null; kick: number; shield: boolean;
+  hand: InHand; drawing: number; // drawing: 1 as the gun starts to come up, 0 once it is
 };
 
 function legs(p: Pose, d: Doing, w: number, rest: [V, V], poles: [V, V]) {
@@ -233,53 +234,58 @@ function legs(p: Pose, d: Doing, w: number, rest: [V, V], poles: [V, V]) {
   }
 }
 
-/** Hands on the rifle (or what they hold instead), elbows from there. */
+/** Hands on the gun (or what they hold instead), elbows from there. */
 function arms(p: Pose, d: Doing, right: V, f: V, a: V, eye: V) {
-  const up = right.clone().cross(a).normalize(), down = v3(0, 0, -1);
-  const hipHold = p.shoulder[1].clone().addScaledVector(a, 0.24).addScaledVector(up, -0.13).addScaledVector(right, -0.05);
-  const adsHold = eye.clone().addScaledVector(a, 0.24).addScaledVector(up, -0.15).addScaledVector(right, 0.015);
+  const up = right.clone().cross(a).normalize(), down = v3(0, 0, -1), one = d.hand === 'pistol'; // one: held out in front, both hands on its grip
+  const gun: Gun = d.hand && d.hand !== 'gadget' && d.hand !== 'phone' ? d.hand : 'rifle';
+  const hipHold = one ? p.shoulder[1].clone().addScaledVector(a, 0.4).addScaledVector(up, -0.12).addScaledVector(right, -0.12)
+    : p.shoulder[1].clone().addScaledVector(a, 0.24).addScaledVector(up, -0.13).addScaledVector(right, -0.05);
+  const adsHold = eye.clone().addScaledVector(a, one ? 0.46 : 0.24).addScaledVector(up, one ? -0.08 : -0.15).addScaledVector(right, 0.015);
   p.gun = hipHold.lerp(adsHold, d.ads);
   p.gunDir = a.clone(); p.gunUp = up.clone();
+  if (d.hand === 'hammer') { p.gunDir.multiplyScalar(0.5).addScaledVector(up, 0.85).normalize(); p.gunUp.copy(a); }
   if (d.sprint > 0) { // across the chest, muzzle down and to the left, swinging with the steps
     const sway = Math.sin(d.stride * Math.PI * 2) * 0.05, chest = p.pelvis.clone().lerp(p.neck, 0.62);
     p.gun.lerp(chest.addScaledVector(f, 0.24).addScaledVector(right, 0.12 + sway).add(v3(0, 0, -0.04)), d.sprint);
     p.gunDir.lerp(f.clone().multiplyScalar(0.45).addScaledVector(right, -0.75).add(v3(0, 0, -0.42)).normalize(), d.sprint).normalize();
     p.gunUp.lerp(UP, d.sprint);
   }
+  if (d.drawing > 0) { // coming up from low
+    p.gun.addScaledVector(UP, -0.16 * d.drawing);
+    p.gunDir.addScaledVector(UP, -1.1 * d.drawing).normalize();
+  }
   p.gun.addScaledVector(p.gunDir, -0.025 * d.kick);
   const gunSide = p.gunDir.clone().cross(p.gunUp).normalize();
-  p.hand = [p.gun.clone().addScaledVector(p.gunDir, 0.32).addScaledVector(p.gunUp, 0.0).addScaledVector(gunSide, -0.02), p.gun.clone().addScaledVector(p.gunUp, -0.02)];
-  if (d.reload !== null) { // to the pouch for a magazine, and up to the rifle
+  p.hand = [p.gun.clone().addScaledVector(p.gunDir, HOLD[gun]).addScaledVector(p.gunUp, one ? -0.05 : 0).addScaledVector(gunSide, one ? -0.045 : -0.02), p.gun.clone().addScaledVector(p.gunUp, -0.02)];
+  if (d.reload !== null) { // to the pouch for a magazine, and up to the gun
     const k = Math.sin(Math.PI * clamp01(d.reload)), pouch = p.pelvis.clone().addScaledVector(f, 0.16).addScaledVector(right, -0.12).add(v3(0, 0, 0.1));
-    const mag = p.gun.clone().addScaledVector(p.gunDir, 0.13).addScaledVector(p.gunUp, -0.1);
+    const mag = p.gun.clone().addScaledVector(p.gunDir, one ? 0 : 0.13).addScaledVector(p.gunUp, -0.1);
     p.hand[0] = p.hand[0].lerp(mag.lerp(pouch, 0.5 - 0.5 * Math.cos(d.reload * Math.PI * 4)), smooth(k * 3));
   }
-  const hold = d.state;
-  if (hold === 'phone' || hold === 'interact' || hold === 'revive' || hold === 'ladder' || d.downed || d.shield) {
-    // the rifle goes on the back
-    const spine = p.neck.clone().sub(p.pelvis).normalize();
-    p.gun = p.pelvis.clone().lerp(p.neck, 0.55).addScaledVector(f, -0.24).addScaledVector(right, 0.02);
-    p.gunDir = spine.clone().multiplyScalar(-0.9).addScaledVector(right, -0.4).normalize();
-    p.gunUp = f.clone().negate();
-    const chest = p.pelvis.clone().lerp(p.neck, 0.7);
-    if (hold === 'phone') {
-      p.tablet = 1;
-      const at = chest.clone().addScaledVector(f, 0.34).add(v3(0, 0, 0.02));
-      p.hand = [at.clone().addScaledVector(right, -0.12), at.clone().addScaledVector(right, 0.12)];
-    } else if (d.shield) {
-      p.pistol = 1;
-      p.hand = [chest.clone().addScaledVector(f, 0.3).addScaledVector(right, -0.08), p.shoulder[1].clone().addScaledVector(a, 0.46).addScaledVector(right, 0.06).add(v3(0, 0, -0.1))];
-    } else if (hold === 'ladder') {
-      const s = Math.sin(d.stride * Math.PI * 2) * 0.12;
-      p.hand = [p.shoulder[0].clone().add(v3(0.3, 0, 0.2 + s)), p.shoulder[1].clone().add(v3(0.3, 0, 0.2 - s))];
-    } else p.hand = [chest.clone().addScaledVector(f, 0.38).addScaledVector(right, -0.1).add(v3(0, 0, -0.18)), chest.clone().addScaledVector(f, 0.42).addScaledVector(right, 0.08).add(v3(0, 0, -0.16))];
-  }
+  // slung across the back
+  const spine = p.neck.clone().sub(p.pelvis).normalize();
+  p.back = p.pelvis.clone().lerp(p.neck, 0.55).addScaledVector(f, -0.24).addScaledVector(right, 0.02);
+  p.backDir = spine.clone().multiplyScalar(-0.9).addScaledVector(right, -0.4).normalize();
+  p.backUp = f.clone().negate();
+  const chest = p.pelvis.clone().lerp(p.neck, 0.7);
+  if (d.shield && d.hand !== 'phone') { // a pistol past the shield's edge
+    p.hand = [chest.clone().addScaledVector(f, 0.3).addScaledVector(right, -0.08), p.shoulder[1].clone().addScaledVector(a, 0.46).addScaledVector(right, 0.06).add(v3(0, 0, -0.1))];
+    p.gun = p.hand[1].clone(); p.gunDir = a.clone(); p.gunUp = UP.clone();
+  } else if (d.hand === 'phone' || d.hand === 'gadget') {
+    p.item = chest.clone().addScaledVector(f, d.hand === 'phone' ? 0.34 : 0.4).add(v3(0, 0, d.hand === 'phone' ? 0.02 : -0.08));
+    const wide = d.hand === 'phone' ? 0.12 : 0.075;
+    p.hand = [p.item.clone().addScaledVector(right, -wide), p.item.clone().addScaledVector(right, wide)];
+    p.itemDir = d.hand === 'phone' ? p.item.clone().sub(p.head) : f.clone();
+  } else if (d.state === 'ladder') {
+    const s = Math.sin(d.stride * Math.PI * 2) * 0.12;
+    p.hand = [p.shoulder[0].clone().add(v3(0.3, 0, 0.2 + s)), p.shoulder[1].clone().add(v3(0.3, 0, 0.2 - s))];
+  } else if (d.hand === null && !d.downed) p.hand = [chest.clone().addScaledVector(f, 0.38).addScaledVector(right, -0.1).add(v3(0, 0, -0.18)), chest.clone().addScaledVector(f, 0.42).addScaledVector(right, 0.08).add(v3(0, 0, -0.16))];
   p.elbow = [0, 1].map((i) => bend(p.shoulder[i], p.hand[i], LONG.arm, LONG.fore, down.clone().addScaledVector(right, i ? 0.55 : -0.3).addScaledVector(f, -0.1))) as [V, V];
 }
 
 function blank(): Pose {
   return { pelvis: v3(), neck: v3(), head: v3(), look: v3(1), shoulder: [v3(), v3()], hand: [v3(), v3()], elbow: [v3(), v3()], hip: [v3(), v3()], foot: [v3(), v3()], toe: [v3(), v3()], knee: [v3(), v3()],
-    gun: v3(), gunDir: v3(1), gunUp: v3(0, 0, 1), pistol: 0, tablet: 0 };
+    gun: v3(), gunDir: v3(1), gunUp: v3(0, 0, 1), back: v3(), backDir: v3(1), backUp: v3(0, 0, 1), item: v3(), itemDir: v3(1) };
 }
 
 /** Standing (stance 1) to crouched (0). */
@@ -296,8 +302,8 @@ function upright(d: Doing): Pose {
   p.neck = p.pelvis.clone().addScaledVector(spine, LONG.torso);
   p.look = a.clone();
   p.head = p.neck.clone().addScaledVector(spine, 0.11).add(v3(0, 0, 0.045)).addScaledVector(f, 0.03 + 0.03 * d.ads).addScaledVector(right, 0.03 * d.ads);
-  // the left shoulder leads when a rifle is up
-  const blade = 0.42 * (1 - d.sprint), across = right.clone().multiplyScalar(Math.cos(blade)).addScaledVector(f, -Math.sin(blade));
+  // the left shoulder leads when a long gun is up
+  const blade = (d.hand === 'pistol' ? 0.1 : 0.42) * (1 - d.sprint), across = right.clone().multiplyScalar(Math.cos(blade)).addScaledVector(f, -Math.sin(blade));
   across.addScaledVector(spine, -across.dot(spine)).normalize();
   const top = p.neck.clone().addScaledVector(spine, -0.07);
   p.shoulder = [top.clone().addScaledVector(across, -0.185), top.clone().addScaledVector(across, 0.185)];
@@ -339,7 +345,7 @@ function prone(d: Doing): Pose {
   return p;
 }
 
-/** Where a player fell: on the back, the rifle beside them. */
+/** Where a player fell: on the back, their gun beside them. */
 function fallen(): Pose {
   const p = blank();
   p.pelvis.set(0, 0, 0.12); p.neck.set(-0.49, 0.04, 0.13); p.head.set(-0.66, 0.09, 0.12); p.look.set(-0.1, 0.45, 0.89);
@@ -358,7 +364,17 @@ function fallen(): Pose {
 
 const FALL = 0.5; // seconds from the hit to the ground
 
-function doingAt(p: Player, t: number, s: At, yaw: number): Doing {
+/** What is in a player's hands at time t, and the long gun on their back meanwhile. */
+type Held = { hand: InHand; back: Gun | null; drawing: number };
+const DRAW = 0.45; // seconds a gun takes to come up (the replay's draws last 0.3 to 0.8)
+function heldAt(p: Player, arms: Arms, t: number, state: string, downed: boolean, shield: boolean): Held {
+  const { gun, since } = gunAt(arms, t);
+  const doing = actionAt(p, t, HAND_ACTIONS)?.action, busy = state === 'interact' || state === 'revive' || state === 'ladder' || doing === 'reinforce' || doing === 'plant' || doing === 'pickup';
+  const hand: InHand = downed ? null : state === 'phone' ? 'phone' : shield ? (p.shield!.primary ? arms.secondary ?? 'pistol' : null) : busy ? null : doing ? 'gadget' : gun;
+  return { hand, back: hand === arms.primary ? null : arms.primary, drawing: hand === gun ? smooth(1 - since / DRAW) : 0 };
+}
+
+function doingAt(p: Player, t: number, s: At, yaw: number, arms: Arms): Doing & Held {
   // where they are going, over a quarter of a second
   const a = sampleAt(p, t - 0.12), b = sampleAt(p, t + 0.12);
   let vx = 0, vy = 0;
@@ -366,7 +382,7 @@ function doingAt(p: Player, t: number, s: At, yaw: number): Doing {
   let speed = Math.hypot(vx, vy);
   if (speed > 9) speed = 0; // a new life elsewhere
   const c = Math.cos(yaw), n = Math.sin(yaw), l = Math.max(speed, 1e-3);
-  const st = statusAt(p, t), po = st.posture;
+  const st = statusAt(p, t), po = st.posture, shield = shieldAt(p, t) !== null;
   // the replay notes lean, aiming and sprinting when they change: eased in over a fifth of a second
   const ease = (f: (x: Player['postures'][number]) => number) => {
     let sum = 0;
@@ -381,7 +397,8 @@ function doingAt(p: Player, t: number, s: At, yaw: number): Doing {
     speed, way: [(vx * c + vy * n) / l, (-vx * n + vy * c) / l], stride: strideAt(p, t),
     sprint: ease((q) => (q.gait === 4 ? 1 : 0)) * smooth((speed - 2) / 1.5) * clamp01(s.stance * 2), tucked: ease((q) => (q.state === 'vault' || q.gait === 5 ? 1 : 0)),
     state: po.state, downed: st.downed, reload: st.reload ? clamp01((t - st.reload.t0) / Math.max(0.1, st.reload.t1 - st.reload.t0)) : null,
-    kick: clamp01(1 - (t - shot) / 0.09), shield: shieldAt(p, t) !== null,
+    kick: clamp01(1 - (t - shot) / 0.09), shield,
+    ...heldAt(p, arms, t, po.state, st.downed, shield),
   };
 }
 
@@ -397,8 +414,7 @@ function facing(s: At) {
   return ((s.yaw + over) * Math.PI) / 180;
 }
 
-function living(p: Player, t: number, s: At): Pose {
-  const d = doingAt(p, t, s, facing(s));
+function living(d: Doing): Pose {
   const down = d.downed ? 1 : smooth(-d.stance);
   if (down >= 1) return prone(d);
   const up = upright(d);
@@ -406,9 +422,12 @@ function living(p: Player, t: number, s: At): Pose {
 }
 
 export class PlayerBody {
+  private arms: Arms;
+  private holds = '';
   readonly group = new THREE.Group();
   readonly material: THREE.MeshLambertMaterial;
   private ghost: THREE.ShaderMaterial;
+  private geo: THREE.BufferGeometry;
   private mesh: THREE.SkinnedMesh;
   private through: THREE.SkinnedMesh;
   private bones: THREE.Bone[] = [];
@@ -416,8 +435,11 @@ export class PlayerBody {
   readonly head = new THREE.Vector3();
   readonly chest = new THREE.Vector3();
 
-  constructor(private p: Player, clippingPlanes: THREE.Plane[]) {
+  constructor(S: RoundState, private p: Player, clippingPlanes: THREE.Plane[]) {
+    this.arms = armsOf(S, p);
     const color = new THREE.Color(p.color), geo = dressed(color);
+    this.geo = geo;
+    this.hold('rifle', null);
     for (const name of BONES) {
       const b = new THREE.Bone();
       b.name = name; b.matrixAutoUpdate = false;
@@ -447,8 +469,13 @@ export class PlayerBody {
       const from = deathStart(p, t), before = from === null ? null : sampleAt(p, from - 0.05);
       const k = from === null ? 1 : clamp01((t - from) / FALL);
       if (before) yaw = facing(before);
-      pose = k < 1 && before && !before.dead ? blend(living(p, from! - 0.05, before), fallen(), k * k) : fallen();
-    } else pose = living(p, t, s);
+      pose = k < 1 && before && !before.dead ? blend(living(doingAt(p, from! - 0.05, before, facing(before), this.arms)), fallen(), k * k) : fallen();
+      this.hold(gunAt(this.arms, from ?? t).gun, null);
+    } else {
+      const d = doingAt(p, t, s, yaw, this.arms);
+      pose = living(d);
+      this.hold(d.hand, d.back);
+    }
     this.group.rotation.z = yaw;
     this.set(pose);
     this.through.visible = xray && !dead;
@@ -458,6 +485,13 @@ export class PlayerBody {
     this.head.set(pose.head.x * c - pose.head.y * n, pose.head.x * n + pose.head.y * c, pose.head.z);
     const m = pose.pelvis.clone().lerp(pose.neck, 0.6);
     this.chest.set(m.x * c - m.y * n, m.x * n + m.y * c, m.z);
+  }
+
+  /** Puts something else in the player's hands and on their back. */
+  private hold(hand: InHand, back: Gun | null) {
+    if (this.holds === `${hand} ${back}`) return;
+    this.holds = `${hand} ${back}`;
+    this.geo.setIndex(shape().holding(hand, back));
   }
 
   fade(opacity: number) { this.material.opacity = opacity; this.material.depthWrite = opacity === 1; }
@@ -480,12 +514,12 @@ export class PlayerBody {
     const spine = p.neck.clone().sub(p.pelvis);
     along('torso', p.pelvis, p.neck, cross(p.shoulder[0], p.shoulder[1], spine), LONG.torso);
     along('pelvis', p.pelvis, p.neck, cross(p.hip[0], p.hip[1], spine), null);
-    const frame = (n: Bone, o: V, dir: V, up: V, size = 1) => {
+    const frame = (n: Bone, o: V, dir: V, up: V) => {
       const x = dir.clone().normalize(), z = up.clone().addScaledVector(x, -up.dot(x));
       if (z.lengthSq() < 1e-6) z.set(-x.z, 0, x.x);
       z.normalize();
       const y = z.clone().cross(x);
-      at(n, o, x.multiplyScalar(size), y.multiplyScalar(size), z.multiplyScalar(size));
+      at(n, o, x, y, z);
     };
     frame('head', p.head, p.look, spine.clone().normalize().add(UP));
     for (const i of [0, 1] as const) {
@@ -498,9 +532,8 @@ export class PlayerBody {
       along(`shin${s}`, p.knee[i], p.foot[i], front, LONG.shin);
       frame(`foot${s}`, p.foot[i], p.toe[i].clone().sub(p.foot[i]).add(v3(0, 0, 0.02)), p.knee[i].clone().sub(p.foot[i]));
     }
-    frame('rifle', p.gun, p.gunDir, p.gunUp);
-    frame('pistol', p.hand[1], p.look, UP, p.pistol ? 1 : 1e-4);
-    const mid = p.hand[0].clone().add(p.hand[1]).multiplyScalar(0.5);
-    frame('tablet', mid, mid.clone().sub(p.head), UP, p.tablet ? 1 : 1e-4);
+    frame('gun', p.gun, p.gunDir, p.gunUp);
+    frame('back', p.back, p.backDir, p.backUp);
+    frame('item', p.item, p.itemDir, UP);
   }
 }

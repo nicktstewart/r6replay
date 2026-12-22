@@ -476,7 +476,7 @@ export class View3D {
 
     // players
     for (const p of S.players) {
-      const fig = this.makeFigure(p);
+      const fig = this.makeFigure(S, p);
       this.dynGroup.add(fig.group);
       this.players.set(p.name, fig);
     }
@@ -791,11 +791,11 @@ export class View3D {
 
   // ---------- figures and drones ----------
 
-  private makeFigure(p: Player): Figure {
+  private makeFigure(S: RoundState, p: Player): Figure {
     const clippingPlanes = this.clipPlanes;
     const color = new THREE.Color(p.color);
     const group = new THREE.Group();
-    const body = new PlayerBody(p, clippingPlanes);
+    const body = new PlayerBody(S, p, clippingPlanes);
     const aimGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]);
     const aim = new THREE.Line(aimGeo, new THREE.LineBasicMaterial({ depthWrite: false, color, transparent: true, opacity: 0.85 }));
     aim.frustumCulled = false;
@@ -812,6 +812,11 @@ export class View3D {
       const geo = new THREE.BoxGeometry(0.05, 1, 1); // x thickness; y and z scaled to the shield
       const plate = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: new THREE.Color(COLORS.shield).lerp(color, 0.5), clippingPlanes }));
       plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ depthWrite: false, color: color.clone().lerp(new THREE.Color(0xffffff), 0.45), clippingPlanes })));
+      const slit = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x0b0e12, clippingPlanes })); // the window they look through
+      slit.scale.set(1.3, 0.62, 0.13); slit.position.z = 0.3;
+      const ghost = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, depthFunc: THREE.GreaterDepth })); // seen through walls, as its carrier is
+      ghost.name = 'ghost'; ghost.renderOrder = 19;
+      plate.add(slit, ghost);
       plate.name = 'plate';
       shield.add(plate);
       shield.visible = false;
@@ -853,6 +858,7 @@ export class View3D {
         const low = s.stance > 0.5 ? 0 : 0.35; // crouched: the shield comes down with the player
         plate.scale.set(1, w, sh);
         plate.position.set(0.42, 0, Math.max(0.1, 0.12 + sh / 2 - low));
+        plate.getObjectByName('ghost')!.visible = xray && !above;
         fig.shield.rotation.z = (((s.aimYaw ?? s.yaw) || 0) * Math.PI) / 180;
         // the followed player's own shield would fill the follow and eyes cameras: see through it there
         const pm = (plate as THREE.Mesh).material as THREE.MeshLambertMaterial;
