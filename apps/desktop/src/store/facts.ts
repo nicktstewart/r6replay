@@ -5,7 +5,9 @@
 // (scripts/build-tier1-pack.mjs) imports this file directly with Node's type stripping.
 
 /** Bump when a fact's definition changes: stored rounds then get their facts again from their stored export. */
-export const FACTS_VERSION = 9;
+export const FACTS_VERSION = 10;
+/** From this version rounds say what players could hear (footsteps, docs/COACHING.md "Hearing"). */
+export const HEAR_FACTS = 10;
 /** From this version the plant's time is right (before it, every plant read as the start of prep, and with it late
  * kills, deaths after the plant, late plants and whose side the clock was on). */
 export const PLANT_FACTS = 7;
@@ -113,6 +115,8 @@ export type DeathFact = {
   shot: boolean;        // the player fired at the killer in the 5 s before
   dl?: number;          // attack, from 30 s in: drones not used yet (0 to 2)
   bomb?: number;        // carrying the defuser: metres to the nearest living teammate
+  hr?: number;          // the killer's footsteps were audible: seconds from the first of them to the last fight with them
+  ha?: number;          // then: degrees between where the player looked and the killer
   spt?: [number, number]; // marked as spotted in the 30 s before: seconds since, and metres moved since
   sg?: DeathSight;      // line of sight (desktop, withSight)
 };
@@ -226,6 +230,9 @@ export type DuelFact = { // ads: 0 to 1, or 0 / 1 from parsers that send a flag
   ah?: number;          // the same just before the duel (the export counts a death that opened it)
   clk?: boolean;        // time was on the player's side: defending before the plant, attacking after it
   es?: number;          // the enemy's m/s at the start (holding an angle: under 1)
+  hr?: number;          // the player could hear the enemy's footsteps: seconds from the first of them to the start
+  ha?: number;          // then: degrees between where the player looked at the start and the enemy (heading only)
+  ld?: boolean;         // the enemy could hear the player sprinting in the 6 s before the start
 };
 
 export type RoundFacts = {
@@ -385,7 +392,8 @@ export function roundFacts(r: Any): RoundFacts {
     }
   }
 
-  const habits = habitFacts(r, { present, name, team, tracks, timeOf, enemy, deathTick, plant, len });
+  const hear = hearing(r, timeOf);
+  const habits = habitFacts(r, { present, name, team, tracks, timeOf, enemy, deathTick, plant, len, hear });
   const board = new Map<string, Any>((r.scoreboard ?? []).map((b: Any) => [clean(b.username), b]));
   const health = new Map<string, Any>((r.health ?? []).map((h: Any) => [clean(h.username), h]));
   const timeline = (r.timeline ?? []) as Any[];
@@ -529,7 +537,7 @@ export function roundFacts(r: Any): RoundFacts {
       ppd: p.role === 'Attack' && plant !== null && dt !== null && dt > plant && dt < disableT,
       repeek, nearMD, nearTr, nearTry,
       ...habits.get(n),
-      ...(Array.isArray(r.duels) ? { du: duelFacts(r, n, timeOf, { team, deathTick, side: p.role === 'Attack' ? 'A' : 'D', plantTick, sprint: sprinting(r, n), used: throwTimes(r, n) }) } : {}),
+      ...(Array.isArray(r.duels) ? { du: duelFacts(r, n, timeOf, { team, deathTick, side: p.role === 'Attack' ? 'A' : 'D', plantTick, sprint: sprinting(r, n), used: throwTimes(r, n), hear }) } : {}),
     };
   });
 
@@ -601,8 +609,72 @@ export function withSight(f: RoundFacts, r: Any, sight: Any): RoundFacts {
   return f;
 }
 
+/** How far footsteps carry on one floor, metres, by the first of the three sounds each step starts (r6-rec-reverse's ids,
+ * MIT): walking and sprinting, measured in a live recording lined up with its replay (docs/VIEWER.md, "Sound").
+ * Crouched steps are not counted. The viewer's sounds.ts has the same numbers. */
+const STEP_REACH: Record<string, number> = { '61AC2AD309': 10, '61AC2AD20B': 15 };
+const SPRINT_REACH = 15;
+/** Steps looked back over, and how many make something to act on. */
+const LISTEN_S = 6, LISTEN_STEPS = 3;
+
+/** Who could hear whose footsteps before a moment. */
+export type Hearing = {
+  /** seconds from the first audible step of `en` to t, and how many were sprinted; null when there were under three */
+  of: (me: string, en: string, t: number) => { s: number; sprint: number } | null;
+  /** degrees between the heading of `me` and the way to `en` at t */
+  off: (me: string, en: string, t: number) => number | null;
+};
+export function hearing(r: Any, timeOf: (tick: number) => number): Hearing {
+  type P = { t: number; x: number; y: number; z: number; a: number };
+  const tracks = new Map<string, P[]>(), steps = new Map<string, { t: number; reach: number; x: number; y: number; z: number }[]>(), away = new Map<string, [number, number][]>();
+  for (const m of (r.movement ?? []) as Any[]) tracks.set(clean(m.username), ((m.samples ?? []) as Any[]).filter((q) => typeof q.time === 'number').map((q) => ({ t: q.time, x: q.x, y: q.y, z: q.z, a: q.aimYaw ?? 0 })).sort((a, b) => a.t - b.t));
+  for (const s of (r.sounds ?? []) as Any[]) {
+    const reach = STEP_REACH[s[3]];
+    if (!reach || !s[4] || s[5] == null) continue;
+    const n = clean(s[4]), l = steps.get(n) ?? [];
+    if (!l.length) steps.set(n, l);
+    l.push({ t: timeOf(s[0]), reach, x: s[5], y: s[6], z: s[7] });
+  }
+  for (const l of steps.values()) l.sort((a, b) => a.t - b.t);
+  // on a camera or drone the player hears from there
+  for (const v of (r.views ?? (r.actions ?? []).filter((a: Any) => a.action === 'observe')) as Any[]) {
+    const n = clean(v.username), l = away.get(n) ?? [];
+    if (!l.length) away.set(n, l);
+    if (typeof v.start?.time === 'number') l.push([v.start.time, v.end?.time ?? Infinity]);
+  }
+  const guns = ((r.shots ?? []) as Any[]).map((q) => q.time as number).filter((x) => typeof x === 'number').sort((a, b) => a - b);
+  const after = (l: number[], x: number) => { let lo = 0, hi = l.length; while (lo < hi) { const m = (lo + hi) >> 1; if (l[m] < x) lo = m + 1; else hi = m; } return lo; };
+  const at = (n: string, t: number): P | null => {
+    const l = tracks.get(n);
+    if (!l?.length) return null;
+    let lo = 0, hi = l.length - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (l[m].t <= t) lo = m; else hi = m - 1; }
+    return l[lo];
+  };
+  return {
+    of: (me, en, t) => {
+      let first = NaN, n = 0, sprint = 0;
+      for (const s of steps.get(en) ?? []) {
+        if (s.t < t - LISTEN_S || s.t > t - 0.3) continue;
+        const p = at(me, s.t);
+        if (!p || Math.abs(s.z - p.z) > 2.2 || Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) > s.reach || (away.get(me) ?? []).some((w) => s.t >= w[0] && s.t <= w[1])) continue;
+        // gunfire anywhere drowns a step
+        const g = guns[after(guns, s.t - 0.4)];
+        if (g !== undefined && g < s.t + 0.05) continue;
+        if (!n++) first = s.t;
+        if (s.reach === SPRINT_REACH) sprint++;
+      }
+      return n >= LISTEN_STEPS ? { s: Math.round((t - first) * 10) / 10, sprint } : null;
+    },
+    off: (me, en, t) => {
+      const a = at(me, t), b = at(en, t);
+      return a && b ? Math.round(Math.abs(((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI - a.a + 540) % 360 - 180)) : null;
+    },
+  };
+}
+
 /** The player's duels, from the export's duels (r6-dissect duels.go). */
-type DuelCtx = { team: Map<string, number>; deathTick: Map<string, number>; side: Side; plantTick: number | null; sprint: (t: number) => boolean; used: number[] };
+type DuelCtx = { team: Map<string, number>; deathTick: Map<string, number>; side: Side; plantTick: number | null; sprint: (t: number) => boolean; used: number[]; hear?: Hearing };
 function duelFacts(r: Any, n: string, timeOf: (tick: number) => number, cx?: DuelCtx): DuelFact[] {
   // players alive per team just before a tick
   const aliveBefore = (ti: number, tick: number) => cx ? [...cx.team.entries()].filter(([u, t]) => t === ti && !((cx.deathTick.get(u) ?? Infinity) < tick)).length : 0;
@@ -639,7 +711,11 @@ function duelFacts(r: Any, n: string, timeOf: (tick: number) => number, cx?: Due
       ...(cx ? (() => {
         const t0 = d.start?.tick ?? 0, ti = cx.team.get(n) ?? 0, planted = cx.plantTick !== null && cx.plantTick <= t0;
         return { ah: aliveBefore(ti, t0) - aliveBefore(1 - ti, t0), clk: cx.side === 'D' ? !planted : planted, es: round1(them.speed) ?? 0,
-          ...(cx.sprint(timeOf(t0)) ? { spr: true } : {}), ...since(cx.used, timeOf(t0)) };
+          ...(cx.sprint(timeOf(t0)) ? { spr: true } : {}), ...since(cx.used, timeOf(t0)),
+          ...(cx.hear ? (() => {
+            const en = clean(them.username), t = timeOf(t0), h = cx.hear.of(n, en, t), off = h && cx.hear.off(n, en, t), l = cx.hear.of(en, n, t);
+            return { ...(h && off !== null ? { hr: h.s, ha: off! } : {}), ...(l && l.sprint >= LISTEN_STEPS ? { ld: true } : {}) };
+          })() : {}) };
       })() : {}),
     });
   }
@@ -718,7 +794,7 @@ export function droneEnds(r: Any): { owner: string; by: string | null; t: number
 
 type HabitCtx = {
   present: Any[]; name: (p: Any) => string; team: Map<string, number>; tracks: Map<string, Sample[]>; timeOf: (tick: number) => number;
-  enemy: { k: string; v: string; hs: boolean; tick: number }[]; deathTick: Map<string, number>; plant: number | null; len: number;
+  enemy: { k: string; v: string; hs: boolean; tick: number }[]; deathTick: Map<string, number>; plant: number | null; len: number; hear: Hearing;
 };
 
 function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: HabitFact; ev?: CoachEvent[] }> {
@@ -936,6 +1012,12 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
         ch, shot: duels.some((d) => { const mine = (d.sides ?? []).find((x: Any) => clean(x.username) === n), o = (d.sides ?? []).some((x: Any) => clean(x.username) === kill.k); return !!mine && o && (mine.shots ?? 0) > 0 && (eTime(d.end) ?? 0) > t - 5; }),
         ...(side === 'A' && t > 30 && out2 && p.operator?.name !== 'Twitch' ? { dl: Math.max(0, Math.min(2, 2 - out2 + back)) } : {}),
         ...(carries && Number.isFinite(mateD) ? { bomb: r1(mateD) } : {}),
+        ...(() => {
+          // at the start of the fight they died in, or just before a death without one
+          const last = duels.filter((d) => (d.sides ?? []).some((x: Any) => clean(x.username) === n) && (d.sides ?? []).some((x: Any) => clean(x.username) === kill.k)).map((d) => eTime(d.start) ?? 99).filter((x) => x <= t && x > t - 5).pop() ?? t - 0.7;
+          const h = c.hear.of(n, kill.k, last), off = h && c.hear.off(n, kill.k, last);
+          return h && off !== null ? { hr: h.s, ha: off! } : {};
+        })(),
         ...(seenAt !== undefined && where && me ? { spt: [r1(t - seenAt), r1(dist(where, me))] as [number, number] } : {}),
       };
     }

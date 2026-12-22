@@ -281,6 +281,7 @@ export const AREAS: Area[] = [
       sightRate('lookThere', 'Looking where they came from', 'Of your fights where the enemy came into sight (not through a wall), how often your crosshair was within 20° of them at that moment (3D maps).',
         'high', (d) => d.sg!.s !== null && d.sg!.lk !== null, (d) => d.sg!.lk! <= 20, 20, 'Enemy came from where you were not looking'),
       gun('sprintFight', undefined, undefined, 'Sprinted into a fight'),
+      gun('loudRun', undefined, undefined, 'They could hear you sprinting'),
       gun('hug', undefined, undefined, 'Hugged the corner and was seen first'),
       gun('stillSwung', undefined, undefined, 'Stood still in full view'),
       rate('sameAngle', 'Same peek twice', 'Of your deaths, how often you had peeked your killer just before from the same spot and height (3D maps).', 'low',
@@ -311,8 +312,9 @@ export const AREAS: Area[] = [
       gun('needless', undefined, undefined, 'Peeked when they had to come to you'),
       timed(rate('passive', 'Too passive when behind', 'Rounds you were alive for 10 s or more with fewer players and the clock against you (under a minute left on attack, the defuser down on defence) in which you took no fight.', 'low',
         (r) => r.pf.hb?.psv != null, (r) => !!r.pf.hb!.psv, 12), 'Behind with the clock running, and took no fight', (r) => eventsAt(r, 'pv', () => true)),
-      timed(mean('idle', 'Standing still on attack', 'Seconds per attack round, before the plant, that you stood still for 10 s or more off cameras with no enemy within 12 m. Not counted while your team is two or more up. Holding a flank looks the same, so check the moments.', 'low', 's',
-        (r) => atk(r) && !!r.pf.ev, (r) => r.pf.ev!.reduce((s, e) => s + (e[0] === 'id' ? e[2] : 0), 0), 15), 'Stood still with no one near and no camera up', (r) => eventsAt(r, 'id', (v) => v >= 15)),
+      // shown, never recommended: over 611 ranked rounds it hardly goes with the result, and holding a flank looks the same
+      { ...timed(mean('idle', 'Standing still on attack', 'Seconds per attack round, before the plant, that you stood still for 10 s or more off cameras with no enemy within 12 m. Not counted while your team is two or more up. Holding a flank looks the same, so check the moments.', 'low', 's',
+        (r) => atk(r) && !!r.pf.ev, (r) => r.pf.ev!.reduce((s, e) => s + (e[0] === 'id' ? e[2] : 0), 0), 15), 'Stood still with no one near and no camera up', (r) => eventsAt(r, 'id', (v) => v >= 15)), context: true },
       rate('clock', 'Attack rounds that ran out of time', 'Attack rounds lost on time with no plant, or planted with under 20 s left.', 'low', atk,
         (r) => (!r.pf.won && r.rf.how === 'Time' && r.rf.plant === null) || (r.rf.plantLeft !== null && r.rf.plantLeft < 20), 15, 'The clock ran down before the plant'),
     ],
@@ -336,10 +338,11 @@ export const AREAS: Area[] = [
   },
   {
     id: 'info', label: 'Information', weight: 0.8, cue: 'Know where they are before you fight.',
-    plain: 'Knowing where the enemy is before you fight: drones on attack, cameras and shooting drones on defence.',
+    plain: 'Knowing where the enemy is before you fight: drones on attack, cameras, footsteps, and shooting drones on defence.',
     todo: 'On attack, leave your prep drone alive near where you will enter, and look through it before you go in. On defence, shoot every drone you see and check a camera before you move.',
     practice: 'This week, name the room your drone is in before each attack round starts.',
     measures: [
+      gun('heardFace', undefined, undefined, 'Their footsteps were close, and you looked elsewhere'),
       rate('drone', 'Fights after droning', 'Attack rounds with a fight in which you used a drone or camera before it.', 'high', (r) => atk(r) && r.pf.contact, (r) => r.pf.info, 15, 'Fought without droning first'),
       timed(rate('entryDrone', 'A drone where you go in', 'Attack rounds in which you, or a teammate, had just looked through a drone near the spot where you entered the building (3D maps).', 'high',
         (r) => r.pf.hs3?.ed !== undefined, (r) => r.pf.hs3!.ed! > 0, 15), 'Went in with no drone near the entry', (r) => (r.pf.hs3?.ed === 0 && r.pf.hs3.et !== undefined ? [r.pf.hs3.et] : [])),

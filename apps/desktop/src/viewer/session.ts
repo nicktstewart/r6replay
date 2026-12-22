@@ -261,6 +261,10 @@ class Session {
     this.emit();
   }
 
+  /** Another clock to play by: the video beside the map. Gives the round time it is at, 'wait' while it is getting there,
+   * or null when it has nothing to show. */
+  lead: (() => number | 'wait' | null) | null = null;
+  private waited = 0;
   private last = 0;
   private raf = 0;
   private tick = (now: number) => {
@@ -268,7 +272,11 @@ class Session {
     if (!this.playing || !this.S) return;
     const dt = this.last ? Math.min(1, (now - this.last) / 1000) : 0;
     this.last = now;
-    this.seek(this.t + dt * this.speed);
+    const lead = this.lead?.() ?? null;
+    if (lead === 'wait' && (this.waited += dt) < 2) { this.raf = requestAnimationFrame(this.tick); return; }
+    if (lead !== 'wait') this.waited = 0;
+    // a video's clock can stand still for a frame, never go back
+    this.seek(typeof lead === 'number' && Math.abs(lead - this.t) < 1 ? Math.max(this.t, lead) : this.t + dt * this.speed);
     if (this.t >= this.S.tMax) { this.togglePlay(false); return; }
     this.raf = requestAnimationFrame(this.tick);
   };
@@ -281,7 +289,7 @@ class Session {
     if (on && !this.raf) this.raf = requestAnimationFrame(this.tick);
     this.emit();
   }
-  setSpeed(v: number) { this.speed = v; keep(SPEED_KEY, String(v)); this.emit(); }
+  setSpeed(v: number, once = false) { this.speed = v; if (!once) keep(SPEED_KEY, String(v)); this.emit(); }
   /** Stops playback when the viewer is not on screen. */
   pause() { if (this.playing) this.togglePlay(false); }
 

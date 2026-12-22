@@ -8,7 +8,7 @@ import { AREA, type AreaId, type Measure } from './focus';
 import { LESSONS } from './lessons';
 
 export type NoteId = 'risky' | 'stayed' | 'notGone' | 'still' | 'noTrade' | 'flash' | 'trap' | 'passive' | 'plantFar' | 'blind'
-  | 'trade' | 'droneKill' | 'flashKill' | 'trapKill' | 'planter' | 'shot';
+  | 'trade' | 'droneKill' | 'flashKill' | 'trapKill' | 'planter' | 'shot' | 'ears';
 /** `good` worth repeating, `fix` to do differently, `risk` it worked, but the choice was poor */
 export type Note = {
   id: NoteId; row: Row; t: number; tone: 'good' | 'fix' | 'risk'; weight: number;
@@ -43,6 +43,7 @@ function notesOf(row: Row): Note[] {
   // decisions, not results: fights that were won and should not have been taken that way
   for (const d of pf.du ?? []) {
     if (d.r !== 'w' || !engaged(d)) continue;
+    if ((d.hr ?? 0) >= 1.5 && d.ha! <= 30) add('ears', d.t, 'good', 1.3, 'You could hear them coming, were already facing them, and won.');
     if (d.sg && d.sg.ex >= 2) add('risky', d.t, 'risk', 0.8, 'You won this one with {n} enemies able to see you.', 'Next time cut it down to one first: in ranked rounds 43% of these are won, and 51% of the others.', { n: d.sg.ex });
     else if (d.spr) add('risky', d.t, 'risk', 0.8, 'You won this one after sprinting into it.', 'Fights that start in a sprint are won about 1 time in 4. Walk the last corner.');
   }
@@ -71,6 +72,7 @@ const HABITS: Record<LessonId, { title: string; area: AreaId; measure: string; u
   exposed: { title: 'Fight where only one of them can see you', area: 'angles', measure: 'exposed' },
   needless: { title: 'Ahead? Let them come to you', area: 'fights', measure: 'needless' },
   refrag: { title: 'Move after every kill', area: 'after', measure: 'refrag' },
+  heard: { title: 'Turn to the footsteps', area: 'info', measure: 'heardFace', why: 'You had the warning. Players who were facing the steps when the fight began won 57% of them; those who were not, 15%.' },
   away: { title: 'Close the angle behind you first', area: 'angles', measure: 'lookThere', why: 'An enemy you are not looking at gets the first shots for free. Turning, finding them and aiming takes longer than they need.' },
   spotted: { title: 'Move when they mark you', area: 'predict', measure: 'spotted' },
   repeek: { title: 'Never the same peek twice', area: 'angles', measure: 'sameAngle' },
@@ -83,7 +85,7 @@ const HABITS: Record<LessonId, { title: string; area: AreaId; measure: string; u
   alone: { title: 'Fight where a teammate can trade you', area: 'trading', measure: 'tradeable', usual: 0.6 },
   left: { title: 'Use your gadgets before the fight', area: 'utility', measure: 'unused', usual: 0.8 },
   drone: { title: 'Send your second drone', area: 'info', measure: 'droneLeft', usual: 0.7 },
-  still: { title: 'Do something with the time', area: 'fights', measure: 'idle' },
+  still: { title: 'Do something with the time', area: 'fights', measure: 'idle', usual: 0.5 },
   notGone: { title: 'Go where your drone looked', area: 'info', measure: 'droneAct' },
   noTrade: { title: 'Swing when a teammate drops', area: 'trading', measure: 'tradeTry' },
   act: { title: 'Go in right behind your gadget', area: 'utility', measure: 'flashAct' },

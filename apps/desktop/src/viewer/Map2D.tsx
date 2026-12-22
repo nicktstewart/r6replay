@@ -39,7 +39,7 @@ export function Map2D() {
     if (viewer.view.fit || (viewer.autoFit && resized)) {
       viewer.autoFit = true;
       fitted.current = { w: size.w, h: size.h };
-      const v = fitView(S.floors[viewer.floor], size.w, size.h);
+      const v = fitView(S.floors[viewer.floor], size.w, size.h, S);
       if (v) Object.assign(viewer.view, v, { fit: false });
     }
     hits.current = drawMap(ctx, size.dpr, size.w, size.h, { S, t: viewer.t, floor: viewer.floor, follow: viewer.follow, layers: viewer.layers, view: viewer.view });

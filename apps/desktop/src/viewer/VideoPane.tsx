@@ -18,7 +18,7 @@ export function VideoMenu({ done }: { done?: () => void }) {
   const { rec, status, note } = r.state;
   const pickFile = async () => {
     if (WEB) { file.current?.click(); return; }
-    const p = await open({ multiple: false, filters: [{ name: 'Video', extensions: ['mp4', 'mov', 'm4v', 'mkv', 'webm'] }] });
+    const p = await open({ multiple: false, filters: [{ name: t('Video'), extensions: ['mp4', 'mov', 'm4v', 'mkv', 'webm'] }] });
     if (typeof p === 'string') { void r.choose(p); done?.(); }
   };
   const pickFolder = async () => {
@@ -50,30 +50,40 @@ export function VideoPane() {
   const { rec, status } = r.state;
   useEffect(() => { setBad(false); }, [rec?.url]);
 
-  // the viewer's clock leads: small drifts are caught up by playing a touch faster or slower, big ones by jumping
+  // while it plays, the video's clock leads, so its sound never stutters; a jump of the viewer moves the video
   useEffect(() => {
     if (!rec) return;
+    const el = () => video.current;
+    const inside = (v: HTMLVideoElement) => { const w = viewer.t + rec.offset; return w >= 0 && w <= (v.duration || Infinity) && r.state.status === 'ready'; };
+    let from = -1;
     const follow = () => {
-      const v = video.current;
+      const v = el();
       if (!v || v.readyState < 1) return;
-      const want = viewer.t + rec.offset, inside = want >= 0 && want <= (v.duration || Infinity) && r.state.status === 'ready';
-      const playing = viewer.playing && inside;
-      if (!playing) { if (!v.paused) v.pause(); }
-      const off = want - v.currentTime;
-      if (inside && !v.seeking && Math.abs(off) > (playing ? 0.12 * Math.max(1, viewer.speed) + 0.06 : 0.012)) v.currentTime = Math.max(0, want);
-      if (playing) {
-        const rate = Math.min(16, Math.max(0.1, viewer.speed * (Math.abs(off) > 0.025 && !v.seeking ? 1 + Math.max(-0.08, Math.min(0.08, off)) : 1)));
-        if (Math.abs(v.playbackRate - rate) > 0.004) v.playbackRate = rate;
-        if (v.paused) void v.play().catch(() => { /* the browser wants a click first */ });
-      }
+      const want = Math.max(0, viewer.t + rec.offset), ok = inside(v), playing = viewer.playing && ok;
       v.volume = r.volume;
       v.muted = r.volume === 0 || viewer.speed > SOUND_MAX;
+      if (v.playbackRate !== viewer.speed) v.playbackRate = viewer.speed;
+      if (ok && !v.seeking && Math.abs(want - v.currentTime) > (playing ? 0.25 * Math.max(1, viewer.speed) : 0.012)) { v.currentTime = want; from = want; }
+      if (playing && v.paused) { from = v.currentTime; void v.play().catch(() => { /* the browser wants a click first */ }); }
+      else if (!playing && !v.paused) v.pause();
     };
+    const lead = () => {
+      const v = el();
+      if (!v || v.error || !inside(v)) return null;
+      follow();
+      // pressed play or jumped: the round waits until the picture moves
+      if (v.seeking || v.readyState < 3 || v.currentTime === from) return 'wait' as const;
+      from = -1;
+      return v.currentTime - rec.offset;
+    };
+    viewer.lead = lead;
     follow();
-    const v = video.current, off = viewer.subscribe(follow);
+    const v = el(), off = viewer.subscribe(follow);
     v?.addEventListener('loadedmetadata', follow); v?.addEventListener('seeked', follow);
-    return () => { off(); v?.removeEventListener('loadedmetadata', follow); v?.removeEventListener('seeked', follow); };
+    return () => { off(); if (viewer.lead === lead) viewer.lead = null; v?.removeEventListener('loadedmetadata', follow); v?.removeEventListener('seeked', follow); };
   }, [rec, r, r.volume]);
+  // a video starts at the speed people talk and shoot; the speed chosen for the map alone is kept for next time
+  useEffect(() => { if (rec && viewer.speed > SOUND_MAX) viewer.setSpeed(1, true); }, [rec?.url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!rec) return null;
   const at = viewer.t + rec.offset;

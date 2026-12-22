@@ -34,13 +34,40 @@ function screenAngle(floor: Floor, deg: number) {
   return Math.atan2(m[1][0] * dx + m[1][1] * dy, m[0][0] * dx + m[0][1] * dy);
 }
 
-/** Fits the floor in a w × h box (CSS px). */
-export function fitView(floor: Floor | undefined, w: number, h: number): View | null {
+/** Where the round was played, in the floor's image: all but the furthest 2 % of positions in the action phase on each
+ * side. Plans reach far out to the spawns and the edge of the map. */
+const played = new WeakMap<RoundState, { floor: Floor; box: [number, number, number, number] | null }>();
+function playedBox(S: RoundState, floor: Floor): [number, number, number, number] | null {
+  const had = played.get(S);
+  if (had && had.floor === floor) return had.box;
+  const xs: number[] = [], ys: number[] = [];
+  for (const p of S.players) for (let t = 0; t < S.tMax; t += 2) {
+    const q = sampleAt(p, t);
+    if (!q || q.dead || q.gone) continue;
+    const [x, y] = worldToImage(floor, q.x, q.y);
+    xs.push(x); ys.push(y);
+  }
+  let box: [number, number, number, number] | null = null;
+  if (xs.length > 60) {
+    xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+    const lo = Math.floor(xs.length * 0.02), hi = xs.length - 1 - lo;
+    box = [xs[lo], ys[lo], xs[hi], ys[hi]];
+  }
+  played.set(S, { floor, box });
+  return box;
+}
+
+/** Fits the floor in a w × h box (CSS px): where the round was played when that is known, else the whole plan. */
+export function fitView(floor: Floor | undefined, w: number, h: number, S?: RoundState | null): View | null {
   if (!floor || !(floor.img || floor.grid || floor.vector)) return null;
   const [fw, fh] = floorSize(floor);
   if (!fw || !fh) return null;
-  const s = Math.min(w / fw, h / fh) * 0.95;
-  return { scale: s, x: (w - fw * s) / 2, y: (h - fh * s) / 2 };
+  const all = Math.min(w / fw, h / fh) * 0.95, b = S && playedBox(S, floor);
+  if (!b) return { scale: all, x: (w - fw * all) / 2, y: (h - fh * all) / 2 };
+  // never closer than a third of the plan: a short round can be played in two rooms
+  const bw = Math.max(b[2] - b[0], fw / 3) * 1.16, bh = Math.max(b[3] - b[1], fh / 3) * 1.16, top = 44; // the toolbar covers the top
+  const s = Math.max(all, Math.min(w / bw, (h - top) / bh));
+  return { scale: s, x: w / 2 - ((b[0] + b[2]) / 2) * s, y: (h + top) / 2 - ((b[1] + b[3]) / 2) * s };
 }
 
 // ---------- the clean plan ----------

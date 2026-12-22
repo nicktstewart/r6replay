@@ -29,6 +29,7 @@ export const LESSONS: Record<AreaId, Lesson> = {
     steps: [
       { do: 'Before a fight, ask who can see you right now. Use a wall, a smoke or a teammate until the answer is one.', see: 'exposed' },
       { do: 'Stop sprinting one corner early and walk the rest with your gun up.', see: 'sprintFight' },
+      { do: 'Walk once you are near them: sprinting is heard from about 15 m, walking from about 10.', see: 'loudRun' },
       { do: 'Stand a step or two back from the corner you peek or hold.', see: 'hug' },
       { do: 'Take a quick look first: out and straight back in. Then decide whether to fight.' },
       { do: 'Never look twice from the same spot at the same height: crouch, stand, or take another side.', see: 'sameAngle' },
@@ -77,6 +78,7 @@ export const LESSONS: Record<AreaId, Lesson> = {
       { do: 'Drone one or two rooms ahead, no more, then get off and take that space while it is fresh.', see: 'droneAct' },
       { do: 'You have two drones. Use the second one before the fight you are unsure about.', see: 'droneLeft' },
       { do: 'On defence, shoot every drone you see: they play slower without them.', see: 'droneHunt' },
+      { do: 'Hear a step? Stop, so your own steps do not cover theirs, and turn to where they have to come from.', see: 'heardFace' },
     ],
   },
   utility: {

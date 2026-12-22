@@ -151,6 +151,9 @@
 .rv-video-bar .seg button { padding: 4px 8px; }
 .rv-vol { display: inline-flex; align-items: center; gap: 6px; color: var(--soft); }
 .rv-vol input, .rv-listen input { width: 76px; accent-color: var(--brand); min-height: 0; padding: 0; }
+/* half the room: the card keeps to what changes */
+.rv-main.with-video .rv-card { width: 230px; padding: 8px 10px; font-size: 12.5px; } .rv-main.with-video .rv-card :is(dl, .muted.small) { display: none; }
+.rv-main.with-video .rv-bar-left { right: auto; max-width: 60%; } .rv-main.with-video .rv-bar-right { left: auto; max-width: 60%; }
 .rv-divider { flex: 0 0 8px; background: var(--card); cursor: col-resize; touch-action: none; display: grid; place-items: center; }
 .rv-divider::before { content: ""; width: 3px; height: 36px; border-radius: 2px; background: var(--rule-2); }
 .rv-divider:hover::before, .rv-divider:focus-visible::before { background: var(--brand); }

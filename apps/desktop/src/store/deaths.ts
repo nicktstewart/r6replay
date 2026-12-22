@@ -7,7 +7,7 @@ import { memo, type Row } from './coach';
 import { duels } from './gunfights';
 import type { Moment } from './focus';
 
-export type ReasonId = 'sprint' | 'away' | 'exposed' | 'refrag' | 'repeek' | 'needless' | 'ahead' | 'reload' | 'chase' | 'low' | 'open' | 'alone' | 'left' | 'spotted' | 'bomb' | 'drone';
+export type ReasonId = 'sprint' | 'heard' | 'away' | 'exposed' | 'refrag' | 'repeek' | 'needless' | 'ahead' | 'reload' | 'chase' | 'low' | 'open' | 'alone' | 'left' | 'spotted' | 'bomb' | 'drone';
 export type Reason = {
   id: ReasonId; weight: number;
   /** what happened, with its numbers filled in by `values`; `fix`: what to do instead */
@@ -18,6 +18,9 @@ export type Death = { row: Row; d: DeathFact; reasons: Reason[]; score: number }
 /** Both died at once: nobody was left to trade, and nothing could be done after the kill. */
 const mutual = (d: DeathFact) => d.sk !== null && d.sk < 0.5;
 
+/** Could hear the killer coming for 1.5 s or more, and looked elsewhere. */
+const unheard = (d: DeathFact) => (d.hr ?? 0) >= 1.5 && (d.ha ?? 0) > 45;
+
 /** Every reason: its short name (for "How you die"), and the test. */
 export const REASONS: { id: ReasonId; label: string; sight?: boolean; /** the deaths it can apply to (all when absent) */ of?: (d: DeathFact) => boolean; test: (d: DeathFact, row: Row) => Omit<Reason, 'id'> | null }[] = [
   { id: 'sprint', label: 'Sprinting into the fight', test: (d) => (d.spr ? { weight: 3, what: 'You were sprinting when they shot you.', fix: 'Walk with your gun up from the last corner before a possible enemy.' } : null) },
@@ -25,7 +28,8 @@ export const REASONS: { id: ReasonId; label: string; sight?: boolean; /** the de
   { id: 'needless', label: 'Pushing when they had to come', sight: true, test: (d) => (d.man >= 1 && d.clk && d.spd >= 1.5 && d.sg && !d.sg.km ? { weight: 2.5, what: 'Your team was ahead with time on your side, and you walked into an enemy holding still.', fix: 'Hold an angle a teammate can also see, and make them come to you.' } : null) },
   { id: 'refrag', label: 'Killed right after your own kill', test: (d) => (d.sk !== null && d.sk >= REFRAG_MIN && d.sk <= 5 && d.skm !== null && d.skm <= 2 ? { weight: 2.5, what: 'You died {s} s after your own kill, still in the same spot.', values: { s: d.sk.toFixed(1) }, fix: 'Move as soon as you get a kill: someone is coming to trade it.' } : null) },
   { id: 'spotted', label: 'Staying after you were spotted', of: (d) => !!d.spt, test: (d) => (d.spt && d.spt[0] >= 5 && d.spt[1] < 3 ? { weight: 2, what: 'They had marked you {s} s earlier and you were still there.', values: { s: Math.round(d.spt[0]) }, fix: 'Marked means move: the next room, or at least the other side of this one.' } : null) },
-  { id: 'away', label: 'Looking the wrong way', sight: true, test: (d) => (d.sg && d.sg.lk > 45 ? { weight: 2, what: 'They came from {a}° away from where you were looking.', values: { a: Math.round(d.sg.lk) }, fix: 'Check or close the angles behind you before you settle on one.' } : null) },
+  { id: 'heard', label: 'Not turning to footsteps', of: (d) => d.hr !== undefined, test: (d) => (unheard(d) ? { weight: 3, what: 'Their footsteps were close for {s} s, but you were looking {a}° away from them.', values: { s: Math.round(d.hr!), a: d.ha! }, fix: 'When you hear steps, stop and turn your crosshair to where they will appear.' } : null) },
+  { id: 'away', label: 'Looking the wrong way', sight: true, test: (d) => (d.sg && d.sg.lk > 45 && !unheard(d) ? { weight: 2, what: 'They came from {a}° away from where you were looking.', values: { a: Math.round(d.sg.lk) }, fix: 'Check or close the angles behind you before you settle on one.' } : null) },
   { id: 'repeek', label: 'Same peek twice', sight: true, test: (d) => (d.sg?.rp ? { weight: 2, what: 'You peeked them again from the same spot and height.', fix: 'Change your height or your angle before a second peek.' } : null) },
   { id: 'reload', label: 'Reloading', test: (d) => (d.rl ? { weight: 2, what: 'You were reloading.', fix: 'Reload behind cover, or switch to your secondary.' } : null) },
   { id: 'chase', label: 'Chasing a hurt enemy', test: (d) => (d.ch ? { weight: 2, what: 'You were chasing an enemy you had hurt.', fix: 'Let them go: hold the angle they left through, or call it for a teammate.' } : null) },

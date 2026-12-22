@@ -63,6 +63,8 @@ class Listen {
     this.out = ctx.createGain();
     this.out.gain.value = this.volume;
     this.out.connect(limit).connect(ctx.destination);
+    // the head model loads on first use: ask for it now, so the first sound already has a direction
+    new PannerNode(ctx, { panningModel: 'HRTF' }).connect(ctx.destination);
     const step = (hz: number, body: number, len: number) => { const a = lowpass(hz, r), b = lowpass(110, r); return make(ctx, len, (t, n) => (a(n) * (1 - body) + b(n) * 4 * body) * Math.exp(-t * (5 / len)) * Math.min(1, t * 700)); };
     this.bank = {
       soft: step(420, 0.6, 0.11), hard: step(1500, 0.4, 0.1), wood: step(800, 0.65, 0.13), metal: step(3200, 0.25, 0.16),
@@ -98,7 +100,7 @@ class Listen {
     s.playbackRate.value = q.kind === 'gun' ? 0.85 + (h / 997) * 0.35 : step ? 0.94 + ((q.t * 7.3) % 1) * 0.12 : 1;
     // gunfire fell 15 dB from 7 to 37 m; steps fade to nothing at their reach
     const loud = q.kind === 'gun' ? 0.75 / (1 + l.dist / 6) : q.kind === 'blast' ? 1.1 / (1 + l.dist / 9) : q.kind === 'break' ? 0.5 * l.near : (q.kind === 'sprint' ? 0.34 : 0.16) * l.near ** 1.3;
-    g.gain.value = loud * (own ? (step ? 0.45 : 0.6) : 1) * (l.other ? 0.6 : 1);
+    g.gain.value = 1.5 * loud * (own ? (step ? 0.45 : 0.6) : 1) * (l.other ? 0.6 : 1);
     let node: AudioNode = s.connect(g);
     if (l.other) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; node = node.connect(f); }
     if (!own) {

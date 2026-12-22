@@ -19,9 +19,9 @@ const used = new Set();
 for (const m of code.matchAll(/\bt[r]?\(\s*'((?:[^'\\]|\\.)*)'/g)) used.add(m[1].replace(/\\'/g, "'"));
 for (const m of code.matchAll(/\b(?:label|plain|todo|practice|title|advice|what|hint)\s*:\s*'((?:[^'\\]|\\.)*)'/g)) used.add(m[1].replace(/\\'/g, "'"));
 // the coaching stores: every sentence or label they hold is shown somewhere (measures pass theirs as arguments)
-for (const f of files.filter((x) => /store[\\/](?:focus|deaths|gunfights|lessons|notes)\.ts$/.test(x))) {
+for (const f of files.filter((x) => /store[\\/](?:focus|deaths|gunfights|lessons|notes)\.ts$|viewer[\\/](?:VideoPane\.tsx|panels\.tsx|recording[\\/]recording\.ts)$/.test(x))) {
   const text = readFileSync(f, 'utf8').replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, '').replace(/\bhint: '(?:[^'\\]|\\.)*',?/g, '');
-  for (const m of text.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) if (/^[A-Z][a-z’]*[ :,.]|^[A-Z][a-z]{3,}$/.test(m[1])) used.add(m[1].replace(/\\'/g, "'"));
+  for (const m of text.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) if (/^[A-Z][a-z’-]*[ :,.]|^[A-Z][a-z]{3,}$/.test(m[1]) && !/^(?:Arrow|Digit|Escape|Attack$|Defense$|Kill$)/.test(m[1])) used.add(m[1].replace(/\\'/g, "'"));
 }
 const missing = [...used].filter((s) => s && !(s in ja) && /[A-Za-z]/.test(s));
 
