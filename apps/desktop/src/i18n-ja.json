@@ -947,6 +947,7 @@
   "A match is being played": "試合中です",
   "Match being played": "試合中",
   "Adding rounds: {done}/{total}": "ラウンドを追加中：{done}/{total}",
+  "Updating older rounds: {n} done": "以前のラウンドを更新中: {n}件完了",
   "Looking for new replays…": "新しいリプレイを探しています…",
   "Watching your replays": "リプレイを監視中",
   "Show the sidebar": "サイドバーを表示",

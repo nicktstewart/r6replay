@@ -6,7 +6,7 @@
 // complete, so a match is in My matches by the time it ends; rounds parsed by an older parser are parsed again.
 // Only folder listings and .rec files are read, never the running game.
 import { useSyncExternalStore } from 'react';
-import { matchOver } from './facts';
+import { matchOver, noOpponents } from './facts';
 import { playedAt } from '../i18n';
 import { replayRoots, scanReplays, type RecFile, type ReplayFolder, type Root } from './io';
 import { PARALLEL } from './parser';
@@ -113,26 +113,32 @@ async function scan() {
     if ((last && matchOver(last)) || quietFor > QUIET_S || !m.fromThisPC) {
       m.over = true;
       // a match of this computer that was played while the app ran (not an old one found on the first scan)
-      if (m.fromThisPC && playedAt(m.time) > startedAt - 3 * 3600_000) finished.push(m.key);
+      if (m.fromThisPC && !noOpponents(m) && playedAt(m.time) > startedAt - 3 * 3600_000) finished.push(m.key);
     } else liveMatch = m.key;
   }
   await saveIndex('mine');
   if (finished.length) overSubs.forEach((f) => f(finished));
   const live = writing || !!liveMatch;
   set({ live, liveMatch, lastScan: Date.now(), adding: undefined });
+  void upkeep(); // on its own: it can take minutes, and the next scan must not wait for it
+}
 
-  // between matches: rounds parsed by an older parser, or whose facts are older, are brought up to date
-  // Each takes the screen for about a tenth of a second, which shows as a stutter in a replay: while one is being
-  // watched they wait for a later scan.
-  const held = () => state.live || watching();
-  if (!live && !watching()) {
-    set({ updating: { done: 0 } });
-    const onRound = () => set({ updating: { done: (state.updating?.done ?? 0) + 1 } });
+let keeping = false;
+/** Between matches, rounds parsed by an older parser, or whose facts are older, are brought up to date. Each takes the
+ * screen for about a tenth of a second, which shows as a stutter in a replay: while one is being watched, or a match is
+ * played, they wait for a later scan. */
+async function upkeep() {
+  const held = () => state.live || state.status === 'adding' || watching();
+  if (keeping || held()) return;
+  keeping = true;
+  const onRound = () => set({ updating: { done: (state.updating?.done ?? 0) + 1 } });
+  try {
     await refreshStale('mine', { max: 150, shouldStop: held, onRound });
     // line of sight and space from the 3D maps, when they are built (about 1.5 s a round)
     await refreshSight('mine', { max: 150, shouldStop: held, onRound });
-    set({ updating: undefined });
-  }
+  } catch (e) { console.warn('bringing rounds up to date failed', e); }
+  keeping = false;
+  set({ updating: undefined });
 }
 
 /** Runs `f` on every item, two at a time (one per parser worker). */

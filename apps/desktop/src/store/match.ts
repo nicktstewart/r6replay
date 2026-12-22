@@ -2,7 +2,7 @@
 // from the side of a chosen team. Read from the facts stored in the index; nothing is reopened.
 import type { Row } from './coach';
 import type { PlayerFacts, RoundFacts } from './facts';
-import { matchOver, PLANT_FACTS } from './facts';
+import { matchOver, PLANT_FACTS, noOpponents } from './facts';
 import { rating } from './home';
 import type { MatchEntry } from './library';
 
@@ -139,6 +139,7 @@ export function matchResult(m: MatchEntry, account?: string): { result: Result; 
 export function latestPlayed(matches: MatchEntry[] | undefined): MatchEntry | null {
   let best: MatchEntry | null = null, here: MatchEntry | null = null;
   for (const m of matches ?? []) {
+    if (noOpponents(m)) continue;
     if (!best || m.time > best.time) best = m;
     if (m.fromThisPC && (!here || m.time > here.time)) here = m;
   }
