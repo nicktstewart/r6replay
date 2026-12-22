@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { floorOf, floorSize } from '../floors';
+import { iconOf } from '../gadgets';
 import {
   colorOf, EFFECT_SECONDS, firstAfter, gadgetPos, sampleAt, shieldAt, SHOT_SECONDS, statusAt,
   type At, type Floor, type Gadget, type Player, type RoundState,
@@ -21,7 +22,8 @@ import {
 } from './level';
 import { BOMB, GadgetModels, gadgetObject, withoutPanes } from './models';
 import { blackMirror, type BoardHit, boardsGeometry, boardsMaterial, deployableShield, KIBA_RADIUS, kibaBarrier, mirrorGlass, REAL_MIRROR, rim, setBreaks, steelTexture, talonShield } from './props';
-import { picturesOf } from './skins';
+import { BACKDROP, LookPass } from './looks';
+import { LOOK, picturesOf } from './skins';
 import { PlayerBody } from './figure';
 
 
@@ -61,6 +63,7 @@ const keep = (key: string, v: string) => { try { localStorage.setItem(key, v); }
 
 export class View3D {
   private renderer: THREE.WebGLRenderer;
+  private lookPass = new LookPass();
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(55, 1, 0.05, 2000);
   private controls: OrbitControls;
@@ -211,6 +214,7 @@ export class View3D {
     this.controls.dispose();
     clear(this.roundGroup); clear(this.dynGroup); clear(this.mapGroup);
     this.U.uCuts.value.dispose();
+    this.lookPass.dispose();
     this.renderer.dispose();
     this.labels.innerHTML = '';
   }
@@ -446,7 +450,7 @@ export class View3D {
     sg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(this.shotMax * 6), 3));
     sg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(this.shotMax * 6), 3));
     sg.setDrawRange(0, 0);
-    this.shots = new THREE.LineSegments(sg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }));
+    this.shots = new THREE.LineSegments(sg, new THREE.LineBasicMaterial({ depthWrite: false, vertexColors: true, transparent: true, opacity: 0.9 }));
     this.shots.frustumCulled = false;
     this.dynGroup.add(this.shots);
 
@@ -524,7 +528,7 @@ export class View3D {
   /** A gadget as the game models it, where and how it was set down. Clouds, fires and the like have a shape only for the
    * game's own sums: not drawn. */
   private addPlaced(S: RoundState, g: Gadget) {
-    const model = /gas|fire|cloud|swarm|effect|pipe/iu.test(g.type) ? null : this.models?.of(g.asset);
+    const model = iconOf(g.type).look === 'area' || / effect$|pipe$/u.test(g.type) ? null : this.models?.of(g.asset);
     if (!model) return;
     const obj = gadgetObject(model, new THREE.Color(colorOf(S, g.owner) || '#ffffff'), this.clipPlanes, this.uPixel);
     if (g.type === 'defuser') (obj.children[obj.children.length - 1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.color.set(DEFUSER);
@@ -626,7 +630,7 @@ export class View3D {
   /** A barricade over a doorway, a window or a hatch: boards, edged in the colour of what breaks. */
   private addBoards(g: Gadget, q: THREE.Quaternion, w: number, h: number) {
     const group = new THREE.Group();
-    group.add(new THREE.Mesh(boardsGeometry(w, h), boardsMaterial(this.clipPlanes, this.U.uTime)), rim(w, h, BREAKS, this.clipPlanes));
+    group.add(new THREE.Mesh(boardsGeometry(w, h), boardsMaterial(this.clipPlanes, this.U.uTime, w)), rim(w, h, BREAKS, this.clipPlanes));
     group.quaternion.copy(q);
     group.position.set(g.pos.x, g.pos.y, g.pos.z);
     if (g.type === 'hatch cover') group.position.y += h / 2; // hung from its middle
@@ -753,7 +757,7 @@ export class View3D {
     const group = new THREE.Group();
     const body = new PlayerBody(p, clippingPlanes);
     const aimGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]);
-    const aim = new THREE.Line(aimGeo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 }));
+    const aim = new THREE.Line(aimGeo, new THREE.LineBasicMaterial({ depthWrite: false, color, transparent: true, opacity: 0.85 }));
     aim.frustumCulled = false;
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 6, 24), new THREE.MeshBasicMaterial({ color, clippingPlanes }));
     ring.visible = false;
@@ -767,7 +771,7 @@ export class View3D {
       shield = new THREE.Group();
       const geo = new THREE.BoxGeometry(0.05, 1, 1); // x thickness; y and z scaled to the shield
       const plate = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: new THREE.Color(COLORS.shield).lerp(color, 0.5), clippingPlanes }));
-      plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: color.clone().lerp(new THREE.Color(0xffffff), 0.45), clippingPlanes })));
+      plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ depthWrite: false, color: color.clone().lerp(new THREE.Color(0xffffff), 0.45), clippingPlanes })));
       plate.name = 'plate';
       shield.add(plate);
       shield.visible = false;
@@ -1152,7 +1156,9 @@ export class View3D {
       // inside the shown floor (follow, eyes, or flying through a room) the ceiling and skylights stay: only a camera
       // above the floor needs the levels over it cut away
       this.clip.constant = this.levelClip();
-      this.renderer.render(this.scene, this.camera);
+      const look = this.host.state().look;
+      if (LOOK.value !== look) { LOOK.value = look; this.renderer.setClearColor(BACKDROP[look] ?? BACKDROP[0]); }
+      this.lookPass.render(this.renderer, this.scene, this.camera);
       this.emitUi(this.droneInfo(this.placeLabels()));
     }
   };

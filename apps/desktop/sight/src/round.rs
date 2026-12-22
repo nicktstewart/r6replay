@@ -94,7 +94,7 @@ struct Barricade {
     h: V3,
     ax: [V3; 3],
     /// planks across, and each plank that broke (row * across + place) with when
-    edges: &'static [f32],
+    width: f32,
     gone: HashMap<usize, f32>,
 }
 
@@ -102,8 +102,10 @@ struct Barricade {
 /// 14.45 cm from 1.25 cm under the top, and where a row's planks end across a barricade `w` metres wide.
 const ROW: f32 = 0.1445;
 const ROW_TOP: f32 = 0.0125;
-fn plank_edges(w: f32) -> &'static [f32] {
-    if w < 1.3 { &[-0.45, -0.2, 0.2, 0.45] } else if w < 1.8 { &[-0.55, -0.2, 0.2, 0.55] } else if w < 2.4 { &[-0.95, -0.6, -0.2, 0.2, 0.6, 0.95] } else { &[-1.13, -0.7, -0.24, 0.24, 0.7, 1.13] }
+fn plank_edges(w: f32, row: usize) -> &'static [f32] {
+    if w < 1.3 { &[-0.45, -0.19, 0.18, 0.45] }
+    else if w < 1.8 { if row >= 13 { &[-0.57, -0.08, 0.145, 0.56] } else if row == 12 { &[-0.57, -0.11, 0.16, 0.57] } else { &[-0.54, -0.18, 0.19, 0.55] } }
+    else if w < 2.4 { &[-0.94, -0.56, -0.18, 0.2, 0.59, 0.94] } else { &[-1.13, -0.71, -0.24, 0.24, 0.71, 1.13] }
 }
 fn plank_row(y: f32) -> usize { ((-y - ROW_TOP) / ROW).max(0.0) as usize }
 fn plank_col(edges: &[f32], x: f32) -> usize { edges.iter().filter(|&&e| x > e).count() }
@@ -112,23 +114,41 @@ fn plank_col(edges: &[f32], x: f32) -> usize { edges.iter().filter(|&&e| x > e).
 /// `reach`: half sizes of what a knife or a blast breaks at once; `strong`: one bullet takes the plank.
 struct BoardHit { t: f32, x: f32, y: f32, plank: Option<u64>, strong: bool, reach: Option<(f32, f32)> }
 
-/// When each plank goes: with its second bullet, its first strong one, or the knife or blast that reaches it.
-fn break_planks(mut hits: Vec<BoardHit>, edges: &[f32]) -> HashMap<usize, f32> {
-    let n = edges.len() + 1;
-    let (mut gone, mut once, mut place) = (HashMap::new(), std::collections::HashSet::new(), HashMap::new());
+/// Bullets in the air as a plank goes still name it.
+const LATE: f32 = 0.15;
+
+/// When each plank goes: with its second bullet, its first strong one, or the knife or blast that reaches it. Stubs at the
+/// posts stay up. A plank hit again well after that was still up: it goes then.
+fn break_planks(mut hits: Vec<BoardHit>, w: f32) -> HashMap<usize, f32> {
+    let n = plank_edges(w, 0).len() + 1;
+    let stub = |p: usize| p % n == 0 || p % n == n - 1;
+    let at = |x: f32, y: f32| { let r = plank_row(y); r * n + plank_col(plank_edges(w, r), x) };
+    let (mut gone, mut once): (HashMap<usize, f32>, _) = (HashMap::new(), std::collections::HashSet::new());
     hits.sort_by(|a, b| a.t.total_cmp(&b.t));
+    // a plank's place: the middle of the hits that name it
+    let mut place: HashMap<u64, (f32, f32, f32)> = HashMap::new();
+    for h in hits.iter().filter(|h| h.reach.is_none()) {
+        if let Some(id) = h.plank { let m = place.entry(id).or_default(); *m = (m.0 + h.x, m.1 + h.y, m.2 + 1.0); }
+    }
     for h in hits {
         if let Some((rx, ry)) = h.reach {
             for r in plank_row(h.y + ry)..=plank_row(h.y - ry) {
-                for c in plank_col(edges, h.x - rx)..=plank_col(edges, h.x + rx) { gone.entry(r * n + c).or_insert(h.t); }
+                let e = plank_edges(w, r);
+                for c in plank_col(e, h.x - rx)..=plank_col(e, h.x + rx) {
+                    if !stub(r * n + c) { gone.entry(r * n + c).or_insert(h.t); }
+                }
             }
             continue;
         }
-        let here = plank_row(h.y) * n + plank_col(edges, h.x);
-        // hits near a plank's end: the plank its first hit was on (1 and 2 are single doors' posts, whole)
-        let p = h.plank.map(|id| *place.entry(id).or_insert(here)).unwrap_or(here);
-        let key = match h.plank { Some(id) if id > 2 => (0, id), _ => (1, p as u64) };
-        if h.strong || !once.insert(key) { gone.entry(p).or_insert(h.t); }
+        if matches!(h.plank, Some(1 | 2)) { continue; } // single doors' posts, whole
+        let p = match h.plank.and_then(|id| place.get(&id)) { Some(m) => at(m.0 / m.2, m.1 / m.2), None => at(h.x, h.y) };
+        if stub(p) { continue; }
+        if let Some(&went) = gone.get(&p) {
+            if h.t - went < LATE { continue; }
+            gone.remove(&p);
+        }
+        let key = match h.plank { Some(id) => (0, id), None => (1, p as u64) };
+        if h.strong || !once.insert(key) { gone.insert(p, h.t); }
     }
     gone
 }
@@ -149,8 +169,10 @@ impl Barricade {
         // that began through whole boards, which broke within the next second (2026-12-22).
         let near = 0.25;
         let y = at.y - self.h.y;
-        !(plank_row(y + near)..=plank_row(y - near)).any(|r| (plank_col(self.edges, at.x - near)..=plank_col(self.edges, at.x + near))
-            .any(|c| self.gone.get(&(r * (self.edges.len() + 1) + c)).is_some_and(|&g| g <= t)))
+        !(plank_row(y + near)..=plank_row(y - near)).any(|r| {
+            let e = plank_edges(self.width, r);
+            (plank_col(e, at.x - near)..=plank_col(e, at.x + near)).any(|c| self.gone.get(&(r * (e.len() + 1) + c)).is_some_and(|&g| g <= t))
+        })
     }
 }
 
@@ -298,12 +320,11 @@ impl Round {
                 let reach = match (plank, input) {
                     (Some(_), _) => None,
                     (None, Some(i)) if src != KNIFE => { if strength < 100.0 { return None; } Some((i.half.0 * scale, i.half.1 * scale)) }
-                    _ => Some((0.1, 0.1)),
+                    _ => Some((0.115, 0.095)),
                 };
                 Some(BoardHit { t, x: at.dot(across.norm()), y: at.z, plank, strong: strength >= 500.0, reach })
             }).collect();
-            let edges = plank_edges(w);
-            barricades.push(Barricade { from, to, c, h: v3(w / 2.0, drop / 2.0, 0.08), ax: [across.norm(), v3(0.0, 0.0, 1.0), through.norm()], edges, gone: break_planks(hits, edges) });
+            barricades.push(Barricade { from, to, c, h: v3(w / 2.0, drop / 2.0, 0.08), ax: [across.norm(), v3(0.0, 0.0, 1.0), through.norm()], width: w, gone: break_planks(hits, w) });
         }
         let reinforced = d["entities"].as_array().cloned().unwrap_or_default().iter()
             .filter(|e| e["type"].as_str() == Some("reinforcement"))

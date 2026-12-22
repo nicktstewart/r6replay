@@ -66,18 +66,24 @@ const woodTexture = () => (wood ??= Object.assign(canvasTexture(512, 512, (c) =>
 
 // Barricades break plank by plank. Measured on 3,900 barricades hit in 681 rounds (2026-12-22): rows 14.45 cm tall from
 // 1.25 cm under the top; across, a stub on each post and three planks between them on single doors and windows, five on
-// double ones. Bullets name the plank they hit (a cut's `type`), a knife its point.
+// double ones. Bullets name the plank they hit (a cut's `type`), a knife its point. Checked against a recording of 17
+// barricades broken on purpose on Club House (2026-12-22): 14 single ones and both double ones.
 const ROW = 0.1445, ROW_TOP = 0.0125;
-/** Where a row's planks end, across a barricade `w` metres wide. */
-export function plankEdges(w: number): number[] {
-  return w < 1.3 ? [-0.45, -0.2, 0.2, 0.45] : w < 1.8 ? [-0.55, -0.2, 0.2, 0.55] : w < 2.4 ? [-0.95, -0.6, -0.2, 0.2, 0.6, 0.95] : [-1.13, -0.7, -0.24, 0.24, 0.7, 1.13];
+const EDGES = { window: [-0.45, -0.19, 0.18, 0.45], door: [-0.54, -0.18, 0.19, 0.55], low: [-0.57, -0.11, 0.16, 0.57], last: [-0.57, -0.08, 0.145, 0.56], wide: [-0.94, -0.56, -0.18, 0.2, 0.59, 0.94], widest: [-1.13, -0.71, -0.24, 0.24, 0.71, 1.13] };
+/** Where the planks of a row end, across a barricade `w` metres wide. Doors' two lowest rows are cut elsewhere, so a low
+ * punch leaves an L. */
+export function plankEdges(w: number, row = 0): number[] {
+  return w < 1.3 ? EDGES.window : w < 1.8 ? (row >= 13 ? EDGES.last : row === 12 ? EDGES.low : EDGES.door) : w < 2.4 ? EDGES.wide : EDGES.widest;
 }
 const planksIn = (w: number) => plankEdges(w).length + 1; // the stubs too
 /** The planks (row x planks across + place) that a box of half sizes `rx`, `ry` around a point reaches. */
 export function planksAt(x: number, y: number, w: number, h: number, rx = 0, ry = 0): number[] {
-  const e = plankEdges(w), n = planksIn(w), rows = Math.max(1, Math.ceil((h - ROW_TOP) / ROW)), out: number[] = [];
-  const row = (v: number) => Math.min(rows - 1, Math.max(0, Math.floor((-v - ROW_TOP) / ROW))), col = (v: number) => e.filter((k) => v > k).length;
-  for (let r = row(y + ry); r <= row(y - ry); r++) for (let c = col(x - rx); c <= col(x + rx); c++) out.push(r * n + c);
+  const n = planksIn(w), rows = Math.max(1, Math.ceil((h - ROW_TOP) / ROW)), out: number[] = [];
+  const row = (v: number) => Math.min(rows - 1, Math.max(0, Math.floor((-v - ROW_TOP) / ROW)));
+  for (let r = row(y + ry); r <= row(y - ry); r++) {
+    const e = plankEdges(w, r), col = (v: number) => e.filter((k) => v > k).length;
+    for (let c = col(x - rx); c <= col(x + rx); c++) out.push(r * n + c);
+  }
   return out;
 }
 const isStub = (plank: number, w: number) => { const c = plank % planksIn(w); return c === 0 || c === planksIn(w) - 1; };
@@ -87,19 +93,29 @@ const isStub = (plank: number, w: number) => { const c = plank % planksIn(w); re
  * `from`: which side it came from (1 or -1), so planks fly the other way. */
 export type BoardHit = { t: number; x: number; y: number; plank?: number; strong?: boolean; reach?: [number, number]; from: number };
 const PINS = 48;
+const LATE = 0.15; // bullets in the air as a plank goes still name it
 /** When each plank goes (time, and the way it flies), and the bullet holes in planks still up. A plank goes with its
- * second bullet, or its first from a shotgun or a heavy rifle; a knife takes every plank within its reach. */
+ * second bullet, or its first from a shotgun or a heavy rifle; a knife takes every plank within its reach. The stubs at the
+ * posts stay up whatever hits them. A plank hit again well after that was still up (some pistols need three): it goes then. */
 export function breakPlanks(hits: BoardHit[], w: number, h: number): { gone: Map<number, [number, number]>; pins: { x: number; y: number; t: number }[] } {
-  const gone = new Map<number, [number, number]>(), once = new Set<string>(), place = new Map<string, number>(), pins: { x: number; y: number; t: number }[] = [];
-  const take = (p: number, q: BoardHit) => { if (!gone.has(p)) gone.set(p, [q.t, -q.from]); };
-  for (const q of [...hits].sort((a, b) => a.t - b.t)) {
-    if (q.reach) { for (const p of planksAt(q.x, q.y, w, h, q.reach[0], q.reach[1])) take(p, q); continue; }
-    const id = q.plank === undefined ? '' : `#${q.plank}`;
-    const p = (id && place.get(id)) || planksAt(q.x, q.y, w, h)[0]; // hits near an end: the plank its first hit was on
-    const key = id && id !== '#1' && id !== '#2' ? id : `@${p}`; // (1 and 2 are single doors' posts, whole)
-    if (id) place.set(id, p);
+  const gone = new Map<number, [number, number]>(), once = new Set<string>(), pins: { x: number; y: number; t: number }[] = [];
+  const sorted = [...hits].sort((a, b) => a.t - b.t);
+  // a plank's place: the middle of the hits that name it (joints are jagged, so one near an end can lie past it)
+  const place = new Map<number, [number, number, number]>();
+  for (const q of sorted) if (!q.reach && q.plank !== undefined) { const m = place.get(q.plank) ?? [0, 0, 0]; place.set(q.plank, [m[0] + q.x, m[1] + q.y, m[2] + 1]); }
+  for (const q of sorted) {
+    if (q.reach) {
+      for (const p of planksAt(q.x, q.y, w, h, q.reach[0], q.reach[1])) if (!isStub(p, w) && !gone.has(p)) gone.set(p, [q.t, -q.from]);
+      continue;
+    }
     pins.push({ x: q.x, y: q.y, t: q.t });
-    if (q.strong || once.has(key)) take(p, q); else once.add(key);
+    const post = q.plank === 1 || q.plank === 2, m = q.plank === undefined || post ? undefined : place.get(q.plank); // 1 and 2 are single doors' posts, whole
+    const p = planksAt(m ? m[0] / m[2] : q.x, m ? m[1] / m[2] : q.y, w, h)[0];
+    if (post || isStub(p, w)) continue;
+    const key = m ? `#${q.plank}` : `@${p}`, went = gone.get(p)?.[0];
+    if (went !== undefined && q.t - went < LATE) continue;
+    if (went !== undefined) gone.delete(p);
+    if (q.strong || once.has(key)) gone.set(p, [q.t, -q.from]); else once.add(key);
   }
   return { gone, pins };
 }
@@ -123,10 +139,11 @@ export function boardsGeometry(w: number, h: number): THREE.BufferGeometry {
     for (const i of g.index!.array) idx.push(i + base);
     g.dispose();
   };
-  const n = planksIn(w), ends = [-w / 2 + 0.01, ...plankEdges(w), w / 2 - 0.01], rows = Math.max(1, Math.ceil((h - ROW_TOP) / ROW));
+  const n = planksIn(w), rows = Math.max(1, Math.ceil((h - ROW_TOP) / ROW));
   for (let r = 0; r < rows; r++) {
     const top = -ROW_TOP - r * ROW, tall = Math.min(ROW, h + top) - 0.008;
     if (tall < 0.02) continue;
+    const ends = [-w / 2 + 0.01, ...plankEdges(w, r), w / 2 - 0.01];
     const joint = (k: number) => (k === 0 || k === n ? 0 : (noise(r * 13 + k * 5) - 0.5) * 0.05), slant = (k: number) => (k === 0 || k === n ? 0 : (noise(r * 17 + k * 3) - 0.5) * 0.03);
     for (let c = 0; c < n; c++) {
       const a = ends[c] + joint(c), b = ends[c + 1] + joint(c + 1);
@@ -146,17 +163,17 @@ export function boardsGeometry(w: number, h: number): THREE.BufferGeometry {
 }
 /** The boards' wood. As time passes (`uTime`, shared with the level's cuts) planks fly off, away from what hit them, and
  * bullets leave holes in the ones still up. */
-export const boardsMaterial = (clippingPlanes: Clip, uTime: { value: number }) => {
+export const boardsMaterial = (clippingPlanes: Clip, uTime: { value: number }, w: number) => {
   const map = woodTexture();
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   const mat = new THREE.MeshLambertMaterial({ map, vertexColors: true, clippingPlanes, side: THREE.DoubleSide });
   const uPins = { value: Array.from({ length: PINS }, () => new THREE.Vector3()) }, uPinCount = { value: 0 };
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime, uPins, uPinCount });
+    Object.assign(sh.uniforms, { uTime, uPins, uPinCount, uWidth: { value: w } });
     sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec4 aPlank; attribute vec2 aGone; uniform float uTime;
-varying vec2 vBoard; varying float vGone;
+varying vec2 vBoard; varying float vGone; varying float vPost;
 void main() {
-  vBoard = position.xy; vGone = uTime - aGone.x;`)
+  vBoard = position.xy; vGone = uTime - aGone.x; vPost = aPlank.x < 0.0 ? 1.0 : 0.0;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
   if (vGone > 0.0) {
     float s = aPlank.w * 2.0 - 1.0, a = vGone * (6.0 + 5.0 * s);
@@ -165,14 +182,20 @@ void main() {
     q.xy = mat2(cos(a * s), sin(a * s), -sin(a * s), cos(a * s)) * q.xy;
     transformed = q + vec3(aPlank.yz, 0.0) + vec3(s * 0.8 * vGone, 0.9 * vGone - 4.9 * vGone * vGone, aGone.y * (2.2 + s) * vGone);
   }`);
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec2 vBoard; varying float vGone;
-uniform float uTime; uniform vec3 uPins[${PINS}]; uniform int uPinCount;
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec2 vBoard; varying float vGone; varying float vPost;
+uniform float uTime; uniform float uWidth; uniform vec3 uPins[${PINS}]; uniform int uPinCount;
 void main() {
   if (vGone > 0.55) discard;
   for (int i = 0; i < ${PINS}; i++) {
     if (i >= uPinCount) break;
     vec2 d = vBoard - uPins[i].xy;
     if (uTime >= uPins[i].z && dot(d, d) < 0.0003) discard;
+  }`).replace('#include <color_fragment>', `#include <color_fragment>
+  if (vPost > 0.5) diffuseColor.rgb = vec3(0.62, 0.36, 0.03) * vColor.rgb;
+  else { // a yellow X at chest height, two on a double one
+    vec2 x = vec2(uWidth > 1.8 ? abs(vBoard.x) - uWidth * 0.25 : vBoard.x, vBoard.y + 1.0);
+    float d = abs(abs(x.x) * 0.6 - abs(x.y)) * 0.857 + 0.005 * sin(x.x * 90.0) * sin(x.y * 70.0);
+    if (d < 0.055 && abs(x.x) < 0.38) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.47, 0.03), 0.8);
   }`);
   };
   mat.customProgramCacheKey = () => 'boards';

@@ -118,14 +118,24 @@
 .rv-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--soft); }
 .rv-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .rv-legend .lg { display: inline-block; width: 10px; height: 10px; }
-.rv-legend .lg.dot { border-radius: 50%; background: var(--att); }
+.rv-legend .lg.arrow { width: 14px; height: 11px; background: var(--att); clip-path: polygon(0 50%, 12% 12%, 45% 0, 100% 50%, 45% 100%, 12% 88%); }
 .rv-legend .lg.ring { border-radius: 50%; border: 2px dashed var(--def); width: 9px; height: 9px; }
 .rv-legend .lg.pin { border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #f5c518; width: 8px; height: 8px; }
-.rv-legend .lg.dia { transform: rotate(45deg); background: var(--def); width: 7px; height: 7px; }
-.rv-legend .lg.drone { border-radius: 50%; border: 1.5px solid var(--att); }
+.rv-legend .lg.steel { height: 4px; width: 14px; background: #b9c8d6; }
+.rv-legend .lg.board { height: 4px; width: 14px; background: #c08a4e; }
+.rv-legend .lg.drone { width: 8px; height: 8px; background: linear-gradient(var(--att) 30%, transparent 30% 70%, var(--att) 70%), linear-gradient(var(--att), var(--att)) 2px 0 / 4px 8px no-repeat; }
 .rv-legend .lg.kl { height: 0; width: 14px; border-top: 2px dashed var(--att); }
 .rv-legend .lg.shot { height: 0; width: 14px; border-top: 2px solid #ffd27a; }
 .rv-legend .lg.boom { border-radius: 50%; background: #ff6a2b; }
+
+.rv-gadgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; font-size: 12.5px; color: var(--soft); }
+.rv-gadgets > span { display: flex; align-items: center; gap: 7px; }
+.rv-gicon { width: 22px; height: 22px; flex: none; --c: #b9c2bd; }
+.rv-gicon.side-att { --c: var(--att); } .rv-gicon.side-def { --c: var(--def); }
+.rv-gicon .s { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.rv-gicon.own rect { fill: var(--c); } .rv-gicon.own .s { stroke: #0d1314; } .rv-gicon.own .f { fill: #0d1314; }
+.rv-gicon.common rect { fill: #0d1314; stroke: var(--c); stroke-width: 2.5; } .rv-gicon.common .s { stroke: #f2f5f0; } .rv-gicon.common .f { fill: #f2f5f0; }
+.rv-gicon.bare .s { stroke: var(--c); } .rv-gicon.bare .f { fill: var(--c); }
 
 .rv-tip { position: absolute; z-index: 6; pointer-events: none; max-width: 300px; padding: 7px 10px; font-size: 12px; line-height: 1.4;
   background: var(--card); color: var(--ink); border: 1px solid var(--rule-2); border-radius: 8px; box-shadow: var(--shadow-pop); }

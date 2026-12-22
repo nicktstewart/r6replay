@@ -7,6 +7,7 @@ import { Advantage } from '../RoundTape';
 import { Icon } from '../ui';
 import { teamName } from '../teamName';
 import { doingAt, type Rich } from './draw2d';
+import { GLYPHS, iconOf, isCommon } from './gadgets';
 import {
   ACTION_LABELS, cleanName, firstAfter, fmt, fmtT, GADGET_ACTIONS, killsBy, ROUND_SECONDS, sideOf, sideOfName, STATE_LABELS, statusAt, WIN_LABELS,
   type Ev, type Raw, type RoundState,
@@ -37,6 +38,12 @@ function hudSides(S: RoundState): [string, Raw][] {
   return [[left, teams[0]], [right, teams[1]]];
 }
 
+/** How long the action phase runs: 3 minutes, or what the round's own timer started from (custom games go to 30). */
+function actionSeconds(S: RoundState) {
+  const list: Raw[] = S.round.movement?.[0]?.samples || [], q = list.find((x) => x.phase === 'action' && x.time > 0 && Number.isFinite(x.clock));
+  const all = q ? Math.round((q.clock ?? 0) + q.time) : 0;
+  return all > ROUND_SECONDS + 5 ? all : ROUND_SECONDS;
+}
 export function clockOf(S: RoundState, at: number) {
   const acts: Raw[] = S.round.defuserActions || [];
   const plant = acts.find((a) => a.kind === 'plant' && a.completed);
@@ -46,7 +53,7 @@ export function clockOf(S: RoundState, at: number) {
     : plant && at >= plant.end.time ? `${t('Planted')} +${fmt(at - plant.end.time)}` : `${t('Action')} ${fmt(at)}`;
   // the broadcast clock counts down: prep, then the round's 3 minutes, then the defuser's 45 seconds once planted
   const planted = at >= 0 && !!plant && at >= plant.end.time;
-  const left = at < 0 ? -at : planted ? Math.max(0, 45 - (at - plant.end.time)) : Math.max(0, ROUND_SECONDS - at);
+  const left = at < 0 ? -at : planted ? Math.max(0, 45 - (at - plant.end.time)) : Math.max(0, actionSeconds(S) - at);
   return { label, left: `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, phase: at < 0 ? 'prep' : planted ? 'planted' : '' };
 }
 
@@ -296,13 +303,37 @@ export function LayersMenu({ S, is3d }: { S: RoundState; is3d: boolean }) {
   </div>;
 }
 
+/** An icon of the 2D map's gadgets, on its badge as the map draws it. */
+function GadgetIcon({ name, side }: { name: string; side: string }) {
+  const { glyph, look } = iconOf(name), g: { s?: string; f?: string } = GLYPHS[glyph];
+  return <svg className={`rv-gicon side-${side} ${look === 'badge' ? (isCommon(name) ? 'common' : 'own') : 'bare'}`} viewBox="-4 -4 32 32" aria-hidden="true">
+    {look === 'badge' && <rect x="-3" y="-3" width="30" height="30" rx="6" />}
+    {g.s && <path className="s" d={g.s} />}{g.f && <path className="f" d={g.f} />}
+  </svg>;
+}
+
 function Legend({ S }: { S: RoundState }) {
-  return <div className="rv-legend">
-    <span><i className="lg dot" />{t('player (size: stance)')}</span><span><i className="lg ring" />{t('downed')}</span>
-    <span><i className="lg pin" />{t('ping')}</span><span><i className="lg dia" />{t('gadget')}</span><span><i className="lg drone" />{t('drone')}</span>
-    <span><i className="lg kl" />{t('kill')}</span>
-    {S.shots.length > 0 && <span><i className="lg shot" />{t('shot')}</span>}{S.effects.length > 0 && <span><i className="lg boom" />{t('explosion')}</span>}
-  </div>;
+  // the gadgets of this round, by side, as their icons
+  const list = useMemo(() => {
+    const seen = new Map<string, { name: string; side: string; n: number }>();
+    for (const g of S.gadgets) {
+      if (g.fortify || g.drone || g.shield || iconOf(g.type).look === 'drone' || / effect$/u.test(g.type)) continue;
+      const side = sideOfName(S, g.owner), k = `${side}|${g.type}`, x = seen.get(k);
+      if (x) x.n++; else seen.set(k, { name: g.type, side, n: 1 });
+    }
+    return [...seen.values()].sort((a, b) => a.side.localeCompare(b.side) || a.name.localeCompare(b.name));
+  }, [S]);
+  return <>
+    <div className="rv-legend">
+      <span><i className="lg arrow" />{t('player, pointing where they look')}</span><span><i className="lg ring" />{t('downed')}</span>
+      <span><i className="lg drone" />{t('drone')}</span><span><i className="lg pin" />{t('ping')}</span>
+      <span><i className="lg steel" />{t('reinforced')}</span><span><i className="lg board" />{t('barricaded')}</span>
+      <span><i className="lg kl" />{t('kill')}</span>
+      {S.shots.length > 0 && <span><i className="lg shot" />{t('shot')}</span>}{S.effects.length > 0 && <span><i className="lg boom" />{t('explosion')}</span>}
+    </div>
+    {list.length > 0 && <><h3>{t('Gadgets in this round')}</h3>
+      <div className="rv-gadgets">{list.map((x) => <span key={`${x.side}${x.name}`}><GadgetIcon name={x.name} side={x.side} />{isCommon(x.name) ? t(x.name) : x.name}{x.n > 1 ? <span className="muted"> ×{x.n}</span> : null}</span>)}</div></>}
+  </>;
 }
 
 // ---------- popovers ----------

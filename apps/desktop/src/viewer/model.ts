@@ -2,6 +2,7 @@
 // samples and status over time, the round's events, gadgets, drones, shots and effects. r6-dissect only
 // parses; everything from here on is R6 Replay's own drawing.
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
+import { gadgetName } from './gadgets';
 /* The export is wide and changes with r6-dissect's format (docs/format in r6-dissect): read it loosely. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Raw = any;
@@ -293,6 +294,13 @@ export function shieldAt(p: Player, t: number): 'extended' | 'up' | null {
 
 function buildGadgets(round: Raw): Gadget[] {
   const out: Gadget[] = [];
+  const using = new Map<string, { t0: number; t1: number; item: string }[]>();
+  for (const a of round.actions || []) {
+    if (!a.item || !a.start || !['throw', 'deploy', 'ability'].includes(a.action)) continue;
+    const who = a.username || '', l = using.get(who) ?? [];
+    using.set(who, l);
+    l.push({ t0: a.start.time - 0.5, t1: (a.end ?? a.start).time + 2.5, item: a.item });
+  }
   const placings = shieldPlacings(round);
   // boards go when the game marks them collapsed (enough hits, a blast, someone vaulting through): in 120 rounds 861 of
   // 887 crossings of a barricade came after that, and the replay removes the object itself for only 1 in 20
@@ -304,9 +312,10 @@ function buildGadgets(round: Raw): Gadget[] {
     const deployable = e.kind === 150 && Number.isFinite(placedAt) && placings.some((x) => x.who === e.owner && Math.abs(x.t - placedAt) < 2);
     // r6-dissect calls Mira's mirror by her name alone: kind 146 (her "Mira effect" is what falls out of the wall)
     const mirror = e.kind === 146 && e.type === 'Mira gadget';
-    const type: string | undefined = deployable ? 'Deployable Shield' : mirror ? 'Black Mirror' : e.type;
-    if (!type || type === 'dropped weapon') continue;
     const start = (e.placed || e.spawned || {}).time;
+    const doing = using.get(e.owner || e.ownerGuess || '')?.find((a) => start >= a.t0 && start <= a.t1)?.item;
+    const type = deployable ? 'Deployable Shield' : mirror ? 'Black Mirror' : e.type ? gadgetName(e.type, e.asset, e.kind, doing) : null;
+    if (!type || type === 'dropped weapon') continue;
     // lastSeen is only the last position update (a static object sends one): an object stays until removed
     const endT = (e.removed || {}).time;
     if (start == null) continue;

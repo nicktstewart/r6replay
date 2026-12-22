@@ -192,12 +192,12 @@ type Cut = {
 };
 const KNIFE = '34118943362', WHOLE = 4294967295; // a knife's input; the `type` of cuts that name no plank
 /** How one of the game's cuts hits a barricade: a bullet's plank, or the half sizes of what breaks at once. A knife takes
- * the planks within 10 cm of its point (of 238 later hits near its point 8 were on them, against 270 of 286 just past
- * it). Bullets of strength 500 and more (shotguns, marksman rifles, revolvers) take a plank in one hit: 1 % of planks
+ * the planks within 9.5 cm of its point up and down, 11.5 cm sideways (their ends are ragged and overlap): over 2,800 punches, 3 of 1,200 planks nearer than that were hit again later,
+ * and 14 to 25 % of those past it. Bullets of strength 500 and more (shotguns, marksman rifles, revolvers) take a plank in one hit: 1 % of planks
  * were hit again, against 16 % after one bullet of 175. Null: a blast too weak to break boards. */
 export function boardHit(c: { source: string; type?: number; scale?: number }, inp: Input | undefined): { plank?: number; strong?: boolean; reach?: [number, number] } | null {
   if (c.type !== undefined && c.type < WHOLE) return { plank: c.type, strong: Math.max(0, ...(inp?.strength || [])) >= 500 };
-  if (c.source === KNIFE || !inp) return { reach: [0.1, 0.1] };
+  if (c.source === KNIFE || !inp) return { reach: [0.115, 0.095] };
   if (Math.max(0, ...(inp.strength || [])) < 100) return null;
   const k = c.scale || 1;
   return { reach: inp.box ? [inp.box[0] * k, inp.box[1] * k] : [inp.radius * k, inp.radius * k] };

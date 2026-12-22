@@ -35,7 +35,7 @@ export function Stage3D({ onUi, onReady }: { onUi: (u: Ui3D) => void; onReady: (
       if (gone || !canvas.current || !labels.current) return;
       try {
         v = new View3D(canvas.current, labels.current, {
-          state: () => ({ S: viewer.S, t: viewer.t, floor: viewer.floor, follow: viewer.follow, layers: viewer.layers, rev: viewer.roundRev, shows: viewer.shows, recorder: viewer.recorder, eyes: viewer.eyes }),
+          state: () => ({ S: viewer.S, t: viewer.t, floor: viewer.floor, follow: viewer.follow, layers: viewer.layers, rev: viewer.roundRev, shows: viewer.shows, recorder: viewer.recorder, eyes: viewer.eyes, look: viewer.look }),
           seek: (x) => viewer.seek(x),
           setFloor: (i) => viewer.setFloor(i),
           setFollow: (n) => viewer.setFollow(n),

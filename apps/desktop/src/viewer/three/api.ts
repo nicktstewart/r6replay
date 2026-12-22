@@ -10,7 +10,7 @@ export type DroneMode = 'over' | 'pov';
 export type Host = {
   /** `shows` counts rounds put on show (each starts following `follow`, else
    * `recorder`, the player who recorded it; through their eyes when `eyes`). */
-  state(): { S: RoundState | null; t: number; floor: number; follow: string | null; layers: Layers; rev: number; shows: number; recorder: string | null; eyes: boolean };
+  state(): { S: RoundState | null; t: number; floor: number; follow: string | null; layers: Layers; rev: number; shows: number; recorder: string | null; eyes: boolean; look: number };
   seek(t: number): void;
   setFloor(i: number): void;
   setFollow(name: string | null): void;

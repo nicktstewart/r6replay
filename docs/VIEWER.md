@@ -20,11 +20,19 @@ exports, `.rec` replays parsed with `store/parser.ts`, match folders).
 
 ## 2D
 
-Players with trails, aim lines (dashed on a drone or camera, a tick for leaning), stance by size, health rings,
-reloads, downed and dead markers; kill lines, shots, explosions and breaches, pings, gadgets and drones,
+Players are drawn out to a point where they look, with a cone in front (narrow and long aiming down sights, none while on
+a drone or camera, which shows a phone), stance by size and a tail lying down; trails, aim lines (a tick for leaning),
+health rings, reloads, downed and dead markers; kill lines, shots, explosions and breaches, pings, gadgets and drones,
 reinforcements and barricades, bullet holes, blood, the defuser, and a heatmap of the round (the followed player
 only when one is followed). The layers are kept between visits. On the desktop the floor plan button switches
 between the clean and detailed plans drawn from the user's level and the published plan.
+
+**Gadgets** (`gadgets.ts`) each have an icon of our own: on a badge filled with the team's colour for an operator's gadget,
+outlined in it for what anyone can bring, a small mark for darts and spikes, a circle for gas and fire. Several of a kind
+together share one icon with their number. Drones are half a player's size and point where they drive. "Layers" lists the
+round's icons with their names. r6-dissect calls many objects after their owner ("Mute gadget" is his nitro cell); they are
+named by number, matched to what the owner was setting down over 680 rounds (2026-12-23). Gear that is only worn is left out.
+Reinforced walls and barricades lie along their walls.
 
 ## 3D (desktop app)
 
@@ -63,11 +71,19 @@ floors.
 
 **Barricades** break plank by plank (`breakPlanks` in `props.ts`), measured on 3,896 barricades hit in 681 rounds
 (2026-12-22): rows 14.45 cm tall, three planks across a single door or window and five across a double one, plus stubs on
-the posts. A plank goes with its second bullet, or its first of strength 500 and more; a knife takes the planks within
-10 cm of its point (2, 3, 4 or 6). The whole barricade goes with 3 knife hits or 20 bullets, or when vaulted, which the game
+the posts, which stay up. The two lowest rows of a door are cut elsewhere, so a low punch can leave an L. A plank goes with
+its second bullet (some pistols need a third), or its first of strength 500 and more; a knife takes the planks within 9.5 cm of
+its point up and down and 11.5 cm sideways: 2, 3, 4 or 6, never three side by side. Of 1,914 planks taken so, 4 were hit again
+later, against 11 % of those around them. Checked against a recording of 17 barricades broken on purpose (2026-12-22). Two
+punches always make one vaultable; 7 planks do on a single one, not on a double one. The whole barricade goes with 3 knife hits or 20 bullets, or when vaulted, which the game
 records itself: they come down when it marks the object collapsed (`cutObjects`), leaving stubs
 at the sides. In 120 rounds players crossed a barricade 887 times: 861 after its collapse, 11 after it was removed, 15
 through two knife holes one over the other, none through a whole one (2026-12-22).
+
+**Looks** (`looks.ts`, and `uLook` in `skins.ts`): four simpler ways to draw the level are being tried, so that it does not
+pass for the game: A painted, B flat, C ink, D model. The lines come from a pass over the finished frame: one over the
+distance is straight across any flat surface, so an edge is where it bends. They show only in development builds
+(`VITE_LOOKS=1`); others draw the game's own pictures.
 
 **Players** (`figure.ts`) are low-poly figures of our own, posed from the replay: stance, lean, aim, aiming down sights,
 sprinting, reloading, shots, vaulting, rappelling, drones and cameras, shields, downed and dead. A pose is a set of joints

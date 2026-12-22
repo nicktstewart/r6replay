@@ -4,6 +4,7 @@
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
 import { t } from '../i18n';
 import { floorOf, floorSize } from './floors';
+import { glyphPaths, iconOf, isCommon, type GlyphId, type Look2D } from './gadgets';
 import {
   actionAt, colorOf, EFFECT_SECONDS, firstAfter, fmtT, gadgetPos, GAITS, HAND_ACTIONS, KILL_LINE_SECONDS, PING_SECONDS, sampleAt,
   facingOf, shieldAt, SHOT_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, VIEW_ACTIONS,
@@ -200,42 +201,17 @@ export function drawMap(ctx: CanvasRenderingContext2D, dpr: number, w: number, h
     }
   }
 
-  // gadgets, drones, reinforcements and barricades
-  if (o.gadgets || o.fortify) {
-    for (const g of S.gadgets) {
-      if (g.shield || at < g.start || at > g.end) continue;
-      if (g.fortify ? !o.fortify : !o.gadgets) continue;
-      const pos = gadgetPos(g, at);
-      if (floorOf(S, pos.z) !== fi) continue;
-      const [x, y] = worldToImage(floor, pos.x, pos.y);
-      const c = color(g.owner);
-      ctx.lineWidth = 1.5 * px;
-      if (g.fortify) {
-        ctx.fillStyle = 'rgba(120,130,140,.55)';
-        ctx.fillRect(x - 3 * px, y - 3 * px, 6 * px, 6 * px);
-      } else if (g.drone) {
-        ctx.strokeStyle = c; ctx.fillStyle = 'rgba(0,0,0,.35)';
-        ctx.beginPath(); ctx.arc(x, y, 4 * px, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(x - 2 * px, y); ctx.lineTo(x + 2 * px, y); ctx.moveTo(x, y - 2 * px); ctx.lineTo(x, y + 2 * px); ctx.stroke();
-      } else {
-        const d = 4 * px;
-        ctx.fillStyle = c; ctx.strokeStyle = 'rgba(0,0,0,.6)';
-        ctx.beginPath(); ctx.moveTo(x, y - d); ctx.lineTo(x + d, y); ctx.lineTo(x, y + d); ctx.lineTo(x - d, y); ctx.closePath();
-        ctx.fill(); ctx.stroke();
-      }
-      hit(x, y, 6 * px, [[g.type, ...(g.owner ? [' · ', { n: g.owner }] : [])],
-        [{ m: `${t('placed {t}', { t: fmtT(g.start) })}${g.end !== Infinity ? ` · ${g.broken ? t('broken {t}', { t: fmtT(g.end) }) : g.removed ? t('removed {t}', { t: fmtT(g.end) }) : t('last seen {t}', { t: fmtT(g.end) })}` : ''}` }]]);
-    }
-  }
+  // reinforcements and barricades, then gadgets and drones
+  if (o.fortify) drawFortify(ctx, S, floor, fi, px, at, hit);
+  if (o.gadgets) drawGadgets(ctx, S, floor, fi, px, at, hit);
 
   // the defuser: where it was planted or disabled, or tried
   for (const a of S.round.defuserActions || []) {
     if (!a.position || at < a.start.time) continue;
     if (floorOf(S, a.position.z) !== fi) continue;
     const [x, y] = worldToImage(floor, a.position.x, a.position.y);
-    ctx.fillStyle = a.kind === 'plant' ? '#cc9933' : '#33aa99';
     ctx.globalAlpha = a.completed ? 1 : 0.5;
-    ctx.fillRect(x - 7 * px, y - 7 * px, 14 * px, 14 * px);
+    badge(ctx, x, y, 12 * px, a.kind === 'plant' ? '#f2b53a' : '#33aa99', 'defuser', true);
     ctx.globalAlpha = 1;
     const what = a.kind === 'plant' ? (a.completed ? t('Plant completed') : t('Plant attempt')) : (a.completed ? t('Disable completed') : t('Disable attempt'));
     hit(x, y, 9 * px, [[what, ...(a.player ? [' · ', { n: a.player }] : [])], [{ m: `${fmtT(a.start.time)} – ${fmtT(a.end.time)}` }]]);
@@ -331,18 +307,125 @@ export function drawMap(ctx: CanvasRenderingContext2D, dpr: number, w: number, h
   return hits;
 }
 
+// ---------- gadgets, drones and what is boarded up ----------
+
+const INK = '#0d1314';
+/** Screen pixels per metre on this floor at this zoom. */
+const metre = (floor: Floor, px: number) => (Math.hypot(floor.matrix?.[0][0] ?? 20, floor.matrix?.[1][0] ?? 0) || 20) / px;
+/** How much bigger icons get as the map is zoomed in, from their smallest size. */
+const grown = (floor: Floor, px: number) => Math.max(1, Math.min(1.9, metre(floor, px) / 26));
+
+/** An icon from the set, `size` across, centred on (x, y). */
+function glyph(ctx: CanvasRenderingContext2D, id: GlyphId, x: number, y: number, size: number, color: string, edge?: string) {
+  const p = glyphPaths(id), k = size / 24;
+  ctx.save();
+  ctx.translate(x - size / 2, y - size / 2); ctx.scale(k, k);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  if (edge) { ctx.strokeStyle = edge; ctx.lineWidth = 7; if (p.s) ctx.stroke(p.s); if (p.f) ctx.stroke(p.f); }
+  ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 2.2;
+  if (p.s) ctx.stroke(p.s);
+  if (p.f) ctx.fill(p.f);
+  ctx.restore();
+}
+/** A placed gadget: a square badge, filled with the team's colour for an operator's own, outlined in it for what anyone can bring. */
+function badge(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, id: GlyphId, filled: boolean) {
+  ctx.beginPath(); ctx.roundRect(x - r, y - r, 2 * r, 2 * r, r * 0.42);
+  ctx.strokeStyle = INK; ctx.lineWidth = r * 0.5; ctx.stroke();
+  ctx.fillStyle = filled ? color : INK; ctx.fill();
+  if (!filled) { ctx.strokeStyle = color; ctx.lineWidth = r * 0.2; ctx.stroke(); }
+  glyph(ctx, id, x, y, r * 1.62, filled ? INK : '#f2f5f0');
+}
+/** A drone seen from above: a body between two wheels, its camera to the front. About half a player's size. */
+function drawDrone(ctx: CanvasRenderingContext2D, x: number, y: number, a: number, r: number, color: string) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(a);
+  const body = new Path2D();
+  body.roundRect(-r * 0.6, -r * 0.55, r * 1.2, r * 1.1, r * 0.3);
+  body.roundRect(-r, -r * 1.05, r * 1.7, r * 0.5, r * 0.2);
+  body.roundRect(-r, r * 0.55, r * 1.7, r * 0.5, r * 0.2);
+  body.moveTo(r * 0.6, -r * 0.4); body.lineTo(r * 1.45, 0); body.lineTo(r * 0.6, r * 0.4); body.closePath();
+  ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = r * 0.55; ctx.stroke(body);
+  ctx.fillStyle = color; ctx.fill(body);
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(r * 0.35, 0, r * 0.28, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+const gadgetLabel = (type: string) => (isCommon(type) ? t(type) : type);
+const placedLine = (g: Gadget): Rich => [{ m: `${t('placed {t}', { t: fmtT(g.start) })}${g.end !== Infinity ? ` · ${g.broken ? t('broken {t}', { t: fmtT(g.end) }) : g.removed ? t('removed {t}', { t: fmtT(g.end) }) : t('last seen {t}', { t: fmtT(g.end) })}` : ''}` }];
+const AREA_COLORS: Partial<Record<GlyphId, string>> = { fire: '255,122,40', gas: '214,206,80', mask: '178,120,230', bug: '150,200,90' };
+
+type HitFn = (x: number, y: number, r: number, tip: Rich[], player?: string) => void;
+function drawGadgets(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, fi: number, px: number, at: number, hit: HitFn) {
+  const k = grown(floor, px) * px, ppm = metre(floor, px) * px;
+  // several of a kind set down together (spikes, shells, a canister's fires) share one icon with their number
+  type Pile = { g: Gadget; x: number; y: number; yaw: number; n: number; id: GlyphId; look: Look2D };
+  const piles: Pile[] = [], order: Record<Look2D, number> = { area: 0, mark: 1, badge: 2, drone: 3 };
+  for (const g of S.gadgets) {
+    if (g.shield || g.fortify || at < g.start || at > g.end) continue;
+    const pos = gadgetPos(g, at);
+    if (floorOf(S, pos.z) !== fi) continue;
+    const [x, y] = worldToImage(floor, pos.x, pos.y);
+    const { glyph: id, look } = g.drone ? { glyph: 'other' as GlyphId, look: 'drone' as Look2D } : iconOf(g.type);
+    if (look === 'area') {
+      const c = AREA_COLORS[id] ?? '220,220,220';
+      ctx.fillStyle = `rgba(${c},.16)`; ctx.strokeStyle = `rgba(${c},.35)`; ctx.lineWidth = px;
+      ctx.beginPath(); ctx.arc(x, y, 1.2 * ppm, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    const near = look === 'drone' ? undefined : piles.find((q) => q.id === id && q.look === look && q.g.owner === g.owner && Math.hypot(q.x - x, q.y - y) < (look === 'mark' ? 9 : 17) * k);
+    if (near) near.n++; else piles.push({ g, x, y, yaw: pos.yaw, n: 1, id, look });
+  }
+  piles.sort((a, b) => order[a.look] - order[b.look]);
+  for (const { g, x, y, yaw, n, id, look } of piles) {
+    const c = colorOf(S, g.owner);
+    const r = (look === 'badge' ? 9.5 : look === 'drone' ? 5.5 : 6) * k;
+    if (look === 'drone') drawDrone(ctx, x, y, screenAngle(floor, yaw), r, c);
+    else if (look === 'badge') badge(ctx, x, y, r, c, id, !isCommon(g.type));
+    else glyph(ctx, id, x, y, (look === 'area' ? 13 : 11) * k, look === 'area' ? `rgb(${AREA_COLORS[id] ?? '220,220,220'})` : c, INK);
+    if (n > 1 && look === 'badge') {
+      ctx.font = `700 ${9 * k}px "Geist Variable", system-ui, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.beginPath(); ctx.arc(x + r, y - r, 6 * k, 0, Math.PI * 2); ctx.fillStyle = INK; ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(String(n), x + r, y - r + 0.5 * k);
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+    }
+    hit(x, y, r + 2 * px, [[gadgetLabel(g.type), ...(n > 1 ? [` ×${n}`] : []), ...(g.owner ? [' · ', { n: g.owner }] : [])], placedLine(g)]);
+  }
+}
+
+/** Reinforced walls as steel bars along the wall, boarded doorways and windows as wooden ones, hatches as squares. */
+function drawFortify(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, fi: number, px: number, at: number, hit: HitFn) {
+  const ppm = metre(floor, px) * px;
+  for (const g of S.gadgets) {
+    if (!g.fortify || at < g.start || at > g.end || floorOf(S, g.pos.z) !== fi) continue;
+    const steel = /reinforcement/u.test(g.type), color = steel ? '#b9c8d6' : '#c08a4e';
+    const [x, y] = worldToImage(floor, g.pos.x, g.pos.y);
+    if (/hatch/u.test(g.type)) {
+      const h = 0.75 * ppm;
+      ctx.fillStyle = steel ? 'rgba(169,183,196,.55)' : 'rgba(192,138,78,.35)'; ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.5 * px, 0.08 * ppm);
+      ctx.fillRect(x - h, y - h, 2 * h, 2 * h); ctx.strokeRect(x - h, y - h, 2 * h, 2 * h);
+    } else {
+      const out = facingOf(g.rotation);
+      if (!out || Math.hypot(out[0], out[1]) < 0.5) continue;
+      const yaw = (Math.atan2(out[1], out[0]) * 180) / Math.PI + 90;
+      shieldBar(ctx, floor, g.pos.x, g.pos.y, yaw, steel ? 2.2 : (g.width ?? 1.2) - 0.15, color, Math.max(3 * px, (steel ? 0.34 : 0.22) * ppm), 1.5 * px);
+    }
+    hit(x, y, 7 * px, [[t(FORTIFY_NAMES[g.type] ?? g.type), ...(g.owner ? [' · ', { n: g.owner }] : [])], placedLine(g)]);
+  }
+}
+const FORTIFY_NAMES: Record<string, string> = { reinforcement: 'Reinforced wall', 'hatch reinforcement': 'Reinforced hatch', barricade: 'Barricade', 'hatch cover': 'Hatch' };
+
 /** Metres across of placed cover (as in the 3D view) and of a carried shield, up or extended. */
 const COVER_WIDTH = { deployable: 1.05, talon: 1.0, kiba: 2.3, mirror: 1.46 };
 const CARRIED_WIDTH = { up: 0.62, extended: 0.8 };
 const COVER_NAMES = { deployable: 'Deployable Shield', talon: 'Talon-8 Shield', kiba: 'Kiba Barrier', mirror: 'Black Mirror' };
 
 /** A bar across a point: the shields' faces, seen from above, in their owner's team colour over a dark edge. */
-function shieldBar(ctx: CanvasRenderingContext2D, floor: Floor, x: number, y: number, yawDeg: number, width: number, color: string, thick: number) {
+function shieldBar(ctx: CanvasRenderingContext2D, floor: Floor, x: number, y: number, yawDeg: number, width: number, color: string, thick: number, edge = 3) {
   const a = (yawDeg * Math.PI) / 180, h = width / 2;
   const [x0, y0] = worldToImage(floor, x - Math.cos(a) * h, y - Math.sin(a) * h);
   const [x1, y1] = worldToImage(floor, x + Math.cos(a) * h, y + Math.sin(a) * h);
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(10,14,20,.9)'; ctx.lineWidth = thick + 3;
+  ctx.strokeStyle = 'rgba(10,14,20,.9)'; ctx.lineWidth = thick + edge;
   ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
   ctx.strokeStyle = color; ctx.lineWidth = thick;
   ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
@@ -375,7 +458,7 @@ function drawCovers(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, 
       shieldBar(ctx, floor, g.pos.x, g.pos.y, g.pos.yaw - 90, COVER_WIDTH[g.shield], c, (g.shield === 'talon' ? 5 : 7) * px);
     }
     hit(x, y, 8 * px, [[t(COVER_NAMES[g.shield]), ...(g.owner ? [' · ', { n: g.owner }] : [])],
-      [{ m: `${t('placed {t}', { t: fmtT(g.start) })}${g.end !== Infinity ? ` · ${g.broken ? t('broken {t}', { t: fmtT(g.end) }) : g.removed ? t('removed {t}', { t: fmtT(g.end) }) : t('last seen {t}', { t: fmtT(g.end) })}` : ''}` }]]);
+      placedLine(g)]);
   }
 }
 
@@ -411,51 +494,60 @@ function drawPlayers(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor,
     if (s.dead) {
       ctx.strokeStyle = p.color;
       ctx.lineWidth = 3 * px;
-      const d = 6 * px;
+      const d = 5 * px;
+      ctx.globalAlpha = 0.6 * alpha;
       ctx.beginPath();
       ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d);
       ctx.moveTo(x + d, y - d); ctx.lineTo(x - d, y + d);
       ctx.stroke();
     } else {
-      const po = st.posture;
-      if (o.aim && !st.downed) {
-        const a = screenAngle(floor, s.aimYaw || s.yaw);
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = (po.ads ? 2.2 : 1.5) * px;
-        const len = (po.ads ? 70 : 40) * px;
-        ctx.setLineDash(po.state === 'phone' ? [3 * px, 3 * px] : []);
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-        ctx.stroke();
-        ctx.setLineDash([]);
+      const po = st.posture, k = grown(floor, px) * px, a = screenAngle(floor, s.aimYaw || s.yaw), watching = po.state === 'phone';
+      const r = (s.stance < -0.5 ? 7 : s.stance < 0.5 ? 8.2 : 10) * k; // prone, crouched, standing
+      const c = p.color;
+      if (!st.downed && !watching) { // what they look at: a cone, long and narrow when aiming down sights
+        const half = ((po.ads ? 13 : 32) * Math.PI) / 180, len = Math.max((po.ads ? 95 : 48) * px, (po.ads ? 7 : 3.4) * metre(floor, px) * px);
+        const g = ctx.createRadialGradient(x, y, r * 0.8, x, y, len);
+        g.addColorStop(0, `rgba(${hexRgb(c)},${po.ads ? 0.6 : 0.5})`); g.addColorStop(1, `rgba(${hexRgb(c)},0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, len, a - half, a + half); ctx.closePath(); ctx.fill();
+      }
+      if (o.aim && !st.downed && !watching) {
+        ctx.strokeStyle = c; ctx.lineWidth = (po.ads ? 2 : 1.2) * px;
+        const len = (po.ads ? 95 : 48) * px;
+        ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); ctx.stroke();
         if (po.lean) { // a short tick on the leaning side of the aim line
-          const side = a + (po.lean > 0 ? Math.PI / 2 : -Math.PI / 2);
-          ctx.beginPath();
-          ctx.moveTo(x + Math.cos(a) * 9 * px, y + Math.sin(a) * 9 * px);
-          ctx.lineTo(x + Math.cos(a) * 9 * px + Math.cos(side) * 6 * px, y + Math.sin(a) * 9 * px + Math.sin(side) * 6 * px);
-          ctx.stroke();
+          const side = a + (po.lean > 0 ? Math.PI / 2 : -Math.PI / 2), d = r * 1.9;
+          ctx.lineWidth = 2 * px;
+          ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+          ctx.lineTo(x + Math.cos(a) * d + Math.cos(side) * 7 * px, y + Math.sin(a) * d + Math.sin(side) * 7 * px); ctx.stroke();
         }
       }
       const up = st.downed || s.stance < -0.5 ? null : shieldAt(p, at);
       if (up) { // a carried shield: a bar in front, across the aim
-        const a = (((s.aimYaw || s.yaw) || 0) * Math.PI) / 180;
-        shieldBar(ctx, floor, s.x + Math.cos(a) * 0.45, s.y + Math.sin(a) * 0.45, (s.aimYaw || s.yaw) + 90, CARRIED_WIDTH[up], p.color, (up === 'extended' ? 7 : 5) * px);
+        const w = (((s.aimYaw || s.yaw) || 0) * Math.PI) / 180, d = Math.max(0.45, (r * 1.7) / (metre(floor, px) * px));
+        shieldBar(ctx, floor, s.x + Math.cos(w) * d, s.y + Math.sin(w) * d, (s.aimYaw || s.yaw) + 90, CARRIED_WIDTH[up], c, (up === 'extended' ? 7 : 5) * px);
       }
-      const r = (s.stance < -0.5 ? 4 : s.stance < 0.5 ? 5 : 6) * px; // prone, crouched, standing
       if (st.downed) {
-        ctx.strokeStyle = p.color; ctx.lineWidth = 2.5 * px;
+        ctx.strokeStyle = c; ctx.lineWidth = 2.5 * px;
         ctx.setLineDash([3 * px, 2 * px]);
-        ctx.beginPath(); ctx.arc(x, y, 6 * px, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]);
       } else {
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.lineWidth = (p.name === follow ? 3 : 1.5) * px;
-        ctx.strokeStyle = p.name === follow ? '#fff' : 'rgba(0,0,0,.6)';
-        ctx.stroke();
+        // a round body drawn out to a point where they look; lying down, it has a tail
+        const me = p.name === follow, body = new Path2D(), tip = r * 1.75, open = 0.72;
+        if (s.stance < -0.5) { ctx.strokeStyle = INK; ctx.lineCap = 'round'; ctx.lineWidth = r * 1.3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(a) * r * 2.3, y - Math.sin(a) * r * 2.3); ctx.stroke(); ctx.strokeStyle = c; ctx.lineWidth = r * 0.8; ctx.stroke(); ctx.lineCap = 'butt'; }
+        body.moveTo(x + Math.cos(a) * tip, y + Math.sin(a) * tip);
+        body.arc(x, y, r, a + open, a - open + Math.PI * 2);
+        body.closePath();
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = me ? '#fff' : INK; ctx.lineWidth = (me ? 5 : 3.5) * px; ctx.stroke(body);
+        ctx.fillStyle = c; ctx.fill(body);
+        if (watching) glyph(ctx, 'phone', x, y, r * 1.5, INK); // on a drone or camera: they see nothing around them
+        else { // a white chevron at the front
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.6 * px, r * 0.24); ctx.lineCap = 'round';
+          const e = r * 0.62, at2 = (q: number, d: number): [number, number] => [x + Math.cos(a + q) * d, y + Math.sin(a + q) * d];
+          ctx.beginPath(); ctx.moveTo(...at2(0.85, e)); ctx.lineTo(...at2(0, r * 1.12)); ctx.lineTo(...at2(-0.85, e)); ctx.stroke(); ctx.lineCap = 'butt';
+        }
       }
       // health ring: the missing part shows red
       if (!st.downed && st.max && st.hp < st.max) {
@@ -474,7 +566,7 @@ function drawPlayers(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor,
     const spot = S.spotted.find((sp) => sp.target === p.name && sp.t <= at && at < (p.deathTime ?? Infinity));
     if (spot && !s.dead) {
       ctx.strokeStyle = '#ff3b30'; ctx.lineWidth = 1.5 * px;
-      const d = 10 * px;
+      const d = 12 * px;
       ctx.beginPath(); ctx.moveTo(x, y - d - 6 * px); ctx.lineTo(x - 4 * px, y - d - 12 * px); ctx.lineTo(x + 4 * px, y - d - 12 * px); ctx.closePath(); ctx.stroke();
     }
     if (o.names) {
@@ -483,11 +575,11 @@ function drawPlayers(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor,
       ctx.strokeStyle = 'rgba(0,0,0,.7)';
       ctx.fillStyle = '#fff';
       const label = p.op ? `${p.name} · ${p.op}` : p.name;
-      ctx.strokeText(label, x + 9 * px, y - 7 * px);
-      ctx.fillText(label, x + 9 * px, y - 7 * px);
+      ctx.strokeText(label, x + 14 * px, y - 11 * px);
+      ctx.fillText(label, x + 14 * px, y - 11 * px);
     }
     ctx.globalAlpha = 1;
-    if (onFloor) hit(x, y, 8 * px, playerTip(S, p, st, s, at), p.name);
+    if (onFloor) hit(x, y, 12 * px, playerTip(S, p, st, s, at), p.name);
   }
 }
 
