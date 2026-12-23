@@ -487,7 +487,7 @@ li.fresh .mrow { background: var(--row-on); }
   .mrow, .mrow.acts { grid-template-columns: 64px minmax(110px, 1fr) auto 52px 48px 48px; gap: 12px; } .mrow.short { grid-template-columns: minmax(0, 1fr) auto 48px 18px; }
   .mrow.acts .mrow-tags, .mrow.acts .mrow-acts, .cols span:nth-child(4), .cols span:nth-child(8) { display: none; }
   .st-axis { grid-template-columns: 200px 1fr 1fr 1fr 32px; } .st-row { grid-template-columns: 200px 1fr 32px; }
-  .st-name { flex-wrap: wrap; gap: 0 8px; padding-right: 12px; }
+  .st-name { flex-wrap: wrap; gap: 0 8px; padding-right: 12px; white-space: normal; }
   .rec-cards > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .mplan { display: none; } .set { grid-template-columns: minmax(0, 1fr); }
 }
