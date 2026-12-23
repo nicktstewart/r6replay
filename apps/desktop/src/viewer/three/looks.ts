@@ -30,7 +30,8 @@ float bend(vec2 q) {
   return max(a, b) / (c * uAngle * uWide);
 }
 void main() {
-  vec3 color = texture2D(uColor, vAt).rgb;
+  vec4 seen = texture2D(uColor, vAt); // a: how much shows through smoke (smoke.ts)
+  vec3 color = seen.rgb;
   float far = 1.0 / w(vAt), e = smoothstep(0.45, 1.1, bend(vAt));
   if (e > 0.01) {
     float busy = 0.0;
@@ -38,7 +39,7 @@ void main() {
     e *= 1.0 - 0.85 * smoothstep(3.0, 6.0, busy);
     e *= smoothstep(75.0, 22.0, far);
   }
-  gl_FragColor = vec4(mix(color, color * 0.12, e * uStrength), 1.0);
+  gl_FragColor = vec4(mix(color, color * 0.12, e * uStrength * seen.a), 1.0);
   #include <colorspace_fragment>
 }`,
   });

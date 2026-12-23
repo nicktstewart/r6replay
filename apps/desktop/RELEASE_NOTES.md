@@ -1,3 +1,4 @@
+Smoke, fire extinguishers, gas, fires and Grim's swarms fill the room in 3D and on the floor plan, for as long as they lasted. Turn See through off to see what the smoke hid.
 Follow and Eyes go to a player's drone as soon as they are on it, from the first second of the preparation phase. Before, the camera stayed on the player.
 Hear the round: Listen plays steps, shots, explosions and breaking barricades from the followed player's ears, with direction.
 See what they could hear: rings and marks show where each sound came from, in 2D and 3D.

@@ -2,6 +2,7 @@
 // gadgets and drones, decals and the defuser, drawn on a canvas. Hover targets are collected per draw for the
 // tooltip (Map2D.tsx).
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
+import { CLOUD_COLORS, GROW, isCloudObject, thickness, type CloudKind } from './clouds';
 import { t } from '../i18n';
 import { floorOf, floorSize } from './floors';
 import { glyphPaths, iconOf, isCommon, type GlyphId, type Look2D } from './gadgets';
@@ -260,6 +261,8 @@ export function drawMap(ctx: CanvasRenderingContext2D, dpr: number, w: number, h
   }
 
 
+  if (o.effects) drawClouds(ctx, S, floor, fi, px, at, hit);
+
   // explosions and breaches from the FX channel, as an expanding burst
   if (o.effects) {
     const ppm = Math.hypot(floor.matrix ? floor.matrix[0][0] : 20, floor.matrix ? floor.matrix[1][0] : 0) || 20;
@@ -412,25 +415,20 @@ function drawDrone(ctx: CanvasRenderingContext2D, x: number, y: number, a: numbe
 
 const gadgetLabel = (type: string) => (isCommon(type) ? t(type) : type);
 const placedLine = (g: Gadget): Rich => [{ m: `${t('placed {t}', { t: fmtT(g.start) })}${g.end !== Infinity ? ` · ${g.broken ? t('broken {t}', { t: fmtT(g.end) }) : g.removed ? t('removed {t}', { t: fmtT(g.end) }) : t('last seen {t}', { t: fmtT(g.end) })}` : ''}` }];
-const AREA_COLORS: Partial<Record<GlyphId, string>> = { fire: '255,122,40', gas: '214,206,80', mask: '178,120,230', bug: '150,200,90' };
+const CLOUD_GLYPH: Record<CloudKind, GlyphId> = { smoke: 'smoke', extinguisher: 'smoke', gas: 'gas', fire: 'fire', swarm: 'bug', mask: 'mask' };
 
 type HitFn = (x: number, y: number, r: number, tip: Rich[], player?: string) => void;
 function drawGadgets(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, fi: number, px: number, at: number, hit: HitFn) {
-  const k = grown(floor, px) * px, ppm = metre(floor, px) * px;
+  const k = grown(floor, px) * px;
   // several of a kind set down together (spikes, shells, a canister's fires) share one icon with their number
   type Pile = { g: Gadget; x: number; y: number; yaw: number; n: number; id: GlyphId; look: Look2D };
   const piles: Pile[] = [], order: Record<Look2D, number> = { area: 0, mark: 1, badge: 2, drone: 3 };
   for (const g of S.gadgets) {
-    if (g.shield || g.fortify || at < g.start || at > g.end) continue;
+    if (g.shield || g.fortify || isCloudObject(g.type) || at < g.start || at > g.end) continue;
     const pos = gadgetPos(g, at);
     if (floorOf(S, pos.z) !== fi) continue;
     const [x, y] = worldToImage(floor, pos.x, pos.y);
     const { glyph: id, look } = g.drone ? { glyph: 'other' as GlyphId, look: 'drone' as Look2D } : iconOf(g.type);
-    if (look === 'area') {
-      const c = AREA_COLORS[id] ?? '220,220,220';
-      ctx.fillStyle = `rgba(${c},.16)`; ctx.strokeStyle = `rgba(${c},.35)`; ctx.lineWidth = px;
-      ctx.beginPath(); ctx.arc(x, y, 1.2 * ppm, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    }
     const near = look === 'drone' ? undefined : piles.find((q) => q.id === id && q.look === look && q.g.owner === g.owner && Math.hypot(q.x - x, q.y - y) < (look === 'mark' ? 9 : 17) * k);
     if (near) near.n++; else piles.push({ g, x, y, yaw: pos.yaw, n: 1, id, look });
   }
@@ -440,7 +438,7 @@ function drawGadgets(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor,
     const r = (look === 'badge' ? 9.5 : look === 'drone' ? 5.5 : 6) * k;
     if (look === 'drone') drawDrone(ctx, x, y, screenAngle(floor, yaw), r, c);
     else if (look === 'badge') badge(ctx, x, y, r, c, id, !isCommon(g.type));
-    else glyph(ctx, id, x, y, (look === 'area' ? 13 : 11) * k, look === 'area' ? `rgb(${AREA_COLORS[id] ?? '220,220,220'})` : c, INK);
+    else glyph(ctx, id, x, y, 11 * k, c, INK);
     if (n > 1 && look === 'badge') {
       ctx.font = `700 ${9 * k}px "Geist Variable", system-ui, sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -449,6 +447,32 @@ function drawGadgets(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor,
       ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
     }
     hit(x, y, r + 2 * px, [[gadgetLabel(g.type), ...(n > 1 ? [` ×${n}`] : []), ...(g.owner ? [' · ', { n: g.owner }] : [])], placedLine(g)]);
+  }
+}
+
+/** Smoke, gas, fires and swarms: the floor they cover, one flat shape however many points make it. */
+function drawClouds(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, fi: number, px: number, at: number, hit: HitFn) {
+  const ppm = metre(floor, px) * px, k = grown(floor, px) * px;
+  for (const c of S.clouds) {
+    if (c.t0 > at) break;
+    const thick = thickness(c, at);
+    if (!thick || c.floor !== fi) continue;
+    // (white and grey would vanish on a light plan: a darker rim there)
+    const rgb = CLOUD_COLORS[c.kind].join(','), dark = c.kind === 'smoke' || c.kind === 'extinguisher' ? '74,86,98' : rgb, shape = new Path2D(), rim = new Path2D();
+    const add = (p: { x: number; y: number }, r: number) => {
+      const [x, y] = worldToImage(floor, p.x, p.y);
+      shape.moveTo(x + r, y); shape.arc(x, y, r, 0, Math.PI * 2);
+      rim.moveTo(x + r + 1.5 * px, y); rim.arc(x, y, r + 1.5 * px, 0, Math.PI * 2);
+    };
+    if (c.points) { for (const p of c.points) if (p.t <= at) add(p, 0.6 * ppm); }
+    else add(c.pos, c.reach * (0.4 + 0.6 * Math.min(1, (at - c.t0) / GROW[c.kind])) * ppm);
+    ctx.fillStyle = `rgba(${dark},${(dark === rgb ? 0.35 : 0.4) * thick})`; ctx.fill(rim);
+    ctx.fillStyle = `rgba(${rgb},${0.45 * thick})`; ctx.fill(shape);
+    const [x, y] = worldToImage(floor, c.pos.x, c.pos.y);
+    ctx.globalAlpha = thick;
+    glyph(ctx, CLOUD_GLYPH[c.kind], x, y, 13 * k, `rgb(${rgb})`, INK);
+    ctx.globalAlpha = 1;
+    hit(x, y, 9 * k, [[c.name === 'Fire extinguisher' ? t('Fire extinguisher') : c.name === 'Fire' ? t('Fire') : gadgetLabel(c.name), ...(c.player ? [' · ', { n: c.player }] : [])], [{ m: `${fmtT(c.t0)} – ${fmtT(c.t1)}` }]]);
   }
 }
 

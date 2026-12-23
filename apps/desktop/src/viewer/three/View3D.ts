@@ -26,6 +26,7 @@ import { BACKDROP, LookPass } from './looks';
 import { flatten, picturesOf, type Pictures } from './skins';
 import { atOnce, spread, type Steps } from './slices';
 import { PlayerBody } from './figure';
+import { Smoke } from './smoke';
 import { SoundRings } from './soundRings';
 
 
@@ -147,6 +148,7 @@ export class View3D {
   private droneRing: THREE.Mesh;
   private hitMarker: THREE.Mesh;
   private soundRings = new SoundRings();
+  private smoke = new Smoke();
   private lastSeen: string[] | null = null;
   private lastUi = '';
   private resizeObs: ResizeObserver;
@@ -174,7 +176,7 @@ export class View3D {
     this.controls.minDistance = 0.5;
     this.controls.maxDistance = 900;
     this.controls.addEventListener('change', () => { this.dirty = true; });
-    this.scene.add(this.roundGroup, this.dynGroup, this.mapGroup, this.soundRings.group);
+    this.scene.add(this.roundGroup, this.dynGroup, this.mapGroup, this.soundRings.group, this.smoke.mesh);
 
     this.droneRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.85 }));
     this.droneRing.renderOrder = 21;
@@ -229,6 +231,7 @@ export class View3D {
     this.U.uCuts.value.dispose();
     this.lookPass.dispose();
     this.soundRings.dispose();
+    this.smoke.dispose();
     this.renderer.dispose();
     this.labels.innerHTML = '';
   }
@@ -417,6 +420,7 @@ export class View3D {
     this.fortify = [];
     this.covers = [];
     this.effects = [];
+    this.smoke.reset();
     this.drones = [];
     this.placed = [];
     this.lastFloor = -1;
@@ -1075,6 +1079,7 @@ export class View3D {
     this.clip.constant = clipZ;
     this.findThrough(S, t, H.follow);
     this.soundRings.update(S, t, H.follow, o.sounds);
+    this.smoke.update(S, t, o.effects, clipZ, this.xray && this.camKind !== 'drone', this.grid ? (from, d, far) => this.rayLevel(from, d, far, null) : null);
     if (this.lastFloor !== H.floor) { this.lastFloor = H.floor; this.applyFloors(); }
 
     for (const h of this.holes) h.mesh.visible = !this.model && t >= h.t;

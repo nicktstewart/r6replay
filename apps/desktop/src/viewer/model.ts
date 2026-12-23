@@ -2,6 +2,7 @@
 // samples and status over time, the round's events, gadgets, drones, shots and effects. r6-dissect only
 // parses; everything from here on is R6 Replay's own drawing.
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
+import { buildClouds, type Cloud } from './clouds';
 import { knownMap } from '../mapNames';
 import { gadgetName } from './gadgets';
 import { inferViews, wrongTicks } from './views';
@@ -102,7 +103,7 @@ export type Floor = {
 export type RoundState = {
   round: Raw; name: string; players: Player[]; byName: Map<string, Player>; events: Ev[];
   pings: Ping[]; spotted: { t: number; target: string }[]; decals: Decal[]; gadgets: Gadget[];
-  shots: Shot[]; effects: Effect[]; blasts: Blast[]; sounds: Sound[];
+  shots: Shot[]; effects: Effect[]; blasts: Blast[]; sounds: Sound[]; clouds: Cloud[];
   tMin: number; tMax: number; mapName: string;
   floors: Floor[]; planSource: 'clean' | 'drawn' | 'published' | 'grid';
   heat: { key: string; canvas: HTMLCanvasElement } | null;
@@ -377,9 +378,10 @@ export function buildRound(round: Raw, name: string): RoundState {
     blasts: (round.blasts || []).filter((e: Raw) => e.position && e.destroys && e.destroys !== 'none')
       .map((e: Raw) => ({ t: tickTime(e.tick), gadget: e.gadget || e.class, destroys: e.destroys, pos: e.position, surface: e.surface || '' }))
       .sort((a: Blast, b: Blast) => a.t - b.t),
-    sounds: [], tMin: 0, tMax: 1, mapName: knownMap(round.map?.name ?? ''), floors: [], planSource: 'grid', heat: null,
+    sounds: [], clouds: [], tMin: 0, tMax: 1, mapName: knownMap(round.map?.name ?? ''), floors: [], planSource: 'grid', heat: null,
   };
   S.sounds = buildSounds(round, S, tickTime);
+  S.clouds = buildClouds(round, S.gadgets, tickTime);
   for (const p of players) {
     p.actions = (round.actions || []).filter((a: Raw) => nm(a.username ?? '') === p.name && a.start)
       .map((a: Raw) => ({ action: a.action, item: a.item || '', t0: a.start.time, t1: a.end ? a.end.time : Infinity, steps: (a.steps || []).map((x: Raw) => ({ step: x.step, t: x.time })), source: a.source || '' }));

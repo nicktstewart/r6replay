@@ -22,13 +22,13 @@ exports, `.rec` replays parsed with `store/parser.ts`, match folders).
 
 Players are drawn out to a point where they look, with a cone in front (narrow and long aiming down sights, none while on
 a drone or camera, which shows a phone), stance by size and a tail lying down; trails, aim lines (a tick for leaning),
-health rings, reloads, downed and dead markers; kill lines, shots, explosions and breaches, pings, gadgets and drones,
+health rings, reloads, downed and dead markers; kill lines, shots, explosions, breaches and smoke, pings, gadgets and drones,
 reinforcements and barricades, bullet holes, blood, the defuser, and a heatmap of the round (the followed player
 only when one is followed). The layers are kept between visits. On the desktop the floor plan button switches
 between the clean and detailed plans drawn from the user's level and the published plan.
 
 **Gadgets** (`gadgets.ts`) each have an icon of our own: on a badge filled with the team's colour for an operator's gadget,
-outlined in it for what anyone can bring, a small mark for darts and spikes, a circle for gas and fire. Several of a kind
+outlined in it for what anyone can bring, a small mark for darts and spikes. Several of a kind
 together share one icon with their number. Drones are half a player's size and point where they drive. "Layers" lists the
 round's icons with their names. r6-dissect calls many objects after their owner ("Mute gadget" is his nitro cell); they are
 named by number, matched to what the owner was setting down over 680 rounds (2026-12-23). Gear that is only worn is left out.
@@ -74,6 +74,14 @@ of 231 to 1105, with the same result in all 17 rounds compared.
 The round on the floor plans laid flat at each floor's height, or in the level built from the user's own game
 (`maps_level`; it never leaves the computer), with the round's holes and blasts cut into soft walls, hatches and
 floors.
+
+**Smoke, gas, fire and swarms** (`viewer/clouds.ts`, both views; layer "Explosions, breaches and smoke") start and end when
+the replay's effects channel says. Gas, fires and Grim's swarms have every point they spread to. Smoke grenades,
+extinguishers and Capitão's smoke bolt have only a centre: 3.5 m and 3 m across the ground are estimates, not measured.
+In 3D (`three/smoke.ts`) those spread from the centre through the level, so walls and floors stop them, but not barricades
+or panels, and holes shot in a wall do not let them out; in 2D they are a plain circle. At most 44 puffs a cloud, laid out
+a little each frame before they are needed. With "See through" on, smoke is thinner and players show through it; off, it
+hides what is behind it. Rounds without the effects show the clouds placed as objects.
 
 **Barricades** break plank by plank (`breakPlanks` in `props.ts`), measured on 3,896 barricades hit in 681 rounds
 (2026-12-22): rows 14.45 cm tall, three planks across a single door or window and five across a double one, plus stubs on
