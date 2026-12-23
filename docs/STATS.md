@@ -141,7 +141,7 @@ All counts, unless named as a ratio. Trades use a 5 s window (`TRADE_S` in `stor
 | `shots`, `reloads`, `reloads_half_mag`, `deaths_reloading` | shots fired; reloads; those begun with half the magazine or more; deaths while reloading |
 | `duel_rounds` | rounds with duel data (older parses have none; the duel columns count only these) |
 | `duels`, `duels_won`, `duels_lost`, `duels_traded`, `duel_win_pct` | one-on-one fights (docs/COACHING.md, "The duel"); won ÷ (won + lost) |
-| `duels_shot_first`, `duels_hit_first`, `duels_first_bullet_hit`, `duel_headshot_wins` | duels the player shot first, hit first, hit with the first shot, won by a headshot |
+| `duels_shot_first`, `duels_hit_first`, `duels_first_shot_on_body`, `duel_headshot_wins` | duels the player shot first, hit first, had their first shot in line with the enemy's body, won by a headshot. The player who recorded the match reads 3 to 8 points high on shooting first and 6 on the first shot, and about half a round a duel high on `duel_shots` (docs/COACHING.md, "Your own recording"); the export has the counts as they are, the app's screens correct them |
 | `duel_shots`, `duel_hits`, `duel_accuracy`, `duel_damage` | rounds fired at the enemy, hits, hits ÷ shots, damage dealt, in duels |
 
 The round tables add `clutch_vs` (Rounds: the X of 1vX, else 0) and `round_length_s`, `plant_time_s`,

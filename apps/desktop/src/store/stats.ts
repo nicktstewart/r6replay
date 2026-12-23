@@ -15,7 +15,7 @@ import { playedAt } from '../i18n';
 import { mapName } from '../mapNames';
 
 /** Bump when a column is added, removed, renamed or redefined (written to the About sheet). */
-export const STATS_VERSION = 1;
+export const STATS_VERSION = 2;
 
 export type Fmt = 'int' | 'dec' | 'pct' | 'sec' | 'text' | 'date';
 export type Value = number | string | null;
@@ -167,11 +167,11 @@ export const ADVANCED: Stat[] = [
   A('duels_lost', 'Duels the player lost (was killed by the enemy).', (a) => duels(a, (d) => d.r === 'l')),
   A('duels_traded', 'Duels a third player ended, or both killed each other.', (a) => duels(a, (d) => d.r === 't')),
   A('duel_win_pct', 'duels_won ÷ (duels_won + duels_lost).', (a) => div(duels(a, (d) => d.r === 'w'), duels(a, (d) => d.r === 'w' || d.r === 'l')), { fmt: 'pct', ratio: true }),
-  A('duels_shot_first', 'Duels in which the player shot first.', (a) => duels(a, (d) => d.sf)),
+  A('duels_shot_first', 'Duels in which the player shot first. The player who recorded the match reads 3 to 8 points high.', (a) => duels(a, (d) => d.sf)),
   A('duels_hit_first', 'Duels in which the player hit first.', (a) => duels(a, (d) => d.hf)),
-  A('duels_first_bullet_hit', 'Duels in which the player’s first shot hit.', (a) => duels(a, (d) => d.fb)),
+  A('duels_first_shot_on_body', 'Duels in which the player’s first shot was in line with the enemy’s body (within 25 cm).', (a) => duels(a, (d) => !!d.fo && d.fo[0] <= 0.25)),
   A('duel_headshot_wins', 'Duels won by a headshot kill.', (a) => duels(a, (d) => d.hs)),
-  A('duel_shots', 'Rounds fired at the enemy in duels.', (a) => duels(a, (d) => d.sh)),
+  A('duel_shots', 'Rounds fired at the enemy in duels. The player who recorded the match reads about half a round a duel high.', (a) => duels(a, (d) => d.sh)),
   A('duel_hits', 'Hits on the enemy in duels.', (a) => duels(a, (d) => d.h)),
   A('duel_accuracy', 'duel_hits ÷ duel_shots.', (a) => div(duels(a, (d) => d.h), duels(a, (d) => d.sh)), { fmt: 'pct', ratio: true }),
   A('duel_damage', 'Damage dealt to enemies in duels.', (a) => duels(a, (d) => d.dmg)),

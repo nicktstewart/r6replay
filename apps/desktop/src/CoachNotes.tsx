@@ -74,6 +74,8 @@ export function LessonSteps({ res }: { res: AreaResult }) {
           <span>{r.enough ? <><b className={cls}>{fmtMeasure(r.m, r.me.v)}</b> <span className="muted small">{t('lobby {v}', { v: fmtMeasure(r.m, r.lobby) })}</span></> : <span className="muted small">{t('too little data yet')}</span>}</span></span>
           : <span className="lstep-num muted small">{t('Replays do not show this one')}</span>}</li>;
     })}</ol>
-    {res.results.filter((r) => rawAim(r.m.id) && r.enough).map((r) => <p key={r.m.id} className="small lsteps-aim"><b>{t('Aim itself')}</b> {t('{label}: {v}, lobby {l}. That is for an aim trainer, not for matches.', { label: t(r.m.label), v: fmtMeasure(r.m, r.me.v), l: fmtMeasure(r.m, r.lobby) })} <button className="link" onClick={() => void openUrl(AIM_DRILL.url)}>{t('Open {task} in Aimlabs', { task: AIM_DRILL.name })}</button></p>)}
+    {res.results.filter((r) => rawAim(r.m.id) && r.enough).map((r) => <p key={r.m.id} className="small lsteps-aim"><b>{t('Aim itself')}</b> {t('{label}: {v}, lobby {l}.', { label: t(r.m.label), v: fmtMeasure(r.m, r.me.v), l: fmtMeasure(r.m, r.lobby) })} {r.good <= -LIKELY
+      ? <>{t('That is for an aim trainer, not for matches.')} <button className="link" onClick={() => void openUrl(AIM_DRILL.url)}>{t('Open {task} in Aimlabs', { task: AIM_DRILL.name })}</button></>
+      : t('Nothing to train here.')}</p>)}
   </div>;
 }

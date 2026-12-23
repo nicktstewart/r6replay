@@ -110,7 +110,7 @@ Sources:
   - entry and support explainers ([RvOiLXUvlgo](https://www.youtube.com/watch?v=RvOiLXUvlgo), [R06Dlzc394s](https://www.youtube.com/watch?v=R06Dlzc394s))
 
 **Gunfights** (`store/gunfights.ts`; [COACHING.md](COACHING.md)): duel numbers from the
-export's `duels`, shown once the rounds have them. Accuracy, first bullet, head hits, crosshair before the first
+export's `duels`, shown once the rounds have them. Accuracy, first shot, head hits, crosshair before the first
 shot, shooting and hitting first, caught looking away, ADS, one fight at a time, fights taken hurt; the lobby
 compared by weapon class and pros by gun, in the player's own weapon mix.
 

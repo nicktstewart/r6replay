@@ -9,6 +9,7 @@ import { idOf, memo, METRIC, stat, zScore, type Row } from './coach';
 import { PLANT_FACTS, type CoachEvent } from './facts';
 import { duels, engaged, GUN_METRIC, gunStat, type Duel } from './gunfights';
 import { CUES, TEACH } from './lessons';
+import { isOwn, OWN_FIX } from './ownview';
 import { halfOf, rawAim, steadiness, steadyZ, unproven } from './steady';
 
 export type AreaId = 'angles' | 'trading' | 'fights' | 'gunfights' | 'info' | 'utility' | 'roaming' | 'attack' | 'clutch' | 'after' | 'predict' | 'impact';
@@ -267,7 +268,7 @@ export const AREAS: Area[] = [
       gun('height', undefined, undefined, 'Crosshair well below head height'),
       gun('preAim', undefined, undefined, 'Crosshair far off before shooting'),
       gun('reaction', undefined, undefined, 'Slow to shoot'),
-      gun('firstBullet', undefined, undefined, 'First shot missed'),
+      gun('firstOn', undefined, undefined, 'First shot off the body'),
       gun('prefireHit', undefined, undefined, 'A pre-fire that hit nobody'),
       ratio('lowView', 'Looking at the floor on the move', 'Of the time you moved with your gun up on level ground, the share with your view more than 10° below level: a head at any distance is then above your crosshair.', 'low',
         (r) => r.pf.hb?.low, (r) => r.pf.hb?.mv, 15, 'Moved with the crosshair low', (r) => (r.pf.hb?.low ?? 0) > 12, true),
@@ -354,7 +355,7 @@ export const AREAS: Area[] = [
         (r) => r.pf.dth?.dl !== undefined, (r) => r.pf.dth!.dl! > 0, 15, 'Died with a drone unused'),
       ratio('dronesLost', 'Drones lost to the enemy', 'Of your drones, the share the defenders destroyed. Picking one up again to use later is as good as leaving it hidden.', 'low',
         (r) => r.pf.hb?.dr && Math.min(r.pf.hb.dr[1], r.pf.hb.dr[0]), (r) => r.pf.hb?.dr?.[0], 20),
-      mean('droneHunt', 'Enemy drones destroyed', 'Attacker drones you shot per defence round, in prep and after. Each one is information they no longer have.', 'high', '/rd', (r) => !!r.pf.hb?.dh, (r) => r.pf.hb!.dh![0], 15),
+      mean('droneHunt', 'Enemy drones destroyed', 'Attacker drones you shot per defence round, in prep and after. Each one is information they no longer have.', 'high', '/rd', (r) => !!r.pf.hb?.dh, (r) => r.pf.hb!.dh![0] - (isOwn(r) ? OWN_FIX.drones() : 0), 15),
       cameras,
       ratio('afterDeath', 'Cameras after you die', 'Of the time after your death with a teammate alive and a camera or drone to look through, the share you spent on those instead of watching a teammate play. From the same position in the round, defenders who stayed on cameras won about 15 points more of their ranked rounds than those who watched a teammate.', 'high',
         (r) => r.pf.hb?.ad?.[1], (r) => r.pf.hb?.ad?.[0], 12, 'Watched a teammate instead of the cameras after dying', (r) => r.pf.hb!.ad![0] >= 15 && r.pf.hb!.ad![1] < 5, true),

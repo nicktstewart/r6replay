@@ -5,7 +5,7 @@
 // (scripts/build-tier1-pack.mjs) imports this file directly with Node's type stripping.
 
 /** Bump when a fact's definition changes: stored rounds then get their facts again from their stored export. */
-export const FACTS_VERSION = 14;
+export const FACTS_VERSION = 15;
 /** From this version rounds say what players could hear (footsteps, docs/COACHING.md "Hearing"). */
 export const HEAR_FACTS = 10;
 /** From this version the plant's time is right (before it, every plant read as the start of prep, and with it late
@@ -215,7 +215,8 @@ export type DuelFact = { // ads: 0 to 1, or 0 / 1 from parsers that send a flag
   eh: number;           // the enemy's hits on the player
   hs: boolean;          // won by a headshot kill (the kill feed: a bullet to the head always kills, shotgun pellets aside)
   dmg: number;          // damage dealt to the enemy
-  fb: boolean;          // the first shot hit
+  fb: boolean;          // the first shot hit (wrong for the recorder: ownview.ts; use fo)
+  fo?: [number, number]; // the player's first shot: metres its line passed the enemy's body axis, degrees off the head
   sf: boolean;          // shot first
   hf: boolean;          // hit first
   ehf: boolean;         // the enemy hit first
@@ -260,6 +261,7 @@ export type RoundFacts = {
   plant: number | null; // time of the plant
   plantLeft: number | null; // seconds left on the clock when the first plant began
   players: PlayerFacts[];
+  lg?: number[][];      // each hit by the recorder: ms since each of their shots in the 0.36 s before (ownview.ts)
   sv?: number;          // the r6-sight version whose facts were added (withSight); 0: its map has no 3D map; absent: not tried
   ctl?: number[];       // attackers' share of the building every 10 s of the action phase (r6-sight)
 };
@@ -336,6 +338,7 @@ export function roundFacts(r: Any): RoundFacts {
     const a = pairs[0], b = pairs[pairs.length - 1];
     return b[1] > a[1] ? (b[0] - a[0]) / (b[1] - a[1]) : 200;
   })();
+  const aim = Array.isArray(r.duels) ? aimOf(r, tps) : undefined;
   const timeOf = (tick: number): number => {
     if (!pairs.length) return (tick - actionTick) / tps;
     let lo = 0, hi = pairs.length - 1;
@@ -561,9 +564,10 @@ export function roundFacts(r: Any): RoundFacts {
       ppd: p.role === 'Attack' && plant !== null && dt !== null && dt > plant && dt < disableT,
       repeek, nearMD, nearTr, nearTry,
       ...habits.get(n),
-      ...(Array.isArray(r.duels) ? { du: duelFacts(r, n, timeOf, { team, deathTick, side: p.role === 'Attack' ? 'A' : 'D', plantTick, sprint: sprinting(r, n), used: throwTimes(r, n), hear }) } : {}),
+      ...(Array.isArray(r.duels) ? { du: duelFacts(r, n, timeOf, { team, deathTick, side: p.role === 'Attack' ? 'A' : 'D', plantTick, sprint: sprinting(r, n), used: throwTimes(r, n), hear, aim }) } : {}),
     };
   });
+  const lg = hitLags(r, clean(present.find((p: Any) => String(p.profileID) === String(r.recordingProfileID))?.username), tps);
 
   return {
     v: FACTS_VERSION,
@@ -584,6 +588,7 @@ export function roundFacts(r: Any): RoundFacts {
     plant: plant === null ? null : Math.round(plant * 10) / 10,
     plantLeft: plantStart && plantStart.phase === 'action' && typeof plantStart.clock === 'number' ? Math.round(plantStart.clock) : null,
     players,
+    ...(lg.length ? { lg } : {}),
   };
 }
 
@@ -700,8 +705,53 @@ export function hearing(r: Any, timeOf: (tick: number) => number): Hearing {
   };
 }
 
+// ------------------------------------------------------------------ where the first shot went
+
+type Shot = { tick: number; origin?: Vec; direction?: Vec; slot?: string };
+type Body = Sample & { stance?: number };
+type Aim = { shots: Map<string, Shot[]>; bodies: Map<string, Body[]>; tps: number };
+function aimOf(r: Any, tps: number): Aim {
+  const shots = new Map<string, Shot[]>(), bodies = new Map<string, Body[]>();
+  for (const s of (r.shots ?? []) as Any[]) {
+    if (!s.origin || !s.direction || (s.slot !== 'primary' && s.slot !== 'secondary')) continue;
+    const u = clean(s.username); (shots.get(u) ?? shots.set(u, []).get(u)!).push(s);
+  }
+  for (const v of shots.values()) v.sort((a, b) => a.tick - b.tick);
+  for (const m of (r.movement ?? []) as Any[]) bodies.set(clean(m.username), (m.samples ?? []).filter((s: Any) => typeof s.x === 'number'));
+  return { shots, bodies, tps };
+}
+/** How far the line of the player's first shot in a duel passed the enemy's body (metres from its axis, feet to eyes) and
+ * head (degrees). From the bullet's line, not from which bullet a hit belongs to: that is off for the recorder. */
+function firstOn(aim: Aim | undefined, n: string, en: string, d: Any, me: Any): { fo?: [number, number] } {
+  if (!aim || !me.shots || typeof me.firstShot !== 'number' || typeof d.start?.tick !== 'number') return {};
+  const from = d.start.tick + me.firstShot * aim.tps - 3, s = aim.shots.get(n)?.find((x) => x.tick >= from);
+  if (!s || s.tick > (d.end?.tick ?? s.tick) + 3) return {};
+  const track = aim.bodies.get(en) ?? [], a = at(track, s.tick, 120 * aim.tps) as Body | null;
+  if (!a) return {};
+  const b = track[track.indexOf(a) + 1], f = b && b.tick - a.tick < 0.3 * aim.tps ? (s.tick - a.tick) / Math.max(1, b.tick - a.tick) : 0;
+  const p = f ? { x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y), z: a.z + f * (b.z - a.z) } : a;
+  const o = s.origin!, l = Math.hypot(s.direction!.x, s.direction!.y, s.direction!.z) || 1, u = { x: s.direction!.x / l, y: s.direction!.y / l, z: s.direction!.z / l };
+  const st = a.stance ?? 1, eye = 1.1 + (st >= 0 ? 0.5 : 0.75) * st;
+  let miss = 99;
+  for (let k = 0; k <= 8; k++) {
+    const v = { x: p.x - o.x, y: p.y - o.y, z: p.z + 0.1 + (eye * k) / 8 - o.z }, t = v.x * u.x + v.y * u.y + v.z * u.z;
+    if (t > 0) miss = Math.min(miss, Math.hypot(v.x - t * u.x, v.y - t * u.y, v.z - t * u.z));
+  }
+  const h = { x: p.x - o.x, y: p.y - o.y, z: p.z + eye - o.z }, hl = Math.hypot(h.x, h.y, h.z) || 1;
+  const deg = (Math.acos(Math.max(-1, Math.min(1, (h.x * u.x + h.y * u.y + h.z * u.z) / hl))) * 180) / Math.PI;
+  return { fo: [Math.round(miss * 100) / 100, Math.round(deg * 10) / 10] };
+}
+/** For each hit the recorder made with a bullet: the ms since each of their shots shortly before it. */
+function hitLags(r: Any, n: string, tps: number): number[][] {
+  if (!n) return [];
+  const own = ((r.shots ?? []) as Any[]).filter((s) => clean(s.username) === n).map((s) => s.tick as number), ticks = new Set<number>();
+  for (const h of (r.health ?? []) as Any[]) for (const e of (h.events ?? []) as Any[])
+    if (e.type === 'damage' && e.cause === 'bullet' && clean(e.by) === n) ticks.add(e.tick);
+  return [...ticks].map((t) => own.map((s) => Math.round(((t - s) / tps) * 1000)).filter((x) => x > -60 && x < 360)).filter((c) => c.length);
+}
+
 /** The player's duels, from the export's duels (r6-dissect duels.go). */
-type DuelCtx = { team: Map<string, number>; deathTick: Map<string, number>; side: Side; plantTick: number | null; sprint: (t: number) => boolean; used: number[]; hear?: Hearing };
+type DuelCtx = { team: Map<string, number>; deathTick: Map<string, number>; side: Side; plantTick: number | null; sprint: (t: number) => boolean; used: number[]; hear?: Hearing; aim?: Aim };
 function duelFacts(r: Any, n: string, timeOf: (tick: number) => number, cx?: DuelCtx): DuelFact[] {
   // players alive per team just before a tick
   const aliveBefore = (ti: number, tick: number) => cx ? [...cx.team.entries()].filter(([u, t]) => t === ti && !((cx.deathTick.get(u) ?? Infinity) < tick)).length : 0;
@@ -732,6 +782,7 @@ function duelFacts(r: Any, n: string, timeOf: (tick: number) => number, cx?: Due
       dst: Math.round((d.distance ?? 0) * 10) / 10,
       sh: me.shots ?? 0, h: me.hits ?? 0, eh: them.hits ?? 0, hs: me.result === 'won' && (typeof me.headshot === 'boolean' ? me.headshot : headshot(clean(me.username), clean(them.username), d.end?.tick)), dmg: me.damage ?? 0,
       fb: !!me.firstBullet, sf: !!me.shotFirst, hf: !!me.hitFirst, ehf: !!them.hitFirst,
+      ...firstOn(cx?.aim, n, clean(them.username), d, me),
       ve: round1(me.viewError), pa: round1(me.preAim),
       ads: typeof me.ads === 'boolean' ? +me.ads : Math.round((me.ads ?? 0) * 100) / 100, st: me.stance ?? 1, spd: round1(me.speed) ?? 0,
       hp: me.health ?? 0, ot: me.others ?? 0, man: (me.alive ?? 0) - (them.alive ?? 0),

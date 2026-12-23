@@ -1,5 +1,6 @@
-Coaching no longer picks how often your first bullet hits as the thing to work on. That is mouse control: it now has its own line under Crosshair placement, with a button that opens an Aimlabs task made for Siege.
-First bullet on target counts only shots at an enemy you could see. Pre-fires never count, also in fights without 3D data.
+Your numbers are now measured the way everyone else's are. A replay sees the player who recorded it differently, which cost you 12 points on first bullets, and gave you a few for shooting first. Checked on 548 rounds recorded by two players at once.
+First shot on the body replaces first bullet on target: where your crosshair was when you fired, with a drill only when you are behind.
+Coaching no longer picks how well your first shot is aimed as the thing to work on. That is mouse control: it now has its own line under Crosshair placement, with a button that opens an Aimlabs task made for Siege.
 No more advice to stop before you shoot. This is Siege.
 Movement is read for players in a few older replays (Y9S4) where it was missing.
 After a session of two matches or more, Home sums it up: the results, how you played against your usual, and the habit that came back most.

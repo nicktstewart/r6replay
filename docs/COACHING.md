@@ -54,7 +54,7 @@ matches when it has improved, or after 20 when another area is clearly behind; o
 A gap to the lobby is advice only when it is the player's own and not luck (`store/steady.ts`, 2026-12-23). Every player's
 matches were split in two and the halves compared (421 pros), and the rounds of single matches likewise (1,031 player-matches
 of ranked and unranked). That gives each measure the count at which half of the difference between players is real: 10 deaths
-for dying with gadgets left, 40 fights for crosshair height, 142 for the first bullet, 450 rounds for early deaths for nothing.
+for dying with gadgets left, 40 fights for crosshair height, 450 rounds for early deaths for nothing.
 Between the two samples the middle is taken: pros are too alike, and one match is too much the same situation.
 
 - **Ranking and "better / worse than the lobby":** z times √(n / (n + that count)).
@@ -65,12 +65,32 @@ Between the two samples the middle is taken: pros are too alike, and one match i
   taught. In 2,901 attack rounds with a fight, those with a drone look before it were won 39 % of the time, the others 49 %;
   drones near the entry 42 % and 47 %; deaths with and without a gadget left 31 % and 31 %. (Rounds in which a
   drone comes first are also slower ones, so this does not say droning is bad.)
-- **Raw aim** (the founder's call, 2026-12-23): whether the first bullet hits is mouse control, which an aim trainer teaches better
+- **Raw aim** (the founder's call, 2026-12-23): whether the first shot is on the body is mouse control, which an aim trainer teaches better
   than matches do. It is shown under the steps of Crosshair placement with a link to one Aimlabs task (`AIM_DRILL`: Siege Six
   Shot 1.5x, which Aimlabs recommends for one-taps in Siege), and it is never the reason for a focus, a finding or a weak site
-  (`rawAim` in `store/steady.ts`). Where the crosshair was before the shot is game sense and is coached. First bullets count only
+  (`rawAim` in `store/steady.ts`). Where the crosshair was before the shot is game sense and is coached. First shots count only
   when the enemy was in sight; a fight without sight data (no 3D level) is left out, as it could be a pre-fire. Siege does not
   punish shooting on the move the way Counter-Strike does, so no advice tells the player to stop before shooting.
+- **Your own recording** (`store/ownview.ts`, 2026-12-23): a replay is recorded by one player's game, which logs that player's shots
+  when they fire and what the shots did when the server answers, 20 to 160 ms later. Everyone else's arrive together. So hits by the
+  recorder went to a later bullet of the burst, and "first bullet on target" read 12 points low for whoever recorded.
+  Checked on 548 rounds that two or three of their players recorded (61 matches, Y10S3 to Y11S1): the same player, the same fights,
+  from both recordings, for every measure of the areas, Stats and Gunfights. Off, and corrected:
+
+  | | own recording | another's | corrected |
+  | --- | --- | --- | --- |
+  | First bullet hit (removed) | 20.3 % | 32.3 % | |
+  | First shot on the body (its replacement) | 51 % | 45.0 % | 44.9 % |
+  | Shot first | 50.6 % | 46.4 % | 46.5 % |
+  | Accuracy in fights | 21.6 % | 23.4 % | 23.1 % |
+  | Rounds fired per fight won | 5.70 | 5.07 | 5.09 |
+  | Caught looking away | 18.9 % | 20.4 % | 20.3 % |
+  | Enemy drones destroyed, a round | 0.70 | 0.66 | 0.66 |
+
+  Shooting first and rounds fired depend on the delay, so each match's is estimated from its own hits (`lg`, `delayOf`; half
+  within 13 ms of what the second recording says). With the corrections fitted on half of the matches, the other half came out within 0.5
+  points. Everything else was the same both ways or off by less than could matter. Not checked: gadgets, reinforcements, downs and drones
+  launched, which those seasons' exports do not have (five people seen both ways in newer ones show no clear difference), and delays over 100 ms.
 - **After death and the quiet side** (2026-12-23; 5,946 rounds of organised play, nearly all Y10S3 to Y11S4, and 598 ranked), each against rounds in the
   same state (players left on both sides, planted or not, 30 s of the clock), in points of rounds won:
 
@@ -248,7 +268,7 @@ r6-sight. A down that ended in a revive is no death. Kills go to whoever the sco
 if they have died since; the kill feed keeps showing who finished. On 132 local rounds this gives every one of 1,273 player
 rounds the scoreboard's kills (crediting the finisher: 1,241). `bl` marks a death by bleeding out.
 
-Duel numbers from the export's `duels` (r6-dissect): accuracy, first bullet, head hits, crosshair before the first
+Duel numbers from the export's `duels` (r6-dissect): accuracy, first shot, head hits, crosshair before the first
 shot, shooting and hitting first, caught looking away, aiming down sights, one fight at a time, fights taken hurt.
 Numbers are pooled over duels, not averaged per round. The lobby is compared by weapon class and pros by gun, both
 weighted by the player's own weapon mix, so an SMG player is not measured against rifles.

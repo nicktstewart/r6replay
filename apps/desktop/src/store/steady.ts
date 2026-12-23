@@ -5,7 +5,7 @@
 // and by splitting the rounds of a match (1,031 player-matches of ranked and unranked), taking the middle of the two.
 // Few: a player shows it after a handful. Hundreds: in one season it says more about who they met than about them.
 const HALF: Record<string, number> = {
-  height: 40, preAim: 97, reaction: 60, firstBullet: 142, prefireHit: 115, lowView: 15,
+  height: 40, preAim: 97, reaction: 60, prefireHit: 115, lowView: 15,
   exposed: 144, lookThere: 76, sprintFight: 66, loudRun: 153, hug: 98, stillSwung: 83, sameAngle: 113, noCover: 18,
   refrag: 300, diedReloading: 377, chase: 346,
   advantage: 97, needless: 119, passive: 2000, idle: 30, clock: 11,
@@ -35,7 +35,7 @@ export const steadyZ = (id: string, z: number, n: number) => z * Math.sqrt(stead
 const UNPROVEN = new Set(['drone', 'entryDrone', 'droneLeft', 'camStart', 'gadgetFirst', 'unused', 'stillSwung', 'inside', 'back', 'quietSide']);
 /** Mouse control, which an aim trainer teaches and a coach does not (the founder's call): shown with a drill, never the
  * reason for a focus, a finding or a weak site. */
-const RAW_AIM = new Set(['firstBullet']);
+const RAW_AIM = new Set(['firstOn']);
 export const rawAim = (id: string | undefined) => !!id && RAW_AIM.has(id);
 /** Never the reason for a focus. */
 export const unproven = (id: string) => UNPROVEN.has(id) || RAW_AIM.has(id);

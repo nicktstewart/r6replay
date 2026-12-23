@@ -31,7 +31,7 @@ export const finalOf = (p: Progress | null) => (p ? Object.fromEntries(p.changes
 export function nextFocus(person: Person, areas: AreaResult[], p: Progress | null): AreaResult | null {
   const f = person.focus, behind = areas.filter((a) => a.tag === 'recommended');
   // picked for raw aim by a version before 0.6.1: pick again, whatever comes first now
-  if (f?.auto && rawAim(f.lead)) return behind[0] ?? alsoBehind(areas)[0] ?? null;
+  if (f?.auto && (rawAim(f.lead) || f.lead === 'firstBullet')) return behind[0] ?? alsoBehind(areas)[0] ?? null;
   const move = focusMove(kindOf(f), {
     matches: p?.matches ?? 0, improved: p?.verdict === 'better',
     behind: behind.length > 0, still: behind.some((a) => a.area.id === f?.area), other: behind.some((a) => a.area.id !== f?.area),
