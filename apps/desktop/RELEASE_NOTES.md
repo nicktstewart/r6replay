@@ -1,3 +1,7 @@
+Coaching no longer picks how often your first bullet hits as the thing to work on. That is mouse control: it now has its own line under Crosshair placement, with a button that opens an Aimlabs task made for Siege.
+First bullet on target counts only shots at an enemy you could see. Pre-fires never count, also in fights without 3D data.
+No more advice to stop before you shoot. This is Siege.
+Movement is read for players in a few older replays (Y9S4) where it was missing.
 After a session of two matches or more, Home sums it up: the results, how you played against your usual, and the habit that came back most.
 Stats shows how your rounds are lost, next to how your opponents lose theirs: two up and still lost, behind from the first kill, out of time and more, each with rounds to watch.
 Your sites: how you play on each site, attack and defence apart, by your rating and every measure together. Won or lost does not count.
