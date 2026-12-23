@@ -11,6 +11,7 @@ that ends late cannot put an old state back.
 | Match being played | none, live | `store/watcher.ts` |
 | Older rounds | idle, running | `store/watcher.ts` |
 | Line of sight | idle, running | `store/library.ts` |
+| Who picked the focus | none, auto, chosen | `store/autofocus.ts` |
 | Library index, people | unread, reading, ready | `store/library.ts`, `store/profiles.ts` |
 | Parser | program, wasm | `store/parser.ts` |
 | 3D maps | idle, building, failed | `store/maps.ts` |
@@ -32,6 +33,7 @@ Rules:
   counting calls.
 - What the 3D camera does follows from the camera chosen and what the followed player looks through: `rigOf` is the only
   place that decides it.
+- Whether the app picks another focus follows from who picked the last one and how it went: `focusMove`.
 - A choice the user can flip at any time (a layer, a menu, a filter) is a plain value, not a machine.
 
 `node --test scripts/states.test.mjs` in `apps/desktop` checks that every state can be reached and left.

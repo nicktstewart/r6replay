@@ -38,9 +38,12 @@ function DeathRow({ x, onWatch, short }: { x: Death; onWatch: Watch; short?: boo
 /** The deaths of one match. `max`: show that many, with a button for the rest; `short`: one reason each. */
 export function DeathList({ deaths, onWatch, max = 5, short }: { deaths: Death[]; onWatch: Watch; max?: number; short?: boolean }) {
   const [all, setAll] = useState(false);
-  const list = all ? deaths : deaths.slice(0, max);
+  // the short list keeps to the deaths with something to learn
+  const clear = short ? deaths.filter((x) => x.reasons.length) : deaths, fair = deaths.length - clear.length;
+  const list = all ? clear : clear.slice(0, max);
   return <>
     <ul className={`deaths ${short ? 'short' : ''}`}>{list.map((x) => <DeathRow key={`${x.row.m.key}${x.row.rf.n}`} x={x} onWatch={onWatch} short={short} />)}</ul>
+    {fair > 0 && <p className="muted small deaths-fair">{clear.length ? t(fair === 1 ? '1 more had nothing clear to fix.' : '{n} more had nothing clear to fix.', { n: fair }) : t('Nothing clear to fix in any of them.')}</p>}
     {!short && deaths.length > max && <button className="link" onClick={() => setAll(!all)}>{all ? t('Show fewer') : t('Show all {n} deaths', { n: deaths.length })}</button>}
   </>;
 }

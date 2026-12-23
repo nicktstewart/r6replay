@@ -6,9 +6,10 @@ import type { Ctx } from '../App';
 import { matchDay, shortDay, t } from '../i18n';
 import { DEFAULT_FILTER, proRows, select, typeGroup, type Row } from '../store/coach';
 import {
-  AREA, baselineOf, CLEAR, evaluate, fmtMeasure, LIKELY, progress, TIERS,
+  AREA, CLEAR, evaluate, fmtMeasure, leadOf, LIKELY, progress, TIERS,
   type AreaResult, type Tier, type Change, type Measure, type MeasureResult, type Moment, type Progress,
 } from '../store/focus';
+import { alsoBehind, finalOf, focusOn } from '../store/autofocus';
 import { refreshSight, sightRunning, useIndex, useLibraryRev } from '../store/library';
 import { invoke } from '@tauri-apps/api/core';
 import { DOWNLOAD_URL, WEB } from '../platform';
@@ -134,14 +135,16 @@ function AreaDetail({ a, rows, isFocus, onChoose, onOpen }: { a: AreaResult; row
   </div>;
 }
 
-/** No focus yet: the top areas, each with the number that put it there and one button. */
-function Recommend({ areas, onChoose }: { areas: AreaResult[]; onChoose: (a: AreaResult) => void }) {
-  const rec = areas.filter((a) => a.tag === 'recommended');
+/** The areas behind the lobby besides the focus, each with the number that put it there and one button. */
+function Recommend({ areas, focus, onChoose }: { areas: AreaResult[]; focus?: string; onChoose: (a: AreaResult) => void }) {
+  const rec = alsoBehind(areas, focus);
+  if (focus && !rec.length) return null;
   return <section className="recommend">
     <div className="rec-intro">
-      <h2>{rec.length ? t('Pick one thing to work on') : t('Nothing is clearly behind')}</h2>
-      <p className="muted">{rec.length ? t('These are where you are furthest behind the players in your matches, weighted by how much each area decides rounds. One focus at a time works best: play a few matches with it in mind, and this page shows whether the numbers moved.')
-        : t('Nothing is clearly behind the players in your matches. Choose any area below that you want to sharpen.')}</p>
+      <h2>{focus ? t('Also worth an eye') : rec.length ? t('Pick one thing to work on') : t('Nothing is clearly behind')}</h2>
+      <p className="muted">{focus ? t('You are behind the players in your matches here too, though less clearly or in what decides fewer rounds. One focus at a time works best, but you can switch to any of them.')
+        : rec.length ? t('Something here is behind the players in your matches, but not clearly enough for the app to pick it. Choose one, or play on: the app picks as soon as something stands out.')
+          : t('Nothing is clearly behind the players in your matches. Choose any area below that you want to sharpen.')}</p>
     </div>
     {rec.length > 0 && <div className="rec-cards">{rec.map((a, i) => {
       const w = a.worst!;
@@ -154,7 +157,7 @@ function Recommend({ areas, onChoose }: { areas: AreaResult[]; onChoose: (a: Are
           <Scale you={w.me.v} lobby={w.lobby} pros={w.pros} max={scaleMax(w.m, w.me.v, w.lobby, w.pros)} good={w.good} label={(v) => fmtMeasure(w.m, v)} title={t(w.m.label)} />
         </div>
         <p className="small"><b>{t('What to do')}:</b> {t(a.area.todo)}</p>
-        <button className={i === 0 ? 'primary' : 'ghost'} onClick={() => onChoose(a)}><Icon name="focus" size={16} />{t('Focus on this')}</button>
+        <button className={i === 0 && !focus ? 'primary' : 'ghost'} onClick={() => onChoose(a)}><Icon name="focus" size={16} />{t('Focus on this')}</button>
       </article>;
     })}</div>}
   </section>;
@@ -202,21 +205,21 @@ function Trend({ p, m }: { p: Progress; m: Measure }) {
       <text className="ftrend-lab" x={L} y={H - 6}>{mday(pts[0].time)}</text>
       <text className="ftrend-lab" x={W - R} y={H - 6} textAnchor="end">{mday(pts[pts.length - 1].time)}</text>
     </svg>
-    <figcaption className="muted small">{t('{m} so far, after each match since you chose this focus.', { m: t(m.label) })}</figcaption>
+    <figcaption className="muted small">{t('{m} so far, after each match with this focus.', { m: t(m.label) })}</figcaption>
   </figure>;
 }
 
-function FocusHero({ res, p, since, onStop, onOpen }: { res: AreaResult; p: Progress; since: string; onStop: () => void; onOpen: Open }) {
+function FocusHero({ res, p, since, auto, onStop, onOpen }: { res: AreaResult; p: Progress; since: string; auto?: boolean; onStop: () => void; onOpen: Open }) {
   const a = res.area, head = p.changes[0];
   const [label, cls, icon] = VERDICT[p.verdict];
   return <>
     <section className="card">
       <div className="fhero">
         <div>
-          <p className="muted">{t('Your focus since {d}', { d: day(since) })}</p>
+          <p className="muted">{t(auto ? 'Picked for you on {d}. Change it below whenever you like.' : 'Your focus since {d}', { d: day(since) })}</p>
           <h1>{t(a.label)}</h1>
           <p className={`fhero-verdict ${cls}`}>{icon !== 'focus' && <Icon name={icon} size={18} />}{t(label)}</p>
-          <p className="muted">{p.matches ? t('{m} matches and {r} rounds since you chose it.', { m: p.matches, r: p.rows.length }) : t('No matches since you chose it yet. Play a few: each one shows up here when the watcher adds it.')}</p>
+          <p className="muted">{p.matches ? t('{m} matches and {r} rounds with this focus.', { m: p.matches, r: p.rows.length }) : t('No matches with this focus yet. Play a few: each one shows up here a few minutes after it ends.')}</p>
           {head && <div className="fhero-num">
             <div><span className="muted small">{t('Before')}</span><b className="muted">{fmtMeasure(head.m, head.base.v)}</b></div>
             <Icon name="right" size={22} className="muted" />
@@ -224,11 +227,11 @@ function FocusHero({ res, p, since, onStop, onOpen }: { res: AreaResult; p: Prog
             <span className="muted small fhero-what">{t(head.m.label)}</span>
           </div>}
         </div>
-        <Trend p={p} m={a.measures[0]} />
+        <Trend p={p} m={head.m} />
       </div>
       <div className="fdo">
-        <div className="todo"><Icon name="bulb" size={20} /><div><b>{t('In your next matches')}</b><p>{t(a.todo)}</p></div></div>
-        <div className="todo"><Icon name="focus" size={20} /><div><b>{t('Practice')}</b><p>{t(a.practice)}</p></div></div>
+        <div className="todo"><Icon name="bulb" size={20} /><div><b>{t('In your next matches')}</b><p>{t(head?.m.advice ?? a.todo)}</p></div></div>
+        <div className="todo"><Icon name="focus" size={20} /><div><b>{t('Practice')}</b><p>{t(head?.m.drill ?? a.practice)}</p></div></div>
       </div>
     </section>
 
@@ -249,7 +252,7 @@ function FocusHero({ res, p, since, onStop, onOpen }: { res: AreaResult; p: Prog
       </section>
     </div>}
     {p.verdict === 'better' && <p className="note"><Icon name="up" size={16} /> {t('You have improved here. Keep it going, or choose the next area below: this one stays in your history.')}</p>}
-    <div className="fstop"><button className="link" onClick={onStop}>{t('Stop this focus')}</button></div>
+    {!auto && <div className="fstop"><button className="link" onClick={onStop}>{t('Let the app choose')}</button></div>}
   </>;
 }
 
@@ -273,20 +276,19 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
   const pros = useMemo(() => proRows(tier1), [tier1, rev]);
   const areas = useMemo(() => (sel ? evaluate(sel.subject, sel.lobby, pros, person?.tier) : []), [sel, pros, person?.tier]);
   const focus = person?.focus;
-  const prog = useMemo(() => (focus && sel ? progress(focus, sel.subject) : null), [focus, sel]);
+  const prog = useMemo(() => (focus && sel ? progress(focus, sel.subject, sel.lobby) : null), [focus, sel]);
 
   function openRound(r: Row, at?: number | null) { // from the player's own side
     void openInViewer(r.space, r.m.key, `${r.m.title ?? mapName(r.m.map)}, ${when(r.m.time)}, R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined, r.pf.u);
   }
   function choose(a: AreaResult) {
     if (!person || !sel) return;
-    const final = focus && prog ? Object.fromEntries(prog.changes.map((c) => [c.m.id, c.now])) : {};
-    void setFocus(person.id, { area: a.area.id, since: new Date().toISOString(), baseline: baselineOf(a.area, sel.subject) }, final);
+    void setFocus(person.id, focusOn(a, sel), finalOf(prog), !!prog?.matches);
     document.querySelector('.main')?.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function stop() {
     if (!person) return;
-    void setFocus(person.id, null, prog ? Object.fromEntries(prog.changes.map((c) => [c.m.id, c.now])) : {});
+    void setFocus(person.id, null, finalOf(prog), !!prog?.matches);
   }
 
   const s = sel?.subject ?? [];
@@ -346,7 +348,8 @@ export function ImproveBody({ person, s, areas, prog, onChoose, onStop, onOpen }
   if (!person) return <Empty icon="focus" title={t('No player yet')}><p className="muted">{t('Your matches appear here once the watcher has added some.')}</p></Empty>;
   if (!s.length) return <Empty icon="focus" title={t('No rounds yet')}><p className="muted">{t('No rounds of {name} yet. Play a match, or pick another match type.', { name: person.name })}</p></Empty>;
   return <>
-    {focus && focusRes && prog ? <FocusHero res={focusRes} p={prog} since={focus.since} onStop={onStop} onOpen={onOpen} /> : <Recommend areas={areas} onChoose={onChoose} />}
+    {focus && focusRes && prog ? <FocusHero res={focusRes} p={prog} since={focus.since} auto={focus.auto} onStop={onStop} onOpen={onOpen} /> : null}
+    <Recommend areas={areas} focus={focus?.area} onChoose={onChoose} />
     <Standing areas={areas} focus={focus?.area} rows={s} onChoose={onChoose} onOpen={onOpen} />
     <p className="muted small">{t('Lobby: the other players of your matches, about your level. Pros: thousands of rounds from top pro matches. Measures marked “3D maps” use line of sight and walking distances from the 3D maps built on this computer (Settings); they count only rounds on maps that have one.')}</p>
     {(person.focusHistory?.length ?? 0) > 0 && <section className="card">
@@ -354,7 +357,7 @@ export function ImproveBody({ person, s, areas, prog, onChoose, onStop, onOpen }
       <ol className="fhist2">{[...person.focusHistory!].reverse().map((h) => {
         const area = AREA.get(h.area);
         if (!area) return null;
-        const m = area.measures[0], b = h.baseline[m.id], f = h.final[m.id];
+        const m = leadOf(h)!, b = h.baseline[m.id], f = h.final[m.id];
         const better = b && f && Number.isFinite(f.v) && Number.isFinite(b.v) ? (m.better === 'high' ? f.v > b.v : f.v < b.v) : null;
         return <li key={h.since}><i className={`fh-dot ${better === null ? '' : better ? 'ok' : 'bad'}`} />
           <div><b>{t(area.label)}</b> <span className="muted small">{day(h.since)} – {day(h.until)}</span>

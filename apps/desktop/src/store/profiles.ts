@@ -116,13 +116,14 @@ export async function splitAccount(personId: string, account: string, name: stri
   return q;
 }
 
-/** Sets a person's focus. The one it replaces goes into their history with its final numbers. Keeps `auto`, so
+/** Sets a person's focus. The one it replaces goes into their history with its final numbers
+ * (not when `keep` is false). Keeps `auto`, so
  * choosing a focus does not stop an automatic player from following its account's name. */
-export async function setFocus(personId: string, focus: Focus | null, final: Record<string, MeasureValue> = {}) {
+export async function setFocus(personId: string, focus: Focus | null, final: Record<string, MeasureValue> = {}, keep = true) {
   const d = await loadProfiles();
   const p = d.people.find((x) => x.id === personId);
   if (!p) return;
-  if (p.focus) p.focusHistory = [...(p.focusHistory ?? []), { ...p.focus, until: new Date().toISOString(), final }].slice(-20);
+  if (p.focus && keep) p.focusHistory = [...(p.focusHistory ?? []), { ...p.focus, until: new Date().toISOString(), final }].slice(-20);
   if (focus) p.focus = focus; else delete p.focus;
   await save();
 }

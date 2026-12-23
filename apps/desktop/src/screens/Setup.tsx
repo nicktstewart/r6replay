@@ -48,7 +48,7 @@ export function Setup({ ctx }: { ctx: Ctx }) {
       await savePerson({ ...me, me: true });
     }
     finishSetup();
-    ctx.go('improve');
+    ctx.go('home');
   }
 
   return <div>
@@ -83,7 +83,7 @@ export function Setup({ ctx }: { ctx: Ctx }) {
       </li>
     </ol>
     <div className="setup-go">
-      <button className="primary" disabled={!chosen.length} onClick={() => void finish()}>{t('Done: choose what to work on')}</button>
+      <button className="primary" disabled={!chosen.length} onClick={() => void finish()}>{t('Done: show me what to work on')}</button>
       <button className="link" onClick={finishSetup}>{t('Skip for now')}</button>
     </div>
   </div>;

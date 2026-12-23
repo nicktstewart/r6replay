@@ -4,11 +4,12 @@
 // where they started.
 //
 // Self-contained apart from the stores it reads, like coach.ts.
-import { playedAt } from '../i18n';
+import { playedAt, t } from '../i18n';
 import { idOf, memo, METRIC, stat, zScore, type Row } from './coach';
 import { PLANT_FACTS, type CoachEvent } from './facts';
 import { duels, engaged, GUN_METRIC, gunStat, type Duel } from './gunfights';
-import { TEACH } from './lessons';
+import { CUES, TEACH } from './lessons';
+import { halfOf, steadiness, steadyZ, unproven } from './steady';
 
 export type AreaId = 'angles' | 'trading' | 'fights' | 'gunfights' | 'info' | 'utility' | 'roaming' | 'attack' | 'clutch' | 'after' | 'predict' | 'impact';
 
@@ -26,6 +27,8 @@ export type Measure = {
   /** fights (duels), rounds, or the times something came up: what n counts */
   per: 'fight' | 'round' | 'time';
   minN: number;
+  /** a share of things that can be counted: "2 of 3" says more about one match than "67%" */
+  counts?: boolean;
   of: (rows: Row[]) => MeasureValue;
   /** the player against the lobby (and pros): value, baseline, z (positive: better) */
   compare: (me: Row[], lobby: Row[], pros: Row[]) => { me: MeasureValue; lobby: number; pros: number; good: number };
@@ -75,7 +78,7 @@ function rate(id: string, label: string, plain: string, better: 'high' | 'low', 
   minN = 15, what = ''): Measure {
   const val = (rows: Row[]) => memo(rows, `rate:${id}`, () => { let n = 0, k = 0; for (const r of rows) if (of(r)) { n++; if (hit(r)) k++; } return { v: pct(k, n), n }; });
   return {
-    id, label, plain, better, unit: '%', per: 'round', minN, of: val,
+    id, label, plain, better, unit: '%', per: 'round', minN, of: val, counts: true,
     compare: (me, lobby, pros) => {
       const a = val(me), b = val(lobby), p = val(pros);
       const sd = Math.sqrt(Math.max(0, b.v * (1 - b.v)));
@@ -143,7 +146,7 @@ function sightRate(id: string, label: string, plain: string, better: 'high' | 'l
   };
   const val = (rows: Row[]) => memo(rows, `sight:${id}`, () => { const d = ds(rows); return { v: pct(d.filter(hit).length, d.length), n: d.length }; });
   return {
-    id, label, plain, better, unit: '%', per: 'fight', minN, of: val,
+    id, label, plain, better, unit: '%', per: 'fight', minN, of: val, counts: true,
     compare: (me, lobby, pros) => {
       const a = val(me), b = val(lobby), p = val(pros);
       const sd = Math.sqrt(Math.max(0, b.v * (1 - b.v)));
@@ -181,7 +184,7 @@ function events(id: string, label: string, plain: string, better: 'high' | 'low'
   const of = (rows: Row[]) => rows.flatMap((row) => (row.pf.ev ?? []).filter((e) => e[0] === kind).map((e) => ({ row, t: e[1], hit: hit(e[2]) })));
   const val = (rows: Row[]) => memo(rows, `events:${id}`, () => { const x = of(rows); return { v: pct(x.filter((e) => e.hit).length, x.length), n: x.length }; });
   return {
-    id, label, plain, better, unit: '%', per: 'time', minN, of: val,
+    id, label, plain, better, unit: '%', per: 'time', minN, of: val, counts: true,
     compare: (me, lobby, pros) => {
       const a = val(me), b = val(lobby), p = val(pros), sd = Math.sqrt(Math.max(0, b.v * (1 - b.v)));
       const z = a.n && sd > 0 && Number.isFinite(b.v) ? (a.v - b.v) / (sd / Math.sqrt(a.n)) : 0;
@@ -226,7 +229,7 @@ function repeated(rows: Row[], kind: 'spot' | 'entry'): Map<Row, boolean> {
 function repeats(id: string, kind: 'spot' | 'entry', label: string, plain: string, what: string): Measure {
   const val = (rows: Row[]) => { const m = repeated(rows, kind); let k = 0; for (const x of m.values()) if (x) k++; return { v: pct(k, m.size), n: m.size }; };
   return {
-    id, label, plain, better: 'low', unit: '%', per: 'round', minN: 12, of: val,
+    id, label, plain, better: 'low', unit: '%', per: 'round', minN: 12, of: val, counts: true,
     compare: (me, lobby, pros) => {
       const a = val(me), b = val(lobby), p = val(pros), sd = Math.sqrt(Math.max(0, b.v * (1 - b.v)));
       return { me: a, lobby: b.v, pros: p.n ? p.v : NaN, good: a.n && sd > 0 ? -(a.v - b.v) / (sd / Math.sqrt(a.n)) : 0 };
@@ -453,7 +456,7 @@ export type AreaResult = {
   area: Area; results: MeasureResult[];
   /** the measures with enough data */
   judged: number;
-  /** the worst measure (most behind the lobby), in z, and the best */
+  /** the measure most behind the lobby, of those that go with winning, and the best one */
   worst: MeasureResult | null; best: MeasureResult | null;
   /** larger: more worth working on (how far behind × how much the area decides rounds) */
   score: number;
@@ -473,14 +476,16 @@ function evaluateNow(me: Row[], lobby: Row[], pros: Row[], tier: Tier): AreaResu
     const results = area.measures.map((m) => {
       const c = m.compare(me, lobby, pros);
       // sure is not the same as large: a gap too small to feel in a match is not something to work on
-      const good = material(m, c.me.v, c.lobby) ? c.good : Math.max(-1, Math.min(1, c.good));
+      // and nor is a gap that chance opens between players who are the same (steady.ts)
+      const z = steadyZ(m.id, c.good, c.me.n), good = material(m, c.me.v, c.lobby) ? z : Math.max(-0.5, Math.min(0.5, z));
       return { m, ...c, good, enough: c.me.n >= m.minN && Number.isFinite(c.me.v) };
     });
     const judged = results.filter((r) => r.enough && !r.m.context);
-    const worst = judged.length ? judged.reduce((a, b) => (b.good < a.good ? b : a)) : null;
+    const proven = judged.filter((r) => !unproven(r.m.id));
+    const worst = proven.length ? proven.reduce((a, b) => (b.good < a.good ? b : a)) : null;
     const best = judged.length ? judged.reduce((a, b) => (b.good > a.good ? b : a)) : null;
     // behind = how far the worst measure sits below the lobby, with the next worst adding a little
-    const behind = judged.map((r) => Math.max(0, -r.good)).sort((a, b) => b - a);
+    const behind = proven.map((r) => Math.max(0, -r.good)).sort((a, b) => b - a);
     const score = ((behind[0] ?? 0) + 0.3 * (behind[1] ?? 0)) * area.weight * (tier === 'mid' ? 1 : area.tier?.[tier] ?? 1);
     return { area, results, judged: judged.length, worst, best, score, tag: null as AreaResult['tag'] };
   });
@@ -498,7 +503,14 @@ const order = (a: AreaResult) => (a.tag === 'recommended' ? 3 : a.tag === 'thin'
 // ------------------------------------------------------------------ the loop: progress since the focus was chosen
 
 /** A chosen focus: the area, when, and the player's numbers at that moment (the baseline). */
-export type Focus = { area: AreaId; since: string; baseline: Record<string, MeasureValue> };
+export type Focus = {
+  area: AreaId; since: string; baseline: Record<string, MeasureValue>;
+  /** the measure that put the area first: the number to watch (the area's first one without it) */
+  lead?: string;
+  /** picked by the app because the player had not chosen one; it may move on by itself (states.ts focusMove) */
+  auto?: boolean;
+};
+export const leadOf = (f: { area: AreaId; lead?: string }): Measure | undefined => { const m = AREA.get(f.area)?.measures; return m?.find((x) => x.id === f.lead) ?? m?.[0]; };
 export type FocusDone = Focus & { until: string; final: Record<string, MeasureValue> };
 
 export function baselineOf(area: Area, rows: Row[]): Record<string, MeasureValue> {
@@ -506,6 +518,9 @@ export function baselineOf(area: Area, rows: Row[]): Record<string, MeasureValue
 }
 
 const after = (since: string) => { const t = Date.parse(since); return (r: Row) => playedAt(r.m.time) >= t; };
+
+/** What to hold on to while playing with a focus. */
+export const cueOf = (f: { area: AreaId; lead?: string }) => CUES[leadOf(f)?.id ?? ''] ?? AREA.get(f.area)?.cue ?? '';
 
 export type Change = {
   m: Measure; base: MeasureValue; now: MeasureValue;
@@ -524,8 +539,8 @@ export type Progress = {
 };
 
 /** How the area went since the focus was chosen, against its baseline. */
-export function progress(focus: Focus, rows: Row[]): Progress {
-  const area = AREA.get(focus.area)!;
+export function progress(focus: Focus, rows: Row[], lobby: Row[] = []): Progress {
+  const area = AREA.get(focus.area)!, head = leadOf(focus)!;
   const since = rows.filter(after(focus.since));
   const matches = new Map<string, Row[]>();
   for (const r of since) matches.set(r.m.key, [...(matches.get(r.m.key) ?? []), r]);
@@ -534,28 +549,32 @@ export function progress(focus: Focus, rows: Row[]): Progress {
   const before = rows.filter((r) => playedAt(r.m.time) < beforeT);
   const earlier = new Map<string, Row[]>();
   for (const r of before) earlier.set(r.m.key, [...(earlier.get(r.m.key) ?? []), r]);
-  const changes = area.measures.map((m): Change => {
+  const changes = [head, ...area.measures.filter((m) => m !== head)].map((m): Change => {
     // a measure the app did not have when the focus was chosen starts from the rounds before it
     const base = focus.baseline[m.id] ?? m.of(before);
     const now = m.of(since);
-    const p = Number.isFinite(base.v) ? base.v : NaN;
+    // An area becomes the focus when its numbers are at their worst, and part of that is bad luck that goes away by itself.
+    // So the player is not measured against that number but against what it says about them: pulled towards the lobby by how
+    // unsteady the measure is, and with its own uncertainty.
+    const crowd = lobby.length ? m.of(lobby).v : NaN, own = steadiness(m.id, base.n);
+    const p = !Number.isFinite(base.v) ? NaN : Number.isFinite(crowd) ? crowd + own * (base.v - crowd) : base.v;
+    const spread = Math.sqrt(1 / Math.max(1, now.n) + 1 / (base.n + halfOf(m.id)));
     let z = 0;
     if (m.unit === '%') {
       // rates: the binomial spread at the baseline rate, over the rounds or fights since
       const sd = Math.sqrt(Math.max(0, p * (1 - p)));
-      z = now.n && Number.isFinite(p) && sd > 0 ? (now.v - p) / (sd / Math.sqrt(now.n)) : 0;
+      z = now.n && Number.isFinite(p) && sd > 0 ? (now.v - p) / (sd * spread) : 0;
     } else {
       // means and medians: how much one match's value varied before the focus, over the matches since
       const vals = [...earlier.values()].map((rs) => m.of(rs)).filter((x) => x.n > 0 && Number.isFinite(x.v)).map((x) => x.v);
       const mu = vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length);
       const sd = vals.length >= 5 ? Math.sqrt(vals.reduce((a, b) => a + (b - mu) ** 2, 0) / (vals.length - 1)) : NaN;
-      z = matches.size && Number.isFinite(p) && sd > 0 ? (now.v - p) / (sd / Math.sqrt(matches.size)) : 0;
+      z = matches.size && Number.isFinite(p) && sd > 0 ? (now.v - p) / (sd * spread * Math.sqrt(now.n / matches.size)) : 0;
     }
     const good = m.better === 'low' ? -z : z;
     const verdict = m.context || now.n < Math.max(8, Math.round(m.minN * 0.6)) || !Number.isFinite(p) ? 'early' : good >= LIKELY ? 'better' : good <= -LIKELY ? 'worse' : 'same';
     return { m, base, now, good, verdict };
   });
-  const head = area.measures[0];
   // the headline measure so far, after each match: one match has too few rounds or fights to read on its own
   const ordered = [...matches.entries()].sort((a, b) => a[1][0].m.time.localeCompare(b[1][0].m.time));
   const sofar: Row[] = [];
@@ -564,11 +583,11 @@ export function progress(focus: Focus, rows: Row[]): Progress {
   const moments = area.measures.flatMap((m) => m.moments(since)).sort((a, b) => newest(a.row, b.row) || (b.t ?? 0) - (a.t ?? 0));
   // the area's verdict: the measures' changes taken together (their z summed over √k), so one measure moving by
   // chance among four does not call the whole area better
-  const judged = changes.filter((c) => c.verdict !== 'early');
+  const judged = changes.filter((c) => c.verdict !== 'early' && !unproven(c.m.id));
   const combined = judged.length ? judged.reduce((s, c) => s + c.good, 0) / Math.sqrt(judged.length) : 0;
   // never against the headline number, which is what the player sees move
   const lead = changes[0], headUp = lead.verdict === 'early' ? 0 : lead.good;
-  const verdict = !judged.length ? 'early' : combined >= LIKELY && headUp >= 0 ? 'better' : combined <= -LIKELY && headUp <= 0 ? 'worse' : 'same';
+  const verdict = !judged.length ? 'early' : combined >= CLEAR && headUp >= 0 ? 'better' : combined <= -CLEAR && headUp <= 0 ? 'worse' : 'same';
   return { rows: since, matches: matches.size, changes, perMatch, moments, verdict };
 }
 
@@ -581,6 +600,9 @@ export function fmtMeasure(m: Measure, v: number): string {
   if (m.unit === '/rd') return v.toFixed(2);
   return v.toFixed(1);
 }
+
+/** A match's value: "2 of 3" where the things can be counted. */
+export const fmtMatch = (m: Measure, x: MeasureValue): string => (m.counts && Number.isFinite(x.v) ? t('{k} of {n}', { k: Math.round(x.v * x.n), n: x.n }) : fmtMeasure(m, x.v));
 
 /** What to work on, as single numbers: the clearest gap of each area that is behind the lobby, worst first. */
 export type Work = { area: Area; r: MeasureResult; moments: Moment[] };

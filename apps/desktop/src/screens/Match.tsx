@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Ctx } from '../App';
 import { t } from '../i18n';
 import { DEFAULT_FILTER, select, typeGroup, TYPE_LABEL, type Row } from '../store/coach';
-import { AREA, fmtMeasure, progress } from '../store/focus';
+import { AREA, fmtMatch, fmtMeasure, progress } from '../store/focus';
 import { deathReview, reviewable } from '../store/deaths';
 import { noOpponents } from '../store/facts';
 import { matchLesson, roundNotes } from '../store/notes';
@@ -35,8 +35,7 @@ export function MatchScreen({ ctx }: { ctx: Ctx }) {
   </div>;
 }
 
-/** `aside`: one more panel beside what stood out and the moments (Home puts the focus there). */
-export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; space: Space; matchKey: string; compact?: boolean; aside?: ReactNode }) {
+export function MatchView({ ctx, space, matchKey, compact }: { ctx: Ctx; space: Space; matchKey: string; compact?: boolean }) {
   const mine = useIndex('mine'), tier1 = useIndex('tier1');
   const rev = useLibraryRev();
   const people = useProfiles();
@@ -50,7 +49,7 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
   const account = report?.rows[0]?.pf.p;
   const board = useMemo(() => (match ? scoreboard(match) : null), [match, rev]);
   const cells = useMemo(() => (match ? roundCells(match, account) : []), [match, account, rev]);
-  const prog = useMemo(() => (me?.focus && sel ? progress(me.focus, sel.subject) : null), [me, sel]);
+  const prog = useMemo(() => (me?.focus && sel ? progress(me.focus, sel.subject, sel.lobby) : null), [me, sel]);
   const plan = usePlan(match?.map);
   const deaths = useMemo(() => (report && reviewable(report.rows) ? deathReview(report.rows) : null), [report]);
   const notes = useMemo(() => (report && !uncoached(report.rows) ? roundNotes(report.rows) : []), [report]);
@@ -134,13 +133,13 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
         </section>
       </div>
     </>}
-    {report && compact ? <div className={`mcols ${aside ? 'three' : ''}`}>
+    {report && compact ? <div className="mcols">
       <section className="card lesson-short">
-        <div className="card-head"><h2>{lesson ? t('Take this into your next match') : report.findings.length ? t('What stood out') : t('A normal match for you')}</h2></div>
+        <div className="card-head"><h2>{lesson ? t('One thing from this match') : report.findings.length ? t('What stood out') : t('A normal match for you')}</h2></div>
         {lesson && <LessonCard short l={lesson} rounds={report.rows.length} focus={me?.focus?.area} onWatch={watchAt} onFocus={() => ctx.go('improve')} />}
         {report.findings.length ? <ul className="fshort">{report.findings.map((f) => <li key={f.m.id} title={t(f.m.plain)}>
           <Icon name={f.kind === 'good' ? 'up' : 'down'} size={16} className={f.kind === 'good' ? 'ok' : 'bad'} /><span>{t(f.m.label)}</span>
-          <b className={f.kind === 'good' ? 'ok' : 'bad'}>{fmtMeasure(f.m, f.now)}</b><span className="muted small">{t('usually {v}', { v: fmtMeasure(f.m, f.usual) })}</span></li>)}</ul>
+          <b className={f.kind === 'good' ? 'ok' : 'bad'}>{fmtMatch(f.m, { v: f.now, n: f.n })}</b><span className="muted small">{t('usually {v}', { v: fmtMeasure(f.m, f.usual) })}</span></li>)}</ul>
           : !lesson && <p className="muted">{seen}</p>}
       </section>
       <section className="card">
@@ -149,8 +148,7 @@ export function MatchView({ ctx, space, matchKey, compact, aside }: { ctx: Ctx; 
         {deaths ? deaths.length ? <DeathList deaths={deaths} onWatch={watchDeath} max={3} short /> : <p className="muted">{t('You did not die to an enemy in this match.')}</p>
           : <p className="muted">{t('This match is being read again for the death review. It appears here in a few minutes.')}</p>}
       </section>
-      {aside}
-    </div> : compact ? aside : null}
+    </div> : null}
 
     {compact ? null : <section className="card flush">
       <div className="card-head"><h2>{t('Scoreboard')}</h2></div>
@@ -178,7 +176,7 @@ function FindingRow({ f, onWatch }: { f: Finding; onWatch: (r: Row, at: number |
     <div className="finding-head">
       <Icon name={f.kind === 'good' ? 'up' : 'down'} size={16} className={f.kind === 'good' ? 'ok' : 'bad'} />
       <h3>{t(f.m.label)}</h3>
-      <b className={f.kind === 'good' ? 'ok' : 'bad'}>{fmtMeasure(f.m, f.now)}</b><span className="muted small">{t('usually {v}', { v: fmtMeasure(f.m, f.usual) })}</span>
+      <b className={f.kind === 'good' ? 'ok' : 'bad'}>{fmtMatch(f.m, { v: f.now, n: f.n })}</b><span className="muted small">{t('usually {v}', { v: fmtMeasure(f.m, f.usual) })}</span>
     </div>
     <div className="finding-bar" aria-hidden><i className={f.kind} style={{ width: w(f.now) }} /><em style={{ left: w(f.usual) }} /></div>
     <p className="small muted">{t(f.m.plain)}</p>

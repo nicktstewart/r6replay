@@ -4,6 +4,7 @@
 import type { Row } from './coach';
 import { AREAS, type Area, type Measure, type Moment } from './focus';
 import { playerRating } from './rating';
+import { unproven } from './steady';
 import { matchOver, TRADE_S } from './facts';
 import type { MatchEntry } from './library';
 
@@ -93,7 +94,7 @@ export function matchReport(rows: Row[], matches: MatchEntry[], key: string): La
     if (!(sd > 0)) continue;
     const z = (now.v - mu) / sd;
     const good = m.better === 'low' ? -z : z;
-    if (Math.abs(good) < 1) continue;
+    if (Math.abs(good) < 1 || (good < 0 && unproven(m.id))) continue;
     findings.push({ kind: good > 0 ? 'good' : 'bad', m, area, now: now.v, usual: mu, n: now.n, good, moments: good < 0 ? m.moments(mine).slice(0, 3) : [] });
   }
   // one measure per area, the clearest

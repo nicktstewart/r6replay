@@ -25,7 +25,7 @@ areas and measures of `focus.ts`. What the measures cover and what the lessons t
    count and the clock, crossfires and trading, information, using your gadgets, roaming and the site, the plant,
    kills and damage, being unpredictable, clutches. Each has a plain explanation, one thing to do, a practice note
    and a few words to read before queuing.
-2. **Ranking.** Each measure's z against the lobby (positive is better). An area's score is its worst measure's
+2. **Ranking.** Each measure's z against the lobby (positive is better), held back by how steady it is (below). An area's score is its worst proven measure's
    gap plus 0.3 of the next, times the area's weight. Up to three areas with a measure at z ≤ −1.5 are
    **Recommended**; an area with a measure at z ≥ 2 and none at z ≤ −1.5 is a **Strength**. Ranked and solo/duo
    matches are used by default when the player has any. A gap under a tenth of the lobby's value, or under 3 points for
@@ -37,11 +37,38 @@ areas and measures of `focus.ts`. What the measures cover and what the lessons t
    uncertainty.
 4. **Verdict.** Rates use the binomial spread at the baseline rate; means use the spread of one match's value
    across the matches before the focus. A measure needs about 60 % of its minimum count before it is judged. The
-   area's verdict sums the measures' z over √k: improving at ≥ 1.5, getting worse at ≤ −1.5, and never against the
+   area's verdict sums the proven measures' z over √k: improving at ≥ 2, getting worse at ≤ −2, and never against the
    direction of the headline number. A measure added after the focus was chosen starts from the rounds before it.
 
 5. **Context.** A measure marked `context` is shown but never ranked, never in a verdict and lists no moments. Cameras at
    round start is one: a note, not a fault.
+
+**Nobody has to choose.** While the player has not, the app picks the first recommended area (`store/autofocus.ts`, `auto`)
+and Home opens with it: one line to hold on to, the number behind it, a moment that shows it, and up to three other areas
+that are behind ("Also worth an eye"). The player can switch at any time. A focus the app picked moves on by itself after 8
+matches when it has improved, or after 20 when another area is clearly behind; one the player chose never does.
+"Let the app choose" gives it back. The notification after a match says how the focus went and what to hold on to next.
+
+## Advice that holds up
+
+A gap to the lobby is advice only when it is the player's own and not luck (`store/steady.ts`, 2026-12-24). Every player's
+matches were split in two and the halves compared (421 pros), and the rounds of single matches likewise (1,031 player-matches
+of ranked and unranked). That gives each measure the count at which half of the difference between players is real: 10 deaths
+for dying with gadgets left, 40 fights for crosshair height, 142 for the first bullet, 450 rounds for early deaths for nothing.
+Between the two samples the middle is taken: pros are too alike, and one match is too much the same situation.
+
+- **Ranking and "better / worse than the lobby":** z times √(n / (n + that count)).
+- **A focus's progress:** the player is measured against what their old number says about them (pulled towards the lobby by
+  the same share, with its own uncertainty), not against the number itself. An area is picked when it looks worst, and part of that goes
+  away by itself: over 194 pros who chose nothing, the old way called 14 % "improving", this one 4 %.
+- **Not the headline:** habits that do not go with winning in ranked rounds never put an area first. They are still shown and
+  taught. In 2,901 attack rounds with a fight, those with a drone look before it were won 39 % of the time, the others 49 %;
+  drones near the entry 42 % and 47 %; deaths with and without a gadget left 31 % and 31 %. (Rounds in which a
+  drone comes first are also slower ones, so this does not say droning is bad.)
+- **What it does not fix:** split in half, 47 % of pros get the same first area from both halves (24 % by chance), and 81 % share one.
+  A new focus is a good guess, not a diagnosis.
+
+One match is told in counts ("1 of 3"), not percentages.
 
 ## Lessons
 

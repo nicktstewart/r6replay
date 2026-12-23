@@ -42,6 +42,20 @@ export type IndexState = StoredState<Index>;
 export type EngineState = { kind: 'program' } | { kind: 'wasm' };
 export const ENGINE: Moves<EngineState> = { program: ['wasm'], wasm: [] };
 
+/** Who picked the player's focus: nobody yet, the app, or the player. */
+export type FocusKind = 'none' | 'auto' | 'chosen';
+export const FOCUS: Record<FocusKind, readonly FocusKind[]> = { none: ['auto', 'chosen'], auto: ['auto', 'chosen'], chosen: ['chosen', 'none'] };
+/** Matches after which a focus the app picked may move on: once it has improved, or when it has not moved at all. */
+export const FOCUS_MIN = 8, FOCUS_MAX = 20;
+/** Whether the app picks a focus now. `behind`: any area is clearly behind; `still`: this one is; `other`: another is. */
+export function focusMove(kind: FocusKind, x: { matches: number; improved: boolean; behind: boolean; still: boolean; other: boolean }): 'keep' | 'pick' {
+  if (kind === 'chosen') return 'keep';
+  if (kind === 'none') return x.behind ? 'pick' : 'keep';
+  if (!x.other) return 'keep';
+  if (!x.matches) return x.still ? 'keep' : 'pick'; // nothing is lost: no match was played with it
+  return x.matches >= FOCUS_MAX || (x.improved && x.matches >= FOCUS_MIN) ? 'pick' : 'keep';
+}
+
 // ---------- jobs the user starts ----------
 
 /** Building the 3D maps. `ours` is false for a build another window (or this one before a reload) started. */
@@ -172,7 +186,7 @@ export function rigOf(camera: 'orbit' | 'follow' | 'eyes' | 'drone' | 'top', mod
 /** Every table, with the state it starts in and the ones it may end in. */
 export const ALL: Record<string, { first: string; moves: Record<string, readonly string[]>; ends?: string[] }> = {
   scan: { first: 'starting', moves: SCAN }, played: { first: 'none', moves: PLAYED }, upkeep: { first: 'idle', moves: UPKEEP },
-  sight: { first: 'idle', moves: SIGHT }, stored: { first: 'unread', moves: STORED, ends: ['ready'] }, engine: { first: 'program', moves: ENGINE, ends: ['wasm'] },
+  sight: { first: 'idle', moves: SIGHT }, focus: { first: 'none', moves: FOCUS }, stored: { first: 'unread', moves: STORED, ends: ['ready'] }, engine: { first: 'program', moves: ENGINE, ends: ['wasm'] },
   mapsBuild: { first: 'idle', moves: MAPS_BUILD }, import: { first: 'idle', moves: IMPORT }, export: { first: 'ready', moves: EXPORT },
   update: { first: 'none', moves: UPDATE }, switch: { first: 'reading', moves: SWITCH }, handover: { first: 'none', moves: HANDOVER },
   load: { first: 'queued', moves: LOAD, ends: ['done', 'failed'] }, stage: { first: 'empty', moves: STAGE }, play: { first: 'paused', moves: PLAY },

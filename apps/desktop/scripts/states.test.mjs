@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Machine } from '../src/machine.ts';
-import { ALL, drag, POINTER, press, rigOf } from '../src/states.ts';
+import { ALL, drag, FOCUS_MAX, FOCUS_MIN, focusMove, POINTER, press, rigOf } from '../src/states.ts';
 
 for (const [name, { first, moves, ends = [] }] of Object.entries(ALL)) {
   test(`${name}: every state can be reached, and only the last ones have no way out`, () => {
@@ -25,6 +25,20 @@ test('a move that is not in the table changes nothing and tells nobody', (t) => 
   assert.equal(said.mock.callCount(), 1);
   assert.equal(m.to({ kind: 'on' }), true);
   assert.equal(told, 1);
+});
+
+test('the app picks a focus only while the player has not, and does not hop between areas', () => {
+  const x = { matches: 0, improved: false, behind: true, still: true, other: true };
+  assert.equal(focusMove('none', x), 'pick');
+  assert.equal(focusMove('none', { ...x, behind: false, other: false }), 'keep');
+  assert.equal(focusMove('chosen', { ...x, matches: 99, improved: true }), 'keep');
+  assert.equal(focusMove('auto', x), 'keep');
+  assert.equal(focusMove('auto', { ...x, still: false }), 'pick');
+  assert.equal(focusMove('auto', { ...x, still: false, matches: 1 }), 'keep');
+  assert.equal(focusMove('auto', { ...x, improved: true, matches: FOCUS_MIN - 1 }), 'keep');
+  assert.equal(focusMove('auto', { ...x, improved: true, matches: FOCUS_MIN }), 'pick');
+  assert.equal(focusMove('auto', { ...x, matches: FOCUS_MAX }), 'pick');
+  assert.equal(focusMove('auto', { ...x, matches: FOCUS_MAX, other: false }), 'keep');
 });
 
 test('a press is a click until it has moved over 4 px, and stays a drag when it comes back', () => {

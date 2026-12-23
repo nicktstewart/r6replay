@@ -1,3 +1,6 @@
+Home opens with one thing to work on: a line to remember, your number, and a moment that shows it. The app picks it for you, and you can change it whenever you like. Other areas to watch are listed below it.
+Better advice. Every number was tested for whether it says something about you or is only luck, and for whether it goes with winning. The unsure ones no longer lead, and "improving" is harder to earn.
+The message after a match says how your focus went and what to hold on to next. Single matches show counts (1 of 3) instead of percentages.
 Planting and disabling have their own stance in 3D: down on one knee over the open defuser, or holding the tablet. The defuser lies where it was planted, and no longer stays on the floor while somebody carries it.
 Grim's bees take the colour of his team. Smoke's gas is always yellow.
 Every hit in 700 pro rounds now has a named cause: Airjabs, shots through a floor, grenades that hit you, poison and fire are told apart. In Team Deathmatch, players who join late have their own damage and deaths.

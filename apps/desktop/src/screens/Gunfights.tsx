@@ -1,6 +1,7 @@
 // The Gunfights tab of Stats: the player's duel numbers against the lobby and pros (store/gunfights.ts),
 // drawn as scales so the three values can be compared at a glance, each with a plain explanation. What to work on is
 // in the Overview tab and My focus, from the same measures.
+import { steadyZ } from '../store/steady';
 import { useMemo } from 'react';
 import { t } from '../i18n';
 import type { Row } from '../store/coach';
@@ -20,7 +21,7 @@ function domain(m: GunMetric, g: GunStat): number {
 const pos = (v: number, max: number) => (Number.isFinite(v) ? Math.min(100, Math.max(0, (v / max) * 100)) : null);
 
 /** good > 0: better than the lobby, in z (positive whatever the metric's direction). */
-const goodness = (m: GunMetric, g: GunStat) => (m.better === 'none' ? 0 : m.better === 'high' ? g.z : -g.z);
+const goodness = (m: GunMetric, g: GunStat) => (m.better === 'none' ? 0 : steadyZ(m.id, m.better === 'high' ? g.z : -g.z, g.duels));
 
 export function Scale({ you, lobby, pros, max, good, label, title, mid }: {
   you: number; lobby: number; pros?: number; max: number; good: number; label: (v: number) => string; title: string; mid?: number;

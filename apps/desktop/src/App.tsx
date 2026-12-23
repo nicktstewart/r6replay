@@ -8,6 +8,7 @@ import { ImproveScreen } from './screens/Improve';
 import { SettingsScreen } from './screens/Settings';
 import { DEFAULT_FILTER, proRows, select } from './store/coach';
 import { evaluate, fmtMeasure } from './store/focus';
+import { focusLine, useAutoFocus } from './store/autofocus';
 import { duels, gunStat, gunStrengths, GUN_METRICS } from './store/gunfights';
 import { installCloseToTray, notifyMatch } from './store/background';
 import { lastMatch } from './store/home';
@@ -47,8 +48,11 @@ async function tellAboutMatch(key: string, go: Ctx['go']) {
   const last = lastMatch(sel.subject, sel.matches);
   if (!last || last.match.key !== key) return;
   const head = `${mapName(last.match.map)} ${last.won}–${last.lost}, ${t('Rating')} ${last.rating.toFixed(2)}`;
+  // the focus first: how it went and what to hold on to; without one, what stood out
+  const line = focusLine(me.focus, last.rows);
   const f = last.findings.find((x) => x.kind === 'bad') ?? last.findings[0];
-  const body = f ? `${f.kind === 'good' ? '▲' : '▼'} ${t(f.m.label)}: ${fmtMeasure(f.m, f.now)} (${t('this match, usually {v}', { v: fmtMeasure(f.m, f.usual) })})`
+  const body = line ? `${line.value ? `${t('{label}: {v} (before: {b})', { label: line.label, v: line.value, b: line.before })}\n` : ''}${t('Next match')}: ${line.cue}`
+    : f ? `${f.kind === 'good' ? '▲' : '▼'} ${t(f.m.label)}: ${fmtMeasure(f.m, f.now)} (${t('this match, usually {v}', { v: fmtMeasure(f.m, f.usual) })})`
     : t('Nothing unusual. Open R6 Replay for the details.');
   toast({ title: head, body, icon: 'bolt', tone: last.win === false ? 'bad' : last.win ? 'good' : 'info', action: { label: t('Debrief'), run: () => go('match', { match: { space: 'mine', key } }) } }, 20000);
   await notifyMatch(head, body);
@@ -124,6 +128,7 @@ export function App() {
   const ctx: Ctx = useMemo(() => ({ go, back, coachMatch: place.match }), [go, back, place.match]);
 
   const told = useRef(new Set<string>());
+  useAutoFocus(mine, tier1, me, libRev, watch.scan.kind === 'waiting');
   useEffect(() => onMatchesOver((keys) => { for (const k of keys) if (!told.current.has(k)) { told.current.add(k); void tellAboutMatch(k, go); } }), [go]);
 
   // keyboard: Ctrl+K the palette, Ctrl+B the sidebar, Ctrl+1–6 the screens, Alt+Left back; the mouse's back button too

@@ -7,6 +7,7 @@
 // Self-contained apart from type imports, like coach.ts.
 import { HABIT_FACTS, HEAR_FACTS, PLANT_FACTS, type DuelFact } from './facts';
 import { idOf, memo, type Row } from './coach';
+import { steadyZ } from './steady';
 
 /** A pro gun gets its own comparison from this many pro duels with it. */
 export const PRO_GUN_MIN = 300;
@@ -207,6 +208,6 @@ export const LIKELY_Z = 1.5;
  * app gives one set of advice. */
 export function gunStrengths(subject: Duel[], lobby: Duel[], pros: Duel[]): { m: GunMetric; g: GunStat }[] {
   return memo(subject, `strengths:${idOf(lobby)}:${idOf(pros)}`, () => GUN_METRICS.filter((m) => m.better !== 'none').map((m) => ({ m, g: gunStat(subject, lobby, pros, m) }))
-    .map((x) => ({ ...x, good: x.m.better === 'high' ? x.g.z : -x.g.z })).filter((x) => x.g.duels >= GUNFIGHT_MIN && x.good >= CLEAR_Z)
+    .map((x) => ({ ...x, good: x.m.better === 'high' ? x.g.z : -x.g.z })).map((x) => ({ ...x, good: steadyZ(x.m.id, x.good, x.g.duels) })).filter((x) => x.g.duels >= GUNFIGHT_MIN && x.good >= CLEAR_Z)
     .sort((a, b) => b.good - a.good).slice(0, 5));
 }
