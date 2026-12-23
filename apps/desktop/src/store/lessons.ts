@@ -11,6 +11,12 @@ export type Lesson = {
 };
 export const COACHES = 26;
 
+/** Where raw aim is trained: the task Aimlabs itself recommends for one-taps in Siege (docs/COACHING.md "Raw aim"). */
+export const AIM_DRILL = {
+  name: 'Siege Six Shot 1.5x',
+  url: 'https://go.aimlab.gg/v1/redirects?link=aimlab%3a%2f%2fworkshop%3fid%3d2786533833&link=steam%3a%2f%2frungameid%2f714010',
+};
+
 export const LESSONS: Record<AreaId, Lesson> = {
   gunfights: {
     coaches: 14,
@@ -20,7 +26,6 @@ export const LESSONS: Record<AreaId, Lesson> = {
       { do: 'Clear a room edge by edge: door frame, window, desk. Rest the crosshair where a head would appear, not on the empty wall between.', see: 'height' },
       { do: 'Move your aim to the next angle before your body gets there.', see: 'preAim' },
       { do: 'Know where they are? Start shooting just before you see them, in a short burst at head height.', see: 'prefireHit' },
-      { do: 'Stop, then shoot. The first bullet matters most.', see: 'firstBullet' },
     ],
   },
   angles: {
@@ -200,7 +205,6 @@ export const CUES: Record<string, string> = {
   height: 'Crosshair at head height, always.',
   preAim: 'Aim at the next angle before you get there.',
   reaction: 'Be ready to shoot before you see them.',
-  firstBullet: 'Stop, then shoot: make the first bullet count.',
   prefireHit: 'Pre-fire only where you know they are.',
   lowView: 'Eyes up: walk with your crosshair at head height.',
   exposed: 'One enemy at a time.',

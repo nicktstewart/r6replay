@@ -5,6 +5,7 @@ import { memo, type Row } from './coach';
 import type { Side } from './facts';
 import { AREAS, type Area, type Measure } from './focus';
 import { byMatch, rating } from './home';
+import { rawAim } from './steady';
 
 export type SiteHabit = { m: Measure; area: Area; now: number; usual: number; n: number; good: number };
 export type Site = {
@@ -53,7 +54,7 @@ export function sites(rows: Row[]): Site[] {
         // the habits, by how much their area decides rounds, on the same scale as the result
         const w = habits.reduce((s, h) => s + h.area.weight, 0);
         const how = w ? habits.reduce((s, h) => s + Math.max(-1.5, Math.min(1.5, h.good / Math.sqrt(h.n))) * h.area.weight, 0) / w : 0;
-        const worst = habits.filter((h) => h.good <= -1.3).sort((a, b) => a.good * a.area.weight - b.good * b.area.weight)[0] ?? null;
+        const worst = habits.filter((h) => h.good <= -1.3 && !rawAim(h.m.id)).sort((a, b) => a.good * a.area.weight - b.good * b.area.weight)[0] ?? null;
         out.push({ map: g[0].rf.map, site: g[0].rf.site, side, rounds: g.length, matches: byMatch(g).size, rating: rating(g), usual: rating(all), score: (0.5 * result + 0.5 * how) * (g.length / (g.length + SITE_HALF)), worst, rows: g });
       }
     }

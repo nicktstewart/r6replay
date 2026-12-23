@@ -9,7 +9,7 @@ import { idOf, memo, METRIC, stat, zScore, type Row } from './coach';
 import { PLANT_FACTS, type CoachEvent } from './facts';
 import { duels, engaged, GUN_METRIC, gunStat, type Duel } from './gunfights';
 import { CUES, TEACH } from './lessons';
-import { halfOf, steadiness, steadyZ, unproven } from './steady';
+import { halfOf, rawAim, steadiness, steadyZ, unproven } from './steady';
 
 export type AreaId = 'angles' | 'trading' | 'fights' | 'gunfights' | 'info' | 'utility' | 'roaming' | 'attack' | 'clutch' | 'after' | 'predict' | 'impact';
 
@@ -259,10 +259,10 @@ const clutchOne = sightRate('clutchOne', 'Clutch fights against two at once', 'O
 
 export const AREAS: Area[] = [
   {
-    id: 'gunfights', label: 'Crosshair and aim', weight: 1.0, tier: { low: 1.3, high: 0.9 }, cue: 'Crosshair at head height, always.',
+    id: 'gunfights', label: 'Crosshair placement', weight: 1.0, tier: { low: 1.3, high: 0.9 }, cue: 'Crosshair at head height, always.',
     plain: 'Having the crosshair at head height and on the angle before the enemy is there, so that seeing them and shooting are one motion.',
-    todo: 'Keep your crosshair at head height on the edge of each angle you clear, and stop moving before your first shot.',
-    practice: 'Shooting range, 10 minutes before you queue: one tap per target only once the crosshair is still on the head, then 5 bursts of 5 at 20 m.',
+    todo: 'Keep your crosshair at head height on the edge of each angle you clear, with your gun up before you come round the corner.',
+    practice: 'Custom game, 5 minutes: walk through a map holding the crosshair at head height on every door and window edge before you look past it.',
     measures: [
       gun('height', undefined, undefined, 'Crosshair well below head height'),
       gun('preAim', undefined, undefined, 'Crosshair far off before shooting'),
@@ -513,7 +513,7 @@ export type Focus = {
   /** picked by the app because the player had not chosen one; it may move on by itself (states.ts focusMove) */
   auto?: boolean;
 };
-export const leadOf = (f: { area: AreaId; lead?: string }): Measure | undefined => { const m = AREA.get(f.area)?.measures; return m?.find((x) => x.id === f.lead) ?? m?.[0]; };
+export const leadOf = (f: { area: AreaId; lead?: string }): Measure | undefined => { const m = AREA.get(f.area)?.measures; return m?.find((x) => x.id === f.lead && !rawAim(x.id)) ?? m?.[0]; };
 export type FocusDone = Focus & { until: string; final: Record<string, MeasureValue> };
 
 export function baselineOf(area: Area, rows: Row[]): Record<string, MeasureValue> {

@@ -7,6 +7,7 @@ import { DEFAULT_FILTER, proRows, select, type Selection } from './coach';
 import { baselineOf, evaluate, fmtMatch, fmtMeasure, cueOf, leadOf, progress, type AreaResult, type Focus, type Progress } from './focus';
 import type { Index } from './library';
 import { setFocus, type Person } from './profiles';
+import { rawAim } from './steady';
 
 /** What the focus is judged on: the player's ranked matches, or every match while they have none. */
 export function focusRows(mine: Index | null | undefined, tier1: Index | null | undefined, person: Person | undefined): Selection | null {
@@ -29,6 +30,8 @@ export const finalOf = (p: Progress | null) => (p ? Object.fromEntries(p.changes
 /** The area to put in place of the player's focus now, or null to leave it. */
 export function nextFocus(person: Person, areas: AreaResult[], p: Progress | null): AreaResult | null {
   const f = person.focus, behind = areas.filter((a) => a.tag === 'recommended');
+  // picked for raw aim by a version before 0.6.1: pick again, whatever comes first now
+  if (f?.auto && rawAim(f.lead)) return behind[0] ?? alsoBehind(areas)[0] ?? null;
   const move = focusMove(kindOf(f), {
     matches: p?.matches ?? 0, improved: p?.verdict === 'better',
     behind: behind.length > 0, still: behind.some((a) => a.area.id === f?.area), other: behind.some((a) => a.area.id !== f?.area),

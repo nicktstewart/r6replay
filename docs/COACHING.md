@@ -65,6 +65,12 @@ Between the two samples the middle is taken: pros are too alike, and one match i
   taught. In 2,901 attack rounds with a fight, those with a drone look before it were won 39 % of the time, the others 49 %;
   drones near the entry 42 % and 47 %; deaths with and without a gadget left 31 % and 31 %. (Rounds in which a
   drone comes first are also slower ones, so this does not say droning is bad.)
+- **Raw aim** (the founder's call, 2026-12-23): whether the first bullet hits is mouse control, which an aim trainer teaches better
+  than matches do. It is shown under the steps of Crosshair placement with a link to one Aimlabs task (`AIM_DRILL`: Siege Six
+  Shot 1.5x, which Aimlabs recommends for one-taps in Siege), and it is never the reason for a focus, a finding or a weak site
+  (`rawAim` in `store/steady.ts`). Where the crosshair was before the shot is game sense and is coached. First bullets count only
+  when the enemy was in sight; a fight without sight data (no 3D level) is left out, as it could be a pre-fire. Siege does not
+  punish shooting on the move the way Counter-Strike does, so no advice tells the player to stop before shooting.
 - **After death and the quiet side** (2026-12-23; 5,946 rounds of organised play, nearly all Y10S3 to Y11S4, and 598 ranked), each against rounds in the
   same state (players left on both sides, planted or not, 30 s of the clock), in points of rounds won:
 

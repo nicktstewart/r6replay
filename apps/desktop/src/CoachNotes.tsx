@@ -1,10 +1,12 @@
 // The coach's words on the screens: the lesson of a match, its notes round by round (store/notes.ts), and the steps of
 // a focus area with the player's own number beside each (store/lessons.ts).
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { t } from './i18n';
 import type { Row } from './store/coach';
 import { AREA, fmtMeasure, LIKELY, type AreaId, type AreaResult, type Moment } from './store/focus';
-import { COACHES, LESSONS } from './store/lessons';
+import { AIM_DRILL, COACHES, LESSONS } from './store/lessons';
 import type { MatchLesson, Note, RoundNotes } from './store/notes';
+import { rawAim } from './store/steady';
 import { Icon, mmss } from './ui';
 
 type Open = (row: Row, at: number | null) => void;
@@ -72,5 +74,6 @@ export function LessonSteps({ res }: { res: AreaResult }) {
           <span>{r.enough ? <><b className={cls}>{fmtMeasure(r.m, r.me.v)}</b> <span className="muted small">{t('lobby {v}', { v: fmtMeasure(r.m, r.lobby) })}</span></> : <span className="muted small">{t('too little data yet')}</span>}</span></span>
           : <span className="lstep-num muted small">{t('Replays do not show this one')}</span>}</li>;
     })}</ol>
+    {res.results.filter((r) => rawAim(r.m.id) && r.enough).map((r) => <p key={r.m.id} className="small lsteps-aim"><b>{t('Aim itself')}</b> {t('{label}: {v}, lobby {l}. That is for an aim trainer, not for matches.', { label: t(r.m.label), v: fmtMeasure(r.m, r.me.v), l: fmtMeasure(r.m, r.lobby) })} <button className="link" onClick={() => void openUrl(AIM_DRILL.url)}>{t('Open {task} in Aimlabs', { task: AIM_DRILL.name })}</button></p>)}
   </div>;
 }

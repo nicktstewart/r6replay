@@ -33,4 +33,9 @@ export const steadyZ = (id: string, z: number, n: number) => z * Math.sqrt(stead
 /** Habits coaches teach that do not go with winning by themselves in ranked rounds: shown and taught, but never the reason
  * an area becomes the focus. */
 const UNPROVEN = new Set(['drone', 'entryDrone', 'droneLeft', 'camStart', 'gadgetFirst', 'unused', 'stillSwung', 'inside', 'back', 'quietSide']);
-export const unproven = (id: string) => UNPROVEN.has(id);
+/** Mouse control, which an aim trainer teaches and a coach does not (the founder's call): shown with a drill, never the
+ * reason for a focus, a finding or a weak site. */
+const RAW_AIM = new Set(['firstBullet']);
+export const rawAim = (id: string | undefined) => !!id && RAW_AIM.has(id);
+/** Never the reason for a focus. */
+export const unproven = (id: string) => UNPROVEN.has(id) || RAW_AIM.has(id);

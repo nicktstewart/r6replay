@@ -520,6 +520,7 @@ li.fresh .mrow { background: var(--row-on); }
 .moment .icon { flex: none; } .rnotes .moment { align-items: flex-start; } .rnotes .moment .icon { margin-top: 2px; }
 .moment .icon.ok { color: var(--good); } .moment .icon.bad { color: var(--bad); } .moment .icon.warn { color: var(--warn); }
 .lsteps { display: grid; gap: 12px; } .lsteps p { margin: 0; max-width: 90ch; }
+.lsteps-aim { padding-top: 10px; border-top: 1px solid var(--rule); }
 .lsteps ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .lsteps li { counter-increment: step; display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(170px, 230px); gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--rule); align-items: baseline; }
 .lsteps li::before { content: counter(step); color: var(--brand); font: 660 16px var(--display); }
