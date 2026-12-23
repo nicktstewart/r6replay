@@ -1233,6 +1233,17 @@ export class View3D {
       const near = !eyes && this.camera.position.distanceTo(f.eye) < 1.5;
       fig.body.fade(near ? 0.25 : 1);
     }
+    // the same for anyone standing between the camera and the player (who revives them, say)
+    if (!eyes) {
+      const cam = this.camera.position, way = f.eye.clone().sub(cam), long = Math.max(0.01, way.length()), p = new THREE.Vector3();
+      way.divideScalar(long);
+      for (const other of this.players.values()) {
+        if (other === fig || !other.group.visible || other.dead) continue;
+        p.copy(other.group.position).add(other.body.chest);
+        const along = Math.min(long, Math.max(0, p.clone().sub(cam).dot(way)));
+        if (along < long - 0.05 && p.distanceTo(cam.clone().addScaledVector(way, along)) < 0.75) other.body.fade(0.2);
+      }
+    }
     return this.camPos.distanceToSquared(pos) > 1e-5 || this.camTarget.distanceToSquared(target) > 1e-5;
   }
 
