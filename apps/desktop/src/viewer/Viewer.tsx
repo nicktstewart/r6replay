@@ -12,7 +12,7 @@ import { droppedFiles, fileSources, useViewer, viewer } from './session';
 import { SoundCompass } from './SoundCompass';
 import { Stage3D } from './Stage3D';
 import { VideoMenu, VideoPane } from './VideoPane';
-import { addFile, VIDEO } from './recording/files';
+import { addFile, folder as videoFolder, VIDEO } from './recording/files';
 import { useRecording } from './recording/recording';
 import { CAMERAS, type Camera, type Ui3D } from './three/api';
 import type { View3D } from './three/View3D';
@@ -103,7 +103,7 @@ export function Viewer({ title }: { title?: string | null }) {
         <Pop label={t('Layers')}><LayersMenu S={S} is3d={is3d} /></Pop>
       </div>}
       {S && <div className="rv-bar rv-bar-right">
-        {rec.state.rec && !rec.shown ? <button className="rv-btn" title={t('Your recording of this round, next to the map')} onClick={() => rec.show(true)}><Icon name="video" size={15} />{t('Your video')}</button>
+        {!rec.state.rec && !videoFolder() ? null : rec.state.rec && !rec.shown ? <button className="rv-btn" title={t('Your recording of this round, next to the map')} onClick={() => rec.show(true)}><Icon name="video" size={15} />{t('Your video')}</button>
           : <Pop label={<><Icon name="video" size={15} />{t('Your video')}</>} title={t('Your recording of this round, next to the map')} align="right"><VideoMenu /></Pop>}
         {!WEB && <div className="seg" role="group" aria-label={t('View')}>
           <button aria-pressed={!is3d} onClick={() => viewer.setMode('2d')}>2D</button>

@@ -1,6 +1,6 @@
 [package]
 name = "r6replay-desktop"
-version = "0.4.0"
+version = "0.4.1"
 description = "r6replay desktop: watches your Siege replays, coaches from them, and opens rounds in 2D and 3D"
 license = "AGPL-3.0-or-later"
 edition = "2021"

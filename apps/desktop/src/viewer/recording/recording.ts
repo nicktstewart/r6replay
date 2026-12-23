@@ -47,7 +47,7 @@ const CLOCK = 5;
 
 class Recordings {
   state: State = { status: 'none', rec: null, note: '' };
-  shown = get(OPEN_KEY) !== '0';
+  shown = get(OPEN_KEY) === '1'; // closed until the user opens it
   volume = (() => { const v = Number(get(VOLUME_KEY) ?? 0.7); return v >= 0 && v <= 1 ? v : 0.7; })();
   private subs = new Set<() => void>();
   version = 0;

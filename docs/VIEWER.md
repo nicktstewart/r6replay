@@ -138,6 +138,14 @@ finds 94 % of the open points and wrongly opens 14 % of the closed ones; the old
 - `V` cycles cameras. **See through** shows players behind walls as outlines. With a level, **Floor plan** lays the
   plan under it. **Map model…** loads a `.glb` from disk (kept in the window's storage for that map).
 
+## Who looks through what
+
+Follow and Eyes go to the camera or drone the followed player is on (`views` in r6-dissect's export). Recordings start
+with the attackers on their drones already, which exports made before December 23, 2026 leave out; older ones have no
+views at all. `viewer/views.ts` fills those from the drones' own movement: in the preparation phase the owner's last
+moving drone (right 95 % of the time), later only while the player is on a drone or camera and one of their drones
+moves (97 %). The 2D card says when it was worked out. Rounds whose recording is still in the game's folder are read again.
+
 ## Sound
 
 `viewer/sounds.ts` turns the replay's sounds into steps, shots, explosions and breaking barricades with a place and a
@@ -150,6 +158,9 @@ Only the two step distances are measured; the rest are estimates. Walls are not 
   Nothing is taken from the game. Silent above 2×.
 
 ## Your recording
+
+Optional and closed by default: the button only appears once a recordings folder is chosen in Settings, or a video is
+dropped on the viewer.
 
 A recording (OBS, ShadowPlay…) of the round can play beside the map (`viewer/recording/`, `VideoPane.tsx`).
 

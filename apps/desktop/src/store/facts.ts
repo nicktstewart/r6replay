@@ -5,7 +5,7 @@
 // (scripts/build-tier1-pack.mjs) imports this file directly with Node's type stripping.
 
 /** Bump when a fact's definition changes: stored rounds then get their facts again from their stored export. */
-export const FACTS_VERSION = 10;
+export const FACTS_VERSION = 11;
 /** From this version rounds say what players could hear (footsteps, docs/COACHING.md "Hearing"). */
 export const HEAR_FACTS = 10;
 /** From this version the plant's time is right (before it, every plant read as the start of prep, and with it late
@@ -819,7 +819,8 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
   const looks = actions.filter((x) => x.action === 'observe' && x.source === 'hud');
   const droneList = ((r.entities ?? []) as Any[]).filter((e) => e.type === 'drone' || e.type === 'drone (action)');
   /** when a drone was first in the world (one still in the pocket can already have a record) */
-  const outAt = (e: Any): number => eTime(e.placed) ?? eTime(e.samples?.[0]) ?? eTime(e.spawned) ?? 99;
+  // (older exports gave some preparation drones a late placed time: one that drove before was out before)
+  const outAt = (e: Any): number => Math.min(eTime(e.placed) ?? eTime(e.spawned) ?? 99, eTime(e.samples?.[0]) ?? 99);
   const spots = ((r.pings ?? []) as Any[]).filter((p) => p.kind === 'spotted' && !p.cleared && typeof p.time === 'number');
   const plants = ((r.defuserActions ?? []) as Any[]).filter((a) => a.kind === 'plant' && eTime(a.start) !== null);
   const killsOf = (n: string, a: number, b: number) => c.enemy.some((x) => { const t = x.k === n ? c.timeOf(x.tick) : -99; return t >= a && t <= b; });

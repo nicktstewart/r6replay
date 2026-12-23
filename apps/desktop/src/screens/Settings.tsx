@@ -37,7 +37,7 @@ export function BackgroundOptions() {
 function Recordings() {
   const [dir, setDir] = useState(folder);
   return <div>
-    <p className="muted">{t('If you record your games (OBS, ShadowPlay and the like), choose the folder: each round then plays your recording next to the map, in step with it. Videos are only read, never copied or uploaded.')}</p>
+    <p className="muted">{t('If you record your games (OBS, ShadowPlay and the like), choose the folder. The viewer then gets a “Your video” button that plays your recording next to the map, in step with the round: your own screen and sound beside where everyone really was. Optional. Videos are only read, never copied or uploaded.')}</p>
     {dir && <ul className="paths"><li><code>{dir}</code> <button className="link danger" onClick={() => { setFolder(null); setDir(null); }}>{t('Forget')}</button></li></ul>}
     <div className="actions"><button className="ghost" onClick={() => void pickFolder().then((p) => { if (p) setDir(p); })}>{t(dir ? 'Change folder…' : 'Choose your recordings folder…')}</button></div>
   </div>;

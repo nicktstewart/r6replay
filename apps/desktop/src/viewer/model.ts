@@ -4,6 +4,7 @@
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
 import { knownMap } from '../mapNames';
 import { gadgetName } from './gadgets';
+import { inferViews, wrongTicks } from './views';
 import { buildSounds, type Sound } from './sounds';
 /* The export is wide and changes with r6-dissect's format (docs/format in r6-dissect): read it loosely. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -63,7 +64,9 @@ type Span = { t0: number; t1: number };
 /** A stretch in which a player looks through a camera or drone (r6-dissect's `views`). `pos`: where a camera of the map
  * stands; `gadget`: the drone or camera gadget otherwise. `rest`: heading and tilt before the player turns it (degrees),
  * null for drones, which look where they face; `guess`: that heading is not known. `look`: time, degrees to add. */
-export type View = Span & { tool: string; pos: Pos | null; gadget: Gadget | null; rest: [number, number] | null; guess: boolean; look: [number, number, number][] };
+export type View = Span & { tool: string; pos: Pos | null; gadget: Gadget | null; rest: [number, number] | null; guess: boolean; look: [number, number, number][];
+  /** worked out from the drone's own movement, not in the export (views.ts) */
+  inferred?: boolean };
 export type Ev = {
   kind: 'kill' | 'down' | 'revive' | 'gadget' | 'defuser'; t: number; actor: string; target?: string; weapon?: string; headshot?: boolean;
   credited?: string; from?: string; sub?: string; item?: string; position?: Raw; hitZone?: string; hitSide?: string; hitDamage?: string;
@@ -311,6 +314,7 @@ function buildGadgets(round: Raw): Gadget[] {
   // boards go when the game marks them collapsed (enough hits, a blast, someone vaulting through): in 120 rounds 861 of
   // 887 crossings of a barricade came after that, and the replay removes the object itself for only 1 in 20
   const collapsed = new Map<string, number>((round.cutObjects || []).filter((o: Raw) => o.collapsed).map((o: Raw) => [String(o.object), o.collapsed.time]));
+  const wrong = wrongTicks(round), opening = Math.min(...(round.movement || []).map((m: Raw) => m.samples?.[0]?.time ?? Infinity));
   for (const e of round.entities || []) {
     // r6-dissect names deployable shields after their owner ("Wamai gadget") or not at all: kind 150, set down by
     // its owner's Deployable Shield action within 2 s
@@ -318,7 +322,7 @@ function buildGadgets(round: Raw): Gadget[] {
     const deployable = e.kind === 150 && Number.isFinite(placedAt) && placings.some((x) => x.who === e.owner && Math.abs(x.t - placedAt) < 2);
     // r6-dissect calls Mira's mirror by her name alone: kind 146 (her "Mira effect" is what falls out of the wall)
     const mirror = e.kind === 146 && e.type === 'Mira gadget';
-    const start = (e.placed || e.spawned || {}).time;
+    const start = wrong.has(e.placed?.tick) ? opening : (e.placed || e.spawned || {}).time;
     const doing = using.get(e.owner || e.ownerGuess || '')?.find((a) => start >= a.t0 && start <= a.t1)?.item;
     const type = deployable ? 'Deployable Shield' : mirror ? 'Black Mirror' : e.type ? gadgetName(e.type, e.asset, e.kind, doing) : null;
     if (!type || type === 'dropped weapon') continue;
@@ -391,6 +395,12 @@ export function buildRound(round: Raw, name: string): RoundState {
   const all = players.filter((p) => p.samples.length).flatMap((p) => [p.samples[0].time, p.samples[p.samples.length - 1].time]);
   S.tMin = Math.min(...all);
   S.tMax = Math.max(...all, ...events.map((e) => e.t)); // Team Deathmatch kills run past the tracks
+  // views of the opening start at tick 0: an export with none was made before they were read
+  const complete = S.tMin >= 0 || (round.views || []).some((v: Raw) => v.start?.tick === 0);
+  for (const p of players) {
+    const more = inferViews({ name: p.name, attack: p.side === 'att', views: p.views, observing: p.actions.filter((a) => a.action === 'observe'), deathTime: p.deathTime }, S.gadgets, S.tMin, S.tMax, complete);
+    if (more.length) p.views = [...more, ...p.views].sort((a, b) => a.t0 - b.t0);
+  }
   return S;
 }
 

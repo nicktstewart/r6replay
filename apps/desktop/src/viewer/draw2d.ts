@@ -170,6 +170,7 @@ function viewText(p: Player, at: number): string {
   const text = !owner ? t('watching through a drone or camera')
     : owner === p.name ? (drone ? t('watching through their own drone') : t('watching through their own {gadget}', { gadget: type }))
       : drone ? t("watching through {name}'s drone", { name: owner }) : t("watching through {name}'s {gadget}", { name: owner, gadget: type });
+  if (v.inferred) return `${text} (${t('worked out from its movement')})`;
   return v.guess ? `${text} (${t('which way it points is not certain')})` : text;
 }
 export function doingAt(p: Player, at: number, dead: boolean): string {

@@ -1586,5 +1586,6 @@
   "Played as:": "プレイ人数の割合：",
   "1 map built ({mb} MB)": "1 マップを作成済み（{mb} MB）",
   "Your recordings": "自分の録画",
-  "If you record your games (OBS, ShadowPlay and the like), choose the folder: each round then plays your recording next to the map, in step with it. Videos are only read, never copied or uploaded.": "OBSやShadowPlayなどでプレイを録画している場合は、そのフォルダーを選んでください。各ラウンドで、自分の録画がマップの横に同じ時刻で再生されます。動画は読み取るだけで、コピーもアップロードもしません。"
+  "If you record your games (OBS, ShadowPlay and the like), choose the folder. The viewer then gets a “Your video” button that plays your recording next to the map, in step with the round: your own screen and sound beside where everyone really was. Optional. Videos are only read, never copied or uploaded.": "OBSやShadowPlayなどでプレイを録画している場合は、そのフォルダーを選べます。ビューアーに「自分の録画」ボタンが表示され、自分の画面と音を、全員の実際の位置と並べて同じ時刻で見られます（任意）。動画は読み取るだけで、コピーもアップロードもしません。",
+  "worked out from its movement": "動きから推定"
 }
