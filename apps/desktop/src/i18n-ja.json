@@ -690,6 +690,7 @@
   "spectating a teammate": "味方を観戦中",
   "killed by": "倒したのは",
   "headshot": "ヘッドショット",
+  "bled out after {s} s": "{s}秒後に出血死",
   "dead": "死亡",
   "downed": "ダウン",
   "aiming": "エイム中",

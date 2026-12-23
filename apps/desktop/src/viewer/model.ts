@@ -73,7 +73,7 @@ export type View = Span & { tool: string; pos: Pos | null; gadget: Gadget | null
   /** worked out from the drone's own movement, not in the export (views.ts) */
   inferred?: boolean };
 export type Ev = {
-  kind: 'kill' | 'down' | 'revive' | 'gadget' | 'defuser'; t: number; actor: string; target?: string; weapon?: string; headshot?: boolean;
+  kind: 'kill' | 'down' | 'revive' | 'gadget' | 'defuser'; /** a kill of a downed player nobody finished: seconds they bled */ bled?: number; t: number; actor: string; target?: string; weapon?: string; headshot?: boolean;
   credited?: string; from?: string; sub?: string; item?: string; position?: Raw; hitZone?: string; hitSide?: string; hitDamage?: string;
 };
 export type Gadget = {
@@ -266,6 +266,10 @@ function buildEvents(round: Raw, tickTime: (t: number) => number): Ev[] {
   for (const d of round.deaths || []) {
     if (ev.some((e) => e.kind === 'kill' && e.target === nm(d.username ?? ''))) continue;
     ev.push({ kind: 'kill', t: tickTime(d.tick), actor: '', target: nm(d.username ?? ''), weapon: '', headshot: !!d.hitHead });
+  }
+  for (const h of round.health || []) for (const d of h.downs || []) {
+    const k = d.end === 'bledOut' && ev.find((e) => e.kind === 'kill' && e.target === nm(h.username ?? '') && Math.abs(e.t - tickTime(d.endTick)) < 1);
+    if (k) k.bled = k.t - tickTime(d.tick);
   }
   for (const e of round.timeline || []) {
     if (e.type === 'down' || e.type === 'revive') ev.push({ kind: e.type, t: tickTime(e.tick), actor: e.actor || '', target: e.target || '' });

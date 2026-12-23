@@ -208,6 +208,7 @@ function EventText({ S, e }: { S: RoundState; e: Ev }) {
       const self = e.actor === e.target;
       return <>{N(e.actor)} <span className="ico">{self ? '☠' : '▸'}</span> {self ? null : N(e.target ?? '')}
         {e.weapon ? <span className="muted"> {e.weapon}</span> : null}{e.headshot ? <span className="rv-tag hs">HS</span> : null}
+        {e.bled !== undefined ? <span className="muted"> ({t('bled out after {s} s', { s: Math.round(e.bled) })})</span> : null}
         {tk && !self ? <span className="rv-tag tk">TK</span> : null}{e.credited ? <span className="muted"> ({t('credit {name}', { name: e.credited })})</span> : null}</>;
     }
     case 'down': return e.actor === e.target || !e.actor
@@ -259,7 +260,7 @@ export function PlayerCard({ S, name }: { S: RoundState; name: string }) {
       plural(reloads, '{n} reload', '{n} reloads'), plural(used, '{n} gadget use', '{n} gadget uses')].join(', ')}</div>
     {p.board && <div className="muted small">{t('Round end: {k} K · {d} D · {a} A · {s} score (match totals)', { k: p.board.end.kills, d: p.board.end.deaths, a: p.board.end.assists, s: p.board.end.score })}</div>}
     {kills.map((e, i) => <div key={i} className="small">{fmtT(e.t)} ▸ <Name S={S} n={e.target ?? ''} />{e.weapon ? ` · ${e.weapon}` : ''}{e.headshot ? ' · HS' : ''}</div>)}
-    {st.dead && p.death && <div className="small">{t('Killed')}{k && k.actor ? <> {t('by')} <Name S={S} n={k.actor} /></> : null}{k && k.weapon ? ` · ${k.weapon}` : ''}
+    {st.dead && p.death && <div className="small">{t('Killed')}{k && k.actor ? <> {t('by')} <Name S={S} n={k.actor} /></> : null}{k && k.weapon ? ` · ${k.weapon}` : ''}{k?.bled !== undefined ? ` · ${t('bled out after {s} s', { s: Math.round(k.bled) })}` : ''}
       {p.death.hitRegion ? ` · ${p.death.hitRegion}` : ''}{p.death.hitSide ? ` · ${t('hit from the {side}', { side: p.death.hitSide })}` : ''}</div>}
   </section>;
 }

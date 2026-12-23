@@ -1,3 +1,4 @@
+A player who was downed and bled out is marked that way: who downed them, with what, and how long they lay there.
 Fights with a downed player count once: finishing them, or letting them bleed out, belongs to the fight that downed them. Falls, fire, poison, traps and thrown gadgets are told apart from bullets.
 Steadier when you click fast: changing round, floor plan or map while another is still loading always ends on the last one you chose, and a file that cannot be read no longer leaves the viewer stuck.
 The look line is much closer to where players really look, above all when they stand still and turn. Eyes shows the view from the height the game does, crouched and leaning too.

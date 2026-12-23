@@ -162,6 +162,8 @@ but their numbers should not be sold as proof.
 
 ## Gunfights
 
+A player who was downed and bled out is reviewed at the moment of the down (`bl`: seconds on the ground), not at the death.
+
 Duel numbers from the export's `duels` (r6-dissect): accuracy, first bullet, head hits, crosshair before the first
 shot, shooting and hitting first, caught looking away, aiming down sights, one fight at a time, fights taken hurt.
 Numbers are pooled over duels, not averaged per round. The lobby is compared by weapon class and pros by gun, both

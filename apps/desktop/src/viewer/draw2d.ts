@@ -184,7 +184,7 @@ function playerTip(S: RoundState, p: Player, st: Status, s: At, at: number): Ric
   const lines: Rich[] = [[{ n: p.name }, p.op ? ` · ${p.op}` : '']];
   if (s.dead) {
     const k = S.events.filter((e) => e.kind === 'kill' && e.target === p.name && e.t <= at + 0.5).pop();
-    lines.push(k && k.actor ? [{ m: `${t('killed by')} ` }, { n: k.actor }, { m: `${k.weapon ? ` · ${k.weapon}` : ''}${k.headshot ? ` · ${t('headshot')}` : ''}` }] : [{ m: t('dead') }]);
+    lines.push(k && k.actor ? [{ m: `${t('killed by')} ` }, { n: k.actor }, { m: `${k.weapon ? ` · ${k.weapon}` : ''}${k.headshot ? ` · ${t('headshot')}` : ''}${k.bled !== undefined ? ` · ${t('bled out after {s} s', { s: Math.round(k.bled) })}` : ''}` }] : [{ m: t('dead') }]);
   } else {
     lines.push([{ m: `${Math.round(st.hp)} / ${st.max} HP${st.downed ? ` · ${t('downed')}` : ''}` }]);
     const po = st.posture;

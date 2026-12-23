@@ -13,11 +13,11 @@ export type Watch = (row: Row, at: number | null, follow?: string, eyes?: boolea
 /** The bare facts of a death on one line: the count, the distance, who with what. */
 function facts({ d }: Death): string {
   const count = d.man === 0 ? t('even numbers') : d.man > 0 ? t('{n} up', { n: d.man }) : t('{n} down', { n: -d.man });
-  return [count, t('{n} m away', { n: Math.round(d.dst) }), d.hs ? t('headshot') : ''].filter(Boolean).join(', ');
+  return [count, t('{n} m away', { n: Math.round(d.dst) }), d.hs ? t('headshot') : '', d.bl !== undefined ? t('bled out after {s} s', { s: Math.round(d.bl) }) : ''].filter(Boolean).join(', ');
 }
 
 function DeathRow({ x, onWatch, short }: { x: Death; onWatch: Watch; short?: boolean }) {
-  const { row, d, reasons } = x;
+  const { row, d, reasons } = x, at = row.pf.dt === null ? null : row.pf.dt - (d.bl ?? 0);
   // the one or two that decided it; the small ones lead only when there is nothing else
   const big = reasons.filter((r) => r.weight >= 1.5), main = (big.length ? big : reasons).slice(0, short || !big.length ? 1 : 2);
   const rest = short ? [] : reasons.filter((r) => !main.includes(r));
@@ -29,8 +29,8 @@ function DeathRow({ x, onWatch, short }: { x: Death; onWatch: Watch; short?: boo
       {!short && <p className="muted small">{t('{who} on {op}', { who: d.by, op: d.bo || '?' })}{d.bw ? `, ${d.bw}` : ''}, {facts(x)}{rest.length ? `. ${t('Also')}: ${rest.map((r) => t(r.what, r.values)).join(' ')}` : ''}</p>}
     </div>
     <div className="death-watch">
-      <button className="ghost small" onClick={() => onWatch(row, row.pf.dt, row.pf.u)} title={t('Watch from 3 s before')}><Icon name="play" size={14} />{t('Your side')}</button>
-      <button className="ghost small" onClick={() => onWatch(row, row.pf.dt, d.by, !!d.sg)} title={t('The same moment, following your killer. In 3D you see it through their eyes')}><Icon name="play" size={14} />{t('Killer’s side')}</button>
+      <button className="ghost small" onClick={() => onWatch(row, at, row.pf.u)} title={t('Watch from 3 s before')}><Icon name="play" size={14} />{t('Your side')}</button>
+      <button className="ghost small" onClick={() => onWatch(row, at, d.by, !!d.sg)} title={t('The same moment, following your killer. In 3D you see it through their eyes')}><Icon name="play" size={14} />{t('Killer’s side')}</button>
     </div>
   </li>;
 }

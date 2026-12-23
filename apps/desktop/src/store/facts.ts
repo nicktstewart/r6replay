@@ -100,6 +100,7 @@ export type DeathFact = {
   bo: string;           // their operator
   bw: string;           // their weapon
   hs: boolean;          // a headshot
+  bl?: number;          // downed and bled out after this many seconds: everything here is about the moment of the down
   dst: number;          // metres between the two
   spr: boolean;         // the player was sprinting in the half second before
   st: number;           // stance: 1 standing, 0 crouched, -1 prone
@@ -983,7 +984,8 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
     const kill = c.enemy.find((x) => x.v === n && x.tick === c.deathTick.get(n)) ?? [...c.enemy].reverse().find((x) => x.v === n);
     let dth: DeathFact | undefined, rf = false;
     if (kill && myDeath !== undefined && myDeath >= 0) {
-      const t = myDeath, me = posAt(n, t), him = posAt(kill.k, t);
+      const down = ((r.health ?? []) as Any[]).find((h) => clean(h.username) === n)?.downs?.find((d: Any) => d.end === 'bledOut' && Math.abs(c.timeOf(d.endTick) - myDeath) < 1);
+      const t = down ? c.timeOf(down.tick) : myDeath, me = posAt(n, t), him = posAt(kill.k, t);
       const own = [...c.enemy].reverse().find((x) => x.k === n && c.timeOf(x.tick) <= t + 0.05);
       const sk = own ? t - c.timeOf(own.tick) : null, at0 = own ? posAt(n, c.timeOf(own.tick)) : null;
       const skm = at0 && me ? dist(at0, me) : null;
@@ -1008,7 +1010,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const mateD = Math.min(...mates.filter((m) => aliveT(m, t)).map((m) => { const q = posAt(m, t); return q && me ? dist(q, me) : Infinity; }));
       const seenAt = spotted.filter((x) => x <= t - 3 && x >= t - 30).pop(), where = seenAt === undefined ? null : posAt(n, seenAt);
       dth = {
-        by: kill.k, bo: kp?.operator?.name ?? '', bw: feed?.weaponName ?? '', hs: kill.hs,
+        by: kill.k, bo: kp?.operator?.name ?? '', bw: feed?.weaponName ?? '', hs: kill.hs, ...(down ? { bl: r1(myDeath - t) } : {}),
         dst: me && him ? r1(dist(me, him)) : 0, spr: sprint(t), st: Math.round((me as Any)?.stance ?? 1), spd: r1((me as Any)?.speed ?? 0),
         man: 1 + mates.filter((m) => aliveT(m, before)).length - foes.filter((m) => aliveT(m, before)).length,
         clk: side === 'D' ? !planted : planted,
@@ -1052,7 +1054,7 @@ function withHabitSight(f: RoundFacts, r: Any, habits: Any) {
   for (const p of f.players) {
     const x = by.get(p.u);
     if (!x) continue;
-    if (x.death && p.dth) p.dth.sg = x.death;
+    if (x.death && p.dth && p.dth.bl === undefined) p.dth.sg = x.death; // (r6-sight looks at the death, not the down)
     // teammates' deaths the player could trade, and whether they then fought the killer
     let fought = 0, late = 0;
     const until = Math.min(p.dt ?? Infinity, f.len);
