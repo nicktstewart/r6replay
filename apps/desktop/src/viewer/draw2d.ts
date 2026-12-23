@@ -2,12 +2,12 @@
 // gadgets and drones, decals and the defuser, drawn on a canvas. Hover targets are collected per draw for the
 // tooltip (Map2D.tsx).
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
-import { CLOUD_COLORS, GROW, isCloudObject, thickness, type CloudKind } from './clouds';
+import { cloudColor, GROW, isCloudObject, thickness, type CloudKind } from './clouds';
 import { t } from '../i18n';
 import { floorOf, floorSize } from './floors';
 import { glyphPaths, iconOf, isCommon, type GlyphId, type Look2D } from './gadgets';
 import {
-  actionAt, colorOf, EFFECT_SECONDS, firstAfter, fmtT, gadgetPos, GAITS, HAND_ACTIONS, KILL_LINE_SECONDS, PING_SECONDS, sampleAt,
+  actionAt, colorOf, defusingAt, EFFECT_SECONDS, firstAfter, fmtT, gadgetPos, isCarried, GAITS, HAND_ACTIONS, KILL_LINE_SECONDS, PING_SECONDS, sampleAt,
   facingOf, shieldAt, SHOT_SECONDS, STATE_LABELS, statusAt, TRAIL_SECONDS, viewAt, VIEW_ACTIONS,
   type Action, type At, type Floor, type Gadget, type Player, type RoundState, type Status,
 } from './model';
@@ -177,6 +177,8 @@ function viewText(p: Player, at: number): string {
 export function doingAt(p: Player, at: number, dead: boolean): string {
   const view = viewText(p, at);
   if (view) return view;
+  const bomb = dead ? null : defusingAt(p, at);
+  if (bomb?.busy) return bomb.kind === 'plant' ? t('planting the defuser') : t('disabling the defuser');
   return actionText(actionAt(p, at, VIEW_ACTIONS) || (dead ? null : actionAt(p, at, HAND_ACTIONS)), at);
 }
 
@@ -424,7 +426,7 @@ function drawGadgets(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor,
   type Pile = { g: Gadget; x: number; y: number; yaw: number; n: number; id: GlyphId; look: Look2D };
   const piles: Pile[] = [], order: Record<Look2D, number> = { area: 0, mark: 1, badge: 2, drone: 3 };
   for (const g of S.gadgets) {
-    if (g.shield || g.fortify || isCloudObject(g.type) || at < g.start || at > g.end) continue;
+    if (g.shield || g.fortify || isCloudObject(g.type) || at < g.start || at > g.end || isCarried(g, at)) continue;
     const pos = gadgetPos(g, at);
     if (floorOf(S, pos.z) !== fi) continue;
     const [x, y] = worldToImage(floor, pos.x, pos.y);
@@ -458,7 +460,7 @@ function drawClouds(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, 
     const thick = thickness(c, at);
     if (!thick || c.floor !== fi) continue;
     // (white and grey would vanish on a light plan: a darker rim there)
-    const rgb = CLOUD_COLORS[c.kind].join(','), dark = c.kind === 'smoke' || c.kind === 'extinguisher' ? '70,76,84' : rgb, shape = new Path2D(), rim = new Path2D();
+    const rgb = cloudColor(S, c).join(','), dark = c.kind === 'smoke' || c.kind === 'extinguisher' ? '70,76,84' : rgb, shape = new Path2D(), rim = new Path2D();
     const add = (p: { x: number; y: number }, r: number) => {
       const [x, y] = worldToImage(floor, p.x, p.y);
       shape.moveTo(x + r, y); shape.arc(x, y, r, 0, Math.PI * 2);

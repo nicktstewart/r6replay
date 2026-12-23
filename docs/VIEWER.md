@@ -85,7 +85,7 @@ it hangs over edges at full size. Set beside a recording of two throws (Club Hou
 until the replay's state of that object becomes 0 (`gone` in `model.ts`): it does as each bursts. A pipe leaves its stub.
 
 **Smoke, gas, fire and swarms** (`viewer/clouds.ts`, both views; layer "Explosions, breaches and smoke") start and end when
-the replay's effects channel says. Gas, fires and Grim's swarms have every point they spread to. Smoke grenades,
+the replay's effects channel says. Gas, fires and Grim's swarms have every point they spread to. Gas is yellow, a swarm its team's colour. Smoke grenades,
 extinguishers and Capitão's smoke bolt have only a centre. A recording made for it (Club House, 2026-12-23), set beside the
 Eyes camera at the same moments, gives their size, look and time: a smoke grenade reaches 2.4 m around and 2.6 m up, fills in
 1 s, hides everything and is gone after 13.1 s; an extinguisher reaches 3 m, at once, for 4.9 s (its effect runs to 7); gas
@@ -120,7 +120,9 @@ not help is taken back. A level loads in steps and its shaders compile while the
 rounds up to date wait while a replay is on screen (`store/watching.ts`): each round held the screen for about a tenth of a second.
 
 **Players** (`figure.ts`) are low-poly figures of our own, posed from the replay: stance, lean, aim, aiming down sights,
-sprinting, reloading, shots, vaulting, rappelling, drones and cameras, shields, reviving, downed (on their back on one arm, a hand on the wound, dragging themselves) and dead. A pose is a set of joints
+sprinting, reloading, shots, vaulting, rappelling, drones and cameras, shields, reviving, downed (on their back on one arm, a hand on the wound, dragging themselves), planting (lower than a crouch, the left knee up and the right on the floor, both hands in the open
+case; after Ubisoft's own pictures, as the replay only says when it starts and ends and stops the player's track) and disabling (the same,
+holding a tablet) and dead. The case lies where the replay puts the planter, so the body is drawn behind it. A pose is a set of joints
 worked out for the time shown, so scrubbing works both ways, and steps follow the ground covered, so feet hold it.
 They hold what they have in hand (`weapons.ts`): the replay says when a weapon is drawn, fired, reloaded or put away, and
 when a gadget is used. Right before the first shot of 99.4 % of 8,370 spells of shooting it was the weapon then fired. The shapes

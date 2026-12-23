@@ -50,6 +50,8 @@ export type Posture = { t: number; state: string; gait: number; lean: number; ad
 export type Action = { action: string; item: string; t0: number; t1: number; steps: { step: unknown; t: number }[]; source: string };
 export type Player = {
   name: string; team: string; side: Side; color: string; op: string; loadout: Raw;
+  /** Planting and disabling the defuser, tries that were broken off too. */
+  defusing: (Span & { kind: 'plant' | 'disable' })[];
   samples: Sample[];
   /** Where they look, at every change: the samples' aims and, while the body stands still, r6-dissect's `look`. */
   aims: { t: number; yaw: number; pitch: number }[];
@@ -78,6 +80,8 @@ export type Ev = {
   credited?: string; from?: string; sub?: string; item?: string; position?: Raw; hitZone?: string; hitSide?: string; hitDamage?: string;
 };
 export type Gadget = {
+  /** The defuser: when somebody has it on them. */
+  carried?: Span[];
   type: string; owner: string; start: number; end: number; removed: boolean; pos: { x: number; y: number; z: number; yaw: number };
   rotation: number[] | null; samples: { t: number; x: number; y: number; z: number; yaw: number }[] | null; fortify: boolean; drone: boolean; floor?: number;
   /** Cover a player can fight from: a deployable shield, Osa's Talon-8, Azami's Kiba Barrier, Mira's Black Mirror. */
@@ -206,7 +210,7 @@ function buildPlayers(round: Raw, tickTime: (t: number) => number): Player[] {
       reloads: (round.reloads || []).filter((r: Raw) => (r.username || '') === (m.username || ''))
         .map((r: Raw) => ({ t0: r.start.time, t1: r.end ? r.end.time : Infinity, weapon: r.weaponName || r.slot, refilled: r.refilled })),
       board: board.get(m.username || '') || null,
-      actions: [], shotTimes: [], views: [],
+      actions: [], shotTimes: [], views: [], defusing: [],
       shield: carriedShield(round, m.username || '', hp.loadout),
     };
   });
@@ -243,14 +247,26 @@ export function eased(p: Player, t: number, f: (x: Posture) => number): number {
 
 // Where the game's camera is over the player's position (metres), measured on a recording laid over the same moments
 // (r6-dissect, docs/format/entities.md, "Stance"). Bullets start about 0.12 lower. Prone is an estimate.
-export const EYE = { stand: 1.47, crouch: 0.94, prone: 0.35 };
+export const EYE = { stand: 1.47, crouch: 0.94, prone: 0.35, defuser: 0.72 };
 const LEAN_SIDE = 0.21, LEAN_DOWN = 0.07, LEAN_ROLL = (7.5 * Math.PI) / 180;
+
+const KNEEL = 0.35, UNKNEEL = 0.45; // seconds to get down to the defuser, and up again
+/** Whether a player is down at the defuser, and how far (0 to 1: getting down and up again). */
+export function defusingAt(p: Player, t: number): { kind: 'plant' | 'disable'; k: number; busy: boolean } | null {
+  const d = p.defusing.find((x) => t >= x.t0 && t < x.t1 + UNKNEEL);
+  if (!d) return null;
+  const x = Math.min(1, (t - d.t0) / KNEEL, 1 - (t - d.t1) / UNKNEEL), k = Math.max(0, x);
+  return { kind: d.kind, k: k * k * (3 - 2 * k), busy: t < d.t1 };
+}
 
 /** Where a player's eyes are from their position, and how far a lean tilts their view (radians, right is positive). */
 export function eyeOf(p: Player, t: number, s: At): Pos & { roll: number } {
   const lean = eased(p, t, (q) => q.lean), up = Math.max(0, Math.min(1, s.stance)), yaw = (s.aimYaw * Math.PI) / 180;
-  const z = s.stance < 0 ? EYE.crouch + (EYE.crouch - EYE.prone) * Math.max(-1, s.stance) : EYE.crouch + (EYE.stand - LEAN_DOWN * Math.abs(lean) - EYE.crouch) * up;
-  return { x: Math.sin(yaw) * LEAN_SIDE * lean, y: -Math.cos(yaw) * LEAN_SIDE * lean, z, roll: lean * LEAN_ROLL };
+  const down = defusingAt(p, t)?.k ?? 0;
+  const z0 = s.stance < 0 ? EYE.crouch + (EYE.crouch - EYE.prone) * Math.max(-1, s.stance) : EYE.crouch + (EYE.stand - LEAN_DOWN * Math.abs(lean) - EYE.crouch) * up;
+  const z = z0 + (Math.min(z0, EYE.defuser) - z0) * down;
+  const back = defusingAt(p, t)?.kind === 'plant' ? 0.25 * down : 0; // the case lies where the replay has the planter
+  return { x: Math.sin(yaw) * LEAN_SIDE * lean - Math.cos(yaw) * back, y: -Math.cos(yaw) * LEAN_SIDE * lean - Math.sin(yaw) * back, z, roll: lean * LEAN_ROLL };
 }
 
 /** What r6-dissect calls the causes of damage (docs/format/health.md, "Causes"), as the game names them. Gadgets it already
@@ -463,9 +479,14 @@ export function buildRound(round: Raw, name: string): RoundState {
       .sort((a: Blast, b: Blast) => a.t - b.t),
     gone: goneObjects(round), sounds: [], clouds: [], tMin: 0, tMax: 1, mapName: knownMap(round.map?.name ?? ''), floors: [], planSource: 'grid', heat: null,
   };
+  for (const g of S.gadgets) if (g.type === 'defuser') {
+    g.carried = (round.defuserCarriers || []).filter((c: Raw) => c.from?.time !== undefined).map((c: Raw) => ({ t0: c.from.time, t1: c.to?.time ?? Infinity }));
+  }
   S.sounds = buildSounds(round, S, tickTime);
   S.clouds = buildClouds(round, S.gadgets, tickTime);
   for (const p of players) {
+    p.defusing = (round.defuserActions || []).filter((a: Raw) => nm(a.player ?? '') === p.name && a.start?.time !== undefined && a.end?.time > a.start.time)
+      .map((a: Raw) => ({ kind: a.kind === 'disable' ? 'disable' as const : 'plant' as const, t0: a.start.time, t1: a.end.time }));
     p.actions = (round.actions || []).filter((a: Raw) => nm(a.username ?? '') === p.name && a.start)
       .map((a: Raw) => ({ action: a.action, item: a.item || '', t0: a.start.time, t1: a.end ? a.end.time : Infinity, steps: (a.steps || []).map((x: Raw) => ({ step: x.step, t: x.time })), source: a.source || '' }));
     p.views = (round.views || []).filter((v: Raw) => nm(v.username ?? '') === p.name && v.start)
@@ -553,6 +574,9 @@ export function statusAt(p: Player, t: number): Status {
 }
 
 /** Where a gadget is at time t, with its facing (yaw, degrees) for drones. */
+/** Whether a gadget is in somebody's hands or on their back, not in the world. */
+export const isCarried = (g: Gadget, t: number) => !!g.carried?.some((c) => t >= c.t0 && t < c.t1);
+
 export function gadgetPos(g: Gadget, t: number): { x: number; y: number; z: number; yaw: number } {
   if (!g.samples) return g.pos;
   const s = g.samples;
@@ -560,7 +584,8 @@ export function gadgetPos(g: Gadget, t: number): { x: number; y: number; z: numb
   if (t >= s[s.length - 1].t) return s[s.length - 1];
   let lo = 0, hi = s.length - 1;
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s[mid].t <= t) lo = mid; else hi = mid; }
-  const a = s[lo], b = s[hi], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
+  // (samples come as it moves: after a long gap it lay still until just before the next)
+  const a = s[lo], b = s[hi], from = Math.max(a.t, b.t - 0.5), f = b.t > from ? Math.max(0, (t - from) / (b.t - from)) : 0;
   const turn = ((((b.yaw ?? 0) - (a.yaw ?? 0)) % 360) + 540) % 360 - 180;
   return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f, yaw: (a.yaw ?? 0) + turn * f };
 }

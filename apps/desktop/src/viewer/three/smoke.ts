@@ -2,7 +2,7 @@
 // drawn at them; one with only a centre spreads through the level from there, so walls and floors stop it.
 import * as THREE from 'three';
 import type { RoundState } from '../model';
-import { CLOUD_COLORS, GROW, thickness, type Cloud, type CloudKind } from '../clouds';
+import { cloudColor, GROW, thickness, type Cloud, type CloudKind } from '../clouds';
 
 const MAX = 420, EACH = 44, CELL = 0.7, EDGE = 0.6; // EDGE: how far a puff reaches past its middle
 type Puff = { x: number; y: number; z: number; r: number; t: number; seed: number };
@@ -76,7 +76,7 @@ void main() {
       if (c.t0 > t) break;
       const thick = thickness(c, t);
       if (!thick || c.pos.z > clipZ) continue;
-      const [, solid, specks] = LOOK[c.kind], [r, g, b] = CLOUD_COLORS[c.kind];
+      const [, solid, specks] = LOOK[c.kind], [r, g, b] = cloudColor(S, c);
       for (const p of this.of(c, ray)) {
         if (n >= MAX) break;
         const age = t - p.t;

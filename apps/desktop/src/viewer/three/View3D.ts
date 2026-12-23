@@ -9,7 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { floorOf, floorSize } from '../floors';
 import { iconOf } from '../gadgets';
 import {
-  colorOf, EFFECT_SECONDS, eyeOf, firstAfter, gadgetPos, sampleAt, shieldAt, SHOT_SECONDS, statusAt, viewAt, viewPose,
+  colorOf, EFFECT_SECONDS, eyeOf, firstAfter, gadgetPos, isCarried, sampleAt, shieldAt, SHOT_SECONDS, statusAt, viewAt, viewPose,
   type At, type Floor, type Gadget, type Player, type RoundState, type View,
 } from '../model';
 import type { Layers } from '../session';
@@ -50,6 +50,7 @@ const COVER_SIZE = { deployable: [1.05, 0.95], talon: [1.0, 1.3] } as const;
 /** Carried shields (width, height) in front of the player, and Le Roc extended. */
 const CARRIED = { up: [0.62, 1.0], extended: [0.8, 1.85] } as const;
 const DEFUSER = 0xffc83d; // the defuser's outline
+const Z = new THREE.Vector3(0, 0, 1);
 const DRONE_MODE_KEY = 'r6replay.viewer.droneMode', XRAY_KEY = 'r6replay.viewer.xray', PLAN_UNDER_KEY = 'r6replay.viewer.planUnder';
 const HEAD = 1.6;
 const FLY_SPEED = 6, FLY_SLOW = 1.5; // m/s
@@ -123,7 +124,7 @@ export class View3D {
   private focus: { target: THREE.Vector3; pos: THREE.Vector3 } | null = null; // double-click: the free camera glides there
   private clipZ = 1e6;
   /** What players set down that is not cover, and the defuser once planted. */
-  private placed: { obj: THREE.Object3D; g: Gadget; full?: number }[] = []; // full: how far one of Gridlock's pads opens
+  private placed: { obj: THREE.Object3D; g: Gadget; full?: number; up?: number; open?: { t0: number; t1: number; yaw: number }[] }[] = []; // up: metres above its position; open: not drawn then; full: how far one of Gridlock's pads opens
   private bursts: { obj: THREE.Object3D; id: string }[] = []; // the level's gas pipes and fire extinguishers
   private trax: { pad: Model; canister: Model } | null = null;
   /** The game's own models of gadgets (Gadgets.glb); null until loaded, or when there are none. */
@@ -575,9 +576,15 @@ export class View3D {
     if (g.rotation) obj.quaternion.set(g.rotation[0], g.rotation[1], g.rotation[2], g.rotation[3]);
     else obj.rotation.z = (g.pos.yaw * Math.PI) / 180;
     obj.position.set(g.pos.x, g.pos.y, g.pos.z);
+    let up = 0, open: { t0: number; t1: number; yaw: number }[] | undefined;
+    if (g.type === 'defuser' && (!g.rotation || Math.abs(g.rotation[0]) + Math.abs(g.rotation[1]) < 0.01)) { // its origin is in its middle
+      obj.position.z += up = 0.085;
+      // while it is being planted it stands open before the player (figure.ts)
+      open = S.players.flatMap((p) => p.defusing.filter((d) => d.kind === 'plant').map((d) => ({ ...d, yaw: sampleAt(p, d.t0 + 1)?.aimYaw ?? 0 })));
+    }
     obj.visible = false;
     this.roundGroup.add(obj);
-    this.placed.push({ obj, g });
+    this.placed.push({ obj, g, up, open });
   }
 
   private traxModels() { return this.trax ??= { pad: padModel(GadgetModels.made), canister: canisterModel(GadgetModels.made) }; }
@@ -856,8 +863,9 @@ export class View3D {
     const prone = s.stance < -0.5 || st.downed;
     const at = eyeOf(p, t, st.downed ? { ...s, stance: -1 } : s);
     fig.dead = dead;
-    fig.body.group.visible = !(followed && this.inEyes());
+    fig.body.within = followed && this.inEyes();
     fig.body.update(t, s, dead, xray, above);
+    fig.body.group.visible = !fig.body.within || fig.body.handsFull;
     fig.body.fade(1); // chase() fades it when its camera is pressed against this player
     fig.aim.visible = !dead && !st.downed && o.aim && !above && !(followed && this.inEyes());
     if (fig.shield) {
@@ -1097,8 +1105,10 @@ export class View3D {
     for (const c of this.covers) c.obj.visible = t >= c.g.start && t <= c.g.end; // cover too: who can fight from behind it
     for (const b of this.bursts) b.obj.visible = t < (S.gone.get(b.id) ?? Infinity);
     for (const c of this.placed) {
-      c.obj.visible = t >= c.g.start && t <= c.g.end && (o.gadgets || c.g.type === 'defuser') && this.through?.gadget !== c.g;
-      if (c.obj.visible && c.g.samples) { const p = gadgetPos(c.g, t); c.obj.position.set(p.x, p.y, p.z); }
+      c.obj.visible = t >= c.g.start && t <= c.g.end && !isCarried(c.g, t) && !c.open?.some((d) => t >= d.t0 && t < d.t1) && (o.gadgets || c.g.type === 'defuser') && this.through?.gadget !== c.g;
+      if (c.obj.visible && c.g.samples) { const p = gadgetPos(c.g, t); c.obj.position.set(p.x, p.y, p.z + (c.up ?? 0)); }
+      const set = c.obj.visible && c.open?.filter((d) => t >= d.t1).pop(); // planted: turned the way the planter faced
+      if (set) c.obj.quaternion.setFromAxisAngle(Z, ((set.yaw - 90) * Math.PI) / 180);
       if (c.obj.visible && c.full) { const r = padSize(c.g, c.full, t); c.obj.scale.set(r, r, 1); }
     }
     if (this.outlined !== o.outlines) {

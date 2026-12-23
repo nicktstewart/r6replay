@@ -1,3 +1,6 @@
+Planting and disabling have their own stance in 3D: down on one knee over the open defuser, or holding the tablet. The defuser lies where it was planted, and no longer stays on the floor while somebody carries it.
+Grim's bees take the colour of his team. Smoke's gas is always yellow.
+Every hit in 700 pro rounds now has a named cause: Airjabs, shots through a floor, grenades that hit you, poison and fire are told apart. In Team Deathmatch, players who join late have their own damage and deaths.
 Kills go to whoever the scoreboard credits, the player who did the down, and the coaching judges you at the moment you go down, not when you are finished off.
 Downed players lie on their back and drag themselves along in 3D, fall when they go down and get up when revived. The feed says how: a teammate, a Healing Patch, a Kóna Station, or free of a Welcome Mat alone.
 Falls, fire, poison, traps, lasers, thrown gadgets and bleeding out are told apart from bullets, and finishing a downed player belongs to the fight that downed them.

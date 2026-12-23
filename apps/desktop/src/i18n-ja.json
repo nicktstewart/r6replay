@@ -925,6 +925,8 @@
   "eliminated the other team": "相手チームを全滅",
   "ran out the clock": "時間切れ",
   "the defuser went off": "解除装置が作動",
+  "planting the defuser": "解除装置を設置中",
+  "disabling the defuser": "解除装置を解除中",
   "disabled the defuser": "解除装置を解除",
   "The web app shows rounds in 2D.": "Web版ではラウンドを2Dで表示します。",
   "The desktop app": "デスクトップ版",

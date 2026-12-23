@@ -2,7 +2,7 @@
 // ends, and for gas, fires and Grim's swarms every point it spreads to (r6-dissect docs/format/effects.md). A smoke
 // grenade, an extinguisher and Capitão's smoke bolt have only a centre. How they look, how far those reach and how long
 // all of them stay is measured on a recording made for it (2026-12-23, Club House).
-import type { Gadget, Pos, Raw } from './model';
+import { colorOf, type Gadget, type Pos, type Raw, type RoundState } from './model';
 
 export type CloudKind = 'smoke' | 'extinguisher' | 'gas' | 'fire' | 'swarm' | 'mask';
 export type Cloud = {
@@ -31,10 +31,17 @@ const FADE: Record<CloudKind, number> = { smoke: 1, extinguisher: 0.45, gas: 0.8
 /** What the eye sees ends before or after the effect does, by so many seconds. */
 const AFTER: Partial<Record<CloudKind, number>> = { smoke: -0.7, gas: 1, fire: 0.7 };
 const EXTINGUISHER = 4.9; // seconds; its effect goes on to 7 with nothing left to see
-/** Red, green, blue; the 2D map's and the 3D view's. */
-export const CLOUD_COLORS: Record<CloudKind, [number, number, number]> = {
+/** Red, green, blue. Smoke's gas is always yellow, as in the game; Grim's bees take the colour of his team. */
+const CLOUD_COLORS: Record<CloudKind, [number, number, number]> = {
   smoke: [138, 141, 145], extinguisher: [214, 217, 219], gas: [196, 170, 52], fire: [255, 122, 40], swarm: [150, 200, 90], mask: [178, 120, 230],
 };
+
+/** A cloud's colour on the 2D map and in the 3D view. */
+export function cloudColor(S: RoundState, c: Cloud): [number, number, number] {
+  if (c.kind !== 'swarm') return CLOUD_COLORS[c.kind];
+  const n = parseInt(colorOf(S, c.player || (S.players.find((p) => p.op === 'Grim')?.name ?? '')).slice(1), 16);
+  return Number.isNaN(n) ? CLOUD_COLORS.swarm : [n >> 16, (n >> 8) & 255, n & 255];
+}
 
 const near = (a: Pos, b: Pos, d: number) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < d;
 
