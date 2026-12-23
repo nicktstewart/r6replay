@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { t as tr } from '../i18n';
 import { parseRec } from '../store/parser';
+import { mapName } from '../mapNames';
 import { WEB } from '../platform';
 import { busiestFloor, floorOf, hasPlans, loadFloors, NEXT_PLAN, objectiveFloor, setPlanPick } from './floors';
 import { buildRound, cleanName, recorderName, sampleAt, summarize, type RoundState, type Summary } from './model';
@@ -203,8 +204,8 @@ class Session {
     const round = S.round;
     const tdm = round.matchType && round.matchType.name === 'TeamDeathmatch';
     this.setStatus([
-      tr('{map}, round {n}, {players} players', { map: S.mapName, n: round.roundNumber != null ? round.roundNumber + 1 : '?', players: S.players.length }),
-      S.planSource === 'clean' || S.planSource === 'drawn' ? tr('floor plans drawn from your 3D level') : S.planSource === 'grid' ? tr('no floor plan for {map} yet: all floors on a 5 m grid', { map: S.mapName }) : '',
+      tr('{map}, round {n}, {players} players', { map: mapName(S.mapName), n: round.roundNumber != null ? round.roundNumber + 1 : '?', players: S.players.length }),
+      S.planSource === 'clean' || S.planSource === 'drawn' ? tr('floor plans drawn from your 3D level') : S.planSource === 'grid' ? tr('no floor plan for {map} yet: all floors on a 5 m grid', { map: mapName(S.mapName) }) : '',
       tdm ? tr('Team Deathmatch: {n} lives followed', { n: S.players.reduce((a, p) => a + (p.lives || 0), 0) }) : '',
     ].filter(Boolean).join(' · '));
   }
@@ -244,7 +245,7 @@ class Session {
     const r = this.rounds[this.current];
     if (!r) return;
     const order = groupRounds(this);
-    const base = tr('{round} ({i} of {n}): {map}, {site}', { round: roundLabel(r), i: order.indexOf(this.current) + 1, n: order.length, map: S.mapName, site: cleanName(S.round.site) });
+    const base = tr('{round} ({i} of {n}): {map}, {site}', { round: roundLabel(r), i: order.indexOf(this.current) + 1, n: order.length, map: mapName(S.mapName), site: cleanName(S.round.site) });
     const grid = S.floors.length === 1 && S.floors[0].grid ? ` · ${tr('no floor plan yet: all floors on a 5 m grid')}` : '';
     this.status = (done < this.rounds.length ? `${base} · ${tr('read {d}/{n} rounds…', { d: done, n: this.rounds.length })}` : base) + grid;
   }

@@ -2,6 +2,7 @@
 // samples and status over time, the round's events, gadgets, drones, shots and effects. r6-dissect only
 // parses; everything from here on is R6 Replay's own drawing.
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
+import { knownMap } from '../mapNames';
 import { gadgetName } from './gadgets';
 import { buildSounds, type Sound } from './sounds';
 /* The export is wide and changes with r6-dissect's format (docs/format in r6-dissect): read it loosely. */
@@ -372,7 +373,7 @@ export function buildRound(round: Raw, name: string): RoundState {
     blasts: (round.blasts || []).filter((e: Raw) => e.position && e.destroys && e.destroys !== 'none')
       .map((e: Raw) => ({ t: tickTime(e.tick), gadget: e.gadget || e.class, destroys: e.destroys, pos: e.position, surface: e.surface || '' }))
       .sort((a: Blast, b: Blast) => a.t - b.t),
-    sounds: [], tMin: 0, tMax: 1, mapName: round.map?.name ?? '', floors: [], planSource: 'grid', heat: null,
+    sounds: [], tMin: 0, tMax: 1, mapName: knownMap(round.map?.name ?? ''), floors: [], planSource: 'grid', heat: null,
   };
   S.sounds = buildSounds(round, S, tickTime);
   for (const p of players) {
@@ -382,7 +383,8 @@ export function buildRound(round: Raw, name: string): RoundState {
       .map((v: Raw): View => ({
         t0: v.start.time, t1: v.end ? v.end.time : Infinity, tool: String(v.tool), pos: v.position || null,
         gadget: v.position ? null : S.gadgets.find((g) => g.entity === String(v.tool)) || null,
-        rest: v.rest || null, guess: !!v.restGuess, look: v.look || [],
+        // (a Yokai's tilt is not found: pings through it lie a median of 24° off)
+        rest: v.rest || null, guess: !!v.restGuess || S.gadgets.some((g) => g.type === 'Yokai Drone' && g.entity === String(v.tool)), look: v.look || [],
       }));
     p.shotTimes = shots.filter((q) => q.player === p.name).map((q) => q.t);
   }

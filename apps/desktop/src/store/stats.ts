@@ -12,6 +12,7 @@ import { rating } from './home';
 import type { MatchEntry, Space } from './library';
 import { matchResult } from './match';
 import { playedAt } from '../i18n';
+import { mapName } from '../mapNames';
 
 /** Bump when a column is added, removed, renamed or redefined (written to the About sheet). */
 export const STATS_VERSION = 1;
@@ -39,7 +40,7 @@ export function jstText(ms: number): string {
   const d = new Date(ms + JST_MS), p = (n: number) => String(n).padStart(2, '0');
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
-export const mapLabel = (m: string) => m.replace(/Y\d+$/u, '').replace(/([a-z])([A-Z])/gu, '$1 $2');
+export const mapLabel = mapName;
 
 const b = (x: boolean) => (x ? 1 : 0);
 const div = (x: number, y: number): number | null => (y ? x / y : null);

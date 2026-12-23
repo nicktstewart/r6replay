@@ -18,6 +18,7 @@ import { RoundPips } from '../RoundTape';
 import { CheckNow } from '../CheckNow';
 import { band, Empty, Icon, Seg } from '../ui';
 import { ExportButton } from '../ExportStats';
+import { mapName } from '../mapNames';
 
 const SOURCE: Record<string, string> = { ubisoft: 'Ubisoft Connect', steam: 'Steam', added: 'added by you' };
 
@@ -25,7 +26,7 @@ export const when = (iso: string) => {
   const d = new Date(playedAt(iso));
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
-export const mapName = (m: string) => m.replace(/Y\d+$/u, '').replace(/([a-z])([A-Z])/gu, '$1 $2');
+export { mapName } from '../mapNames';
 
 /** The match's score from the recorder's side (or team 0 for pro matches), after its last round; won is null while
  * it is on or when it did not finish. */

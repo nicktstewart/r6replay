@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import type { Gadget, RoundState } from '../model';
 import { MIRROR } from './props';
 import { isHatch, isSlab, type Panel } from './level';
+import type { Steps } from './slices';
 
 const CUT_W = 1024;
 const GRID_CELL = 4;
@@ -558,7 +559,7 @@ const cutReach = (c: Cut) => c.kind === 2 || c.kind === 5 ? Math.hypot(c.r, c.de
 // those the cuts opened.
 const ISLAND_CELL = 0.02, ISLAND_NECK = 0.15;
 /** Returns the soft walls a cut went through, for structure on them (mode 5). */
-function dropIslands(cuts: Cut[], panels: Panel[]): { min: number[]; max: number[] }[] {
+function* dropIslands(cuts: Cut[], panels: Panel[]): Steps<{ min: number[]; max: number[] }[]> {
   const damaged: { min: number[]; max: number[] }[] = [];
   const strong = cuts.filter((c) => !(c.flags & CUT_FRAME) && !(c.flags & CUT_SLAB) && !(c.flags & CUT_HARD && !(c.flags & CUT_STUDS)));
   if (!strong.length) return damaged;
@@ -576,64 +577,62 @@ function dropIslands(cuts: Cut[], panels: Panel[]): { min: number[]; max: number
       return [0, 1, 2].every((q) => o[q] > pn.min[q] - c.reach! && o[q] < pn.max[q] + c.reach!);
     });
     if (!near.length) continue;
+    yield;
     const nx = Math.ceil((hi[0] - lo[0]) / g), nz = Math.ceil((hi[1] - lo[1]) / g);
     const at = (i: number, j: number) => { const p = [0, 0, 0]; p[a] = lo[0] + (i + 0.5) * g; p[2] = lo[1] + (j + 0.5) * g; p[k] = mid; return { x: p[0], y: p[1], z: p[2] }; };
-    const openT = new Float64Array(nx * nz).fill(Infinity); // when each cell opens (Infinity: never)
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      const p = at(i, j);
-      for (const c of near) if (c.t < openT[j * nx + i] && opensAt(c, p)) openT[j * nx + i] = c.t;
+    const n = nx * nz, openT = new Float64Array(n).fill(Infinity); // when each cell opens (Infinity: never)
+    for (const c of near.sort((x, y) => x.t - y.t)) { // the first to open a cell counts; only the cells it can reach
+      const o = [c.o.x, c.o.y, c.o.z], r = c.reach!, first = (v: number) => Math.max(0, Math.floor(v / g - 0.5)), last = (v: number, m: number) => Math.min(m - 1, Math.ceil(v / g - 0.5));
+      if (Math.abs(o[k] - mid) > r) continue;
+      const iTo = last(o[a] + r - lo[0], nx), jTo = last(o[2] + r - lo[1], nz);
+      for (let j = first(o[2] - r - lo[1]); j <= jTo; j++) for (let i = first(o[a] - r - lo[0]); i <= iTo; i++) if (openT[j * nx + i] === Infinity && opensAt(c, at(i, j))) openT[j * nx + i] = c.t;
     }
-    const times = [...new Set([...openT].filter(Number.isFinite))].sort((x, y) => x - y);
-    if (!times.length) continue;
+    const opening = Array.from(openT.keys()).filter((q) => openT[q] < Infinity).sort((x, y) => openT[x] - openT[y]);
+    if (!opening.length) continue;
     // panelling and skirting stand up to 12 cm off the wall's faces
     damaged.push({ min: pn.min.map((v, q) => v - (q === k ? 0.12 : 0.005)), max: pn.max.map((v, q) => v + (q === k ? 0.12 : 0.005)) });
-    const fallen = new Uint8Array(nx * nz);
-    const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < nx && j < nz;
-    const edge = (i: number, j: number) => i < e || j < e || i >= nx - e || j >= nz - e;
-    for (const T of times) {
-      const closed = (i: number, j: number) => inside(i, j) && openT[j * nx + i] > T && !fallen[j * nx + i];
-      // solid: closed, with every cell within e closed too (cells past the panel's edges hold)
-      const solid = new Uint8Array(nx * nz);
-      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-        if (!closed(i, j)) continue;
-        let ok = true;
-        for (let dj = -e; dj <= e && ok; dj++) for (let di = -e; di <= e && ok; di++) if (inside(i + di, j + dj) && !closed(i + di, j + dj)) ok = false;
-        solid[j * nx + i] = ok ? 1 : 0;
+    const gone = new Uint8Array(n), beside = new Uint8Array(n); // open or fallen, and how many such cells lie within e of each
+    const held = new Uint8Array(n), stack = new Int32Array(n), rim: number[] = [];
+    const isRim = (i: number, j: number) => i < e || j < e || i >= nx - e || j >= nz - e;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (isRim(i, j)) rim.push(j * nx + i);
+    const drop = (q: number) => {
+      if (gone[q]) return;
+      gone[q] = 1;
+      const i = q % nx, j = (q - i) / nx;
+      for (let y = Math.max(0, j - e); y <= Math.min(nz - 1, j + e); y++) for (let x = Math.max(0, i - e); x <= Math.min(nx - 1, i + e); x++) beside[y * nx + x]++;
+    };
+    const heldNear = (i: number, j: number) => {
+      for (let y = Math.max(0, j - e); y <= Math.min(nz - 1, j + e); y++) for (let x = Math.max(0, i - e); x <= Math.min(nx - 1, i + e); x++) if (held[y * nx + x]) return true;
+      return false;
+    };
+    for (let from = 0; from < opening.length;) {
+      const T = openT[opening[from]], now: number[] = [];
+      for (; from < opening.length && openT[opening[from]] === T; from++) { now.push(opening[from]); drop(opening[from]); }
+      // solid cells (nothing gone within e of them; cells past the panel's edges hold) joined to the panel's edges are held
+      held.fill(0);
+      let top = 0;
+      for (const q of rim) if (!beside[q]) { held[q] = 1; stack[top++] = q; }
+      while (top) {
+        const q = stack[--top], i = q % nx;
+        if (i > 0 && !held[q - 1] && !beside[q - 1]) { held[q - 1] = 1; stack[top++] = q - 1; }
+        if (i < nx - 1 && !held[q + 1] && !beside[q + 1]) { held[q + 1] = 1; stack[top++] = q + 1; }
+        if (q >= nx && !held[q - nx] && !beside[q - nx]) { held[q - nx] = 1; stack[top++] = q - nx; }
+        if (q < n - nx && !held[q + nx] && !beside[q + nx]) { held[q + nx] = 1; stack[top++] = q + nx; }
       }
-      // held: solid cells joined to the panel's edges, then every closed cell within e of them
-      const held = new Uint8Array(nx * nz), stack: number[] = [];
-      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (edge(i, j) && solid[j * nx + i]) { held[j * nx + i] = 1; stack.push(j * nx + i); }
-      while (stack.length) {
-        const q = stack.pop()!, i = q % nx, j = (q - i) / nx;
-        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const ii = i + di, jj = j + dj, w = jj * nx + ii;
-          if (!inside(ii, jj) || held[w] || !solid[w]) continue;
-          held[w] = 1; stack.push(w);
-        }
+      // what falls: neither held nor within e of what is (a thin rim along the panel's edge holds on the edge itself).
+      // The mask takes it and every cell a cut through the wall opened now: masking the open cells too clears the slivers
+      // the chunks of a hole's edge leave against the 2 cm squares of what fell (specks inside holes)
+      const falls: number[] = [];
+      for (let q = 0; q < n; q++) {
+        if (held[q] || gone[q]) continue;
+        const i = q % nx, j = (q - i) / nx;
+        if (!isRim(i, j) && !heldNear(i, j)) falls.push(q);
       }
-      const keepCell = new Uint8Array(nx * nz); // a thin rim along the panel's edge holds on the edge itself
-      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-        if (!closed(i, j)) continue;
-        let ok = edge(i, j);
-        for (let dj = -e; dj <= e && !ok; dj++) for (let di = -e; di <= e && !ok; di++) if (inside(i + di, j + dj) && held[(j + dj) * nx + i + di]) ok = true;
-        keepCell[j * nx + i] = ok ? 1 : 0;
-      }
-      // the mask: what falls now, and every cell a cut through the wall opened now. Masking the open cells too clears
-      // the slivers the chunks of a hole's edge leave against the 2 cm squares of what fell (specks inside holes)
-      const now = (q: number) => (openT[q] === T) || (openT[q] > T && !fallen[q] && !keepCell[q]);
+      for (const q of falls) { drop(q); now.push(q); }
       let i0 = nx, i1 = -1, j0 = nz, j1 = -1;
-      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-        if (!now(j * nx + i)) continue;
-        i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
-      }
-      if (i1 < 0) continue;
+      for (const q of now) { const i = q % nx, j = (q - i) / nx; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
       const mx = i1 - i0 + 1, mz = j1 - j0 + 1, bits = new Uint8Array(mx * mz);
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const q = j * nx + i;
-        if (!now(q)) continue;
-        bits[(j - j0) * mx + i - i0] = 1;
-        if (openT[q] > T) fallen[q] = 1;
-      }
+      for (const q of now) { const i = q % nx; bits[((q - i) / nx - j0) * mx + i - i0] = 1; }
       const axis = (q: number) => ({ x: q === 0 ? 1 : 0, y: q === 1 ? 1 : 0, z: q === 2 ? 1 : 0 }), p = [0, 0, 0];
       p[a] = lo[0] + ((i0 + i1 + 1) * g) / 2; p[2] = lo[1] + ((j0 + j1 + 1) * g) / 2; p[k] = mid;
       const packed: number[][] = [];
@@ -651,7 +650,7 @@ function dropIslands(cuts: Cut[], panels: Panel[]): { min: number[]; max: number
 }
 
 /** Computes the round's cuts and puts them in the shader's texture. */
-export function buildCuts(C: CutContext, U: CutUniforms) {
+export function* buildCuts(C: CutContext, U: CutUniforms): Steps<void> {
   const cuts: Cut[] = [];
   const S = C.S, r = S.round;
   // the lowest ground players stood on: floor hits within 1 m of it are on the ground, which does not break
@@ -662,6 +661,7 @@ export function buildCuts(C: CutContext, U: CutUniforms) {
   const X = { x: 1, y: 0, z: 0 }, Y = { x: 0, y: 1, z: 0 }, Z = { x: 0, y: 0, z: 1 };
   if (C.hasModel && r && (r.cuts || []).length && Object.keys(C.inputs).length) {
     recordCuts(cuts, r, low, C);
+    yield;
   } else if (C.hasModel && r) {
     const opened: { t: number; o: V3 }[] = []; // blasts that have an opening, by time and place
     for (const hl of r.holes || []) {
@@ -725,7 +725,7 @@ export function buildCuts(C: CutContext, U: CutUniforms) {
     cuts.push({ t: g.start + 4.2, o: { x: g.pos.x + n.x * mid, y: g.pos.y + n.y * mid, z: g.pos.z + n.z * mid }, u, v, n, r: MIRROR.w / 2 + 0.03, depth: MIRROR.h / 2 + 0.03, kind: 2, half: 0.35,
       flags: CUT_STUDS | CUT_HARD, discs: [] });
   }
-  const damagedWalls = C.hasModel && r ? dropIslands(cuts, C.panels) : [];
+  const damagedWalls = C.hasModel && r ? yield* dropIslands(cuts, C.panels) : [];
   cuts.sort((a, b) => a.t - b.t);
   const list = cuts.slice(0, 4096);
   const nDiscs = list.reduce((a, c) => a + c.discs.length, 0);

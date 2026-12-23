@@ -17,13 +17,14 @@ import type { Layers } from '../session';
 import { CAMERAS, type Camera, type DroneInfo, type DroneMode, type Host, type Ui3D } from './api';
 import { boardHit, buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
 import {
-  BREAKS, buildGrid, half, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, pieces, PLATE_LIFT, playerFloorZ, walkGrid,
-  plastered, type Block, type Grid, type Panel, type Part,
+  BREAKS, buildGrid, flatsOf, half, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, pieces, PLATE_LIFT, playerFloorZ, walkGrid,
+  plastered, type Block, type Flats, type Grid, type Panel, type Part,
 } from './level';
 import { BOMB, GadgetModels, gadgetObject, withoutPanes } from './models';
 import { blackMirror, type BoardHit, boardsGeometry, boardsMaterial, deployableShield, KIBA_RADIUS, kibaBarrier, mirrorGlass, REAL_MIRROR, rim, setBreaks, steelTexture, talonShield } from './props';
 import { BACKDROP, LookPass } from './looks';
-import { flatten, picturesOf } from './skins';
+import { flatten, picturesOf, type Pictures } from './skins';
+import { atOnce, spread, type Steps } from './slices';
 import { PlayerBody } from './figure';
 import { SoundRings } from './soundRings';
 
@@ -76,6 +77,7 @@ export class View3D {
   private mapGroup = new THREE.Group(); // the level
   private U: CutUniforms = makeCutUniforms();
   private dirty = true;
+  private waiting = 0; // for a round's shaders: nothing is drawn (0: not waiting)
   private raf = 0;
   private lastTick = performance.now();
   private disposed = false;
@@ -132,9 +134,11 @@ export class View3D {
   private droneSight: { pos: THREE.Vector3; dir: THREE.Vector3 } | null = null;
   private followName: string | null = null;
   private lastFloor = -1;
-  /** For rays against the level: made when the window is next idle after the level is on show, or when first asked. */
+  /** For rays against the level. */
   private grid: Grid | null = null;
   private parts: Part[] | null = null;
+  private flats: Flats | null = null;
+  private cutsFor: RoundState | null = null; // the round whose cuts are ready for the level about to be shown
   private rayCache = new Map<string, { at: number; o: THREE.Vector3; d: THREE.Vector3; dist: number | null }>();
   private look = { yaw: 0, pitch: -0.3 }; // the free camera's heading and pitch (radians)
   private held = new Set<string>();
@@ -200,7 +204,8 @@ export class View3D {
   private async loadGadgets() {
     const buf = await this.host.gadgets().catch(() => null);
     const models = buf ? await GadgetModels.load(buf).catch(() => null) : null;
-    if (this.disposed || !models) return;
+    const S = this.host.state().S;
+    if (!models || !(await spread((function* () { for (const g of S?.gadgets ?? []) { models.of(g.asset); yield; } return true; })(), () => this.disposed))) return;
     this.models = models;
     this.builtRev = -1; // the round again, with them
     this.frame();
@@ -474,7 +479,7 @@ export class View3D {
 
     // players
     for (const p of S.players) {
-      const fig = this.makeFigure(p);
+      const fig = this.makeFigure(S, p);
       this.dynGroup.add(fig.group);
       this.players.set(p.name, fig);
     }
@@ -504,14 +509,18 @@ export class View3D {
       this.framed = false;
       this.setModel(null);
       void this.loadLevel(S.mapName);
-    } else if (this.model && this.parts) {
-      this.levelFloorZ = levelFloors(S, this.parts, this.floorZ);
+    } else if (this.model && this.flats) {
+      this.levelFloorZ = levelFloors(S, this.flats, this.floorZ);
     }
     if (!this.framed) this.frameRound();
     this.applyFloors();
     this.fitFortify();
     if (this.grid) this.fitBarricades(); // (else once the level's rays are ready)
     this.rebuildCuts();
+    // its shaders get ready while the screen goes on; the picture before stays up until then
+    const wait = ++this.waiting;
+    void Promise.all([this.roundGroup, this.dynGroup].map((g) => this.lookPass.compile(this.renderer, g, this.camera, this.scene))).catch(() => {})
+      .then(() => { if (this.waiting === wait) this.waiting = 0; this.dirty = true; });
   }
 
   private floorMesh(f: Floor, i: number): FloorMesh {
@@ -677,7 +686,7 @@ export class View3D {
   /** Makes each doorway's and window's barricade as tall as the opening of the level it hangs in: straight down from
    * its top edge to the sill or the floor, at five places across it (a window's bars stop some). */
   private fitBarricades() {
-    const grid = this.rays();
+    const grid = this.grid;
     if (!grid) return;
     const down = new THREE.Vector3(0, 0, -1), o = new THREE.Vector3();
     for (const f of this.fortify) {
@@ -785,11 +794,11 @@ export class View3D {
 
   // ---------- figures and drones ----------
 
-  private makeFigure(p: Player): Figure {
+  private makeFigure(S: RoundState, p: Player): Figure {
     const clippingPlanes = this.clipPlanes;
     const color = new THREE.Color(p.color);
     const group = new THREE.Group();
-    const body = new PlayerBody(p, clippingPlanes);
+    const body = new PlayerBody(S, p, clippingPlanes);
     const aimGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]);
     const aim = new THREE.Line(aimGeo, new THREE.LineBasicMaterial({ depthWrite: false, color, transparent: true, opacity: 0.85 }));
     aim.frustumCulled = false;
@@ -806,6 +815,11 @@ export class View3D {
       const geo = new THREE.BoxGeometry(0.05, 1, 1); // x thickness; y and z scaled to the shield
       const plate = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: new THREE.Color(COLORS.shield).lerp(color, 0.5), clippingPlanes }));
       plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ depthWrite: false, color: color.clone().lerp(new THREE.Color(0xffffff), 0.45), clippingPlanes })));
+      const slit = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x0b0e12, clippingPlanes })); // the window they look through
+      slit.scale.set(1.3, 0.62, 0.13); slit.position.z = 0.3;
+      const ghost = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, depthFunc: THREE.GreaterDepth })); // seen through walls, as its carrier is
+      ghost.name = 'ghost'; ghost.renderOrder = 19;
+      plate.add(slit, ghost);
       plate.name = 'plate';
       shield.add(plate);
       shield.visible = false;
@@ -847,6 +861,7 @@ export class View3D {
         const low = s.stance > 0.5 ? 0 : 0.35; // crouched: the shield comes down with the player
         plate.scale.set(1, w, sh);
         plate.position.set(0.42, 0, Math.max(0.1, 0.12 + sh / 2 - low));
+        plate.getObjectByName('ghost')!.visible = xray && !above;
         fig.shield.rotation.z = (((s.aimYaw ?? s.yaw) || 0) * Math.PI) / 180;
         // the followed player's own shield would fill the follow and eyes cameras: see through it there
         const pm = (plate as THREE.Mesh).material as THREE.MeshLambertMaterial;
@@ -1222,7 +1237,7 @@ export class View3D {
     this.raf = requestAnimationFrame(this.tick);
     const dt = Math.min(0.1, Math.max(0, (now - this.lastTick) / 1000));
     this.lastTick = now;
-    if (!this.built) return;
+    if (!this.built || this.waiting) return;
     let moving = this.fly(dt);
     moving = this.focusStep(dt) || moving;
     moving = this.chase(dt) || moving;
@@ -1404,9 +1419,8 @@ export class View3D {
   }
 
   private parseModel(buf: ArrayBuffer, name: string): Promise<void> {
-    // in steps with a frame between them, so the screen does not stand still for a second or more
+    // spread over many frames (slices.ts), so the screen does not stand still for a second or more
     const token = this.levelToken, gone = () => this.disposed || token !== this.levelToken;
-    const rest = () => new Promise<void>((f) => { setTimeout(f, 0); });
     return new Promise((resolve) => {
       new GLTFLoader().parse(buf, '', async (gltf) => {
         if (this.disposed) { resolve(); return; }
@@ -1424,8 +1438,6 @@ export class View3D {
         }
         const r6 = json.asset?.extras?.r6maps;
         const pictures = await picturesOf(gltf.parser, r6?.pictures, this.renderer).catch(() => null);
-        await rest();
-        if (gone()) { pictures?.texture?.dispose(); resolve(); return; }
         let hatches = false;
         root.traverse((o) => { if (/breakablehatch/u.test(`${o.name}`.toLowerCase().replace(/[^a-z]/gu, ''))) hatches = true; });
         const hide: THREE.Object3D[] = [], meshes: { m: THREE.Mesh; part: string }[] = [];
@@ -1441,73 +1453,90 @@ export class View3D {
           if (m.geometry.index) meshes.push({ m, part });
         });
         for (const o of hide) o.removeFromParent();
-        const ex = json.asset?.extras || {};
-        const panels: Panel[] = (ex.r6maps && ex.r6maps.panels) || [];
+        const panels: Panel[] = r6?.panels || [];
         root.updateMatrixWorld(true);
-        const raw = levelParts(root); // one for each of `meshes`, in order
-        markRaised(panels, raw, r6?.format ?? 0);
-        await rest();
-        // flat colours, one material per part (the levels carry no normals)
-        const kinds = new Map<string, { part: string; own: boolean; skinned: boolean; blocks: Block[]; holed: boolean }>();
-        const add = (b: Block | null, part: string, own: boolean, skinned: boolean, holed: boolean) => {
-          if (!b) return;
-          const key = `${part} ${own} ${skinned} ${holed}`;
-          if (!kinds.has(key)) kinds.set(key, { part, own, skinned, holed, blocks: [] });
-          kinds.get(key)!.blocks.push(b);
-        };
-        meshes.forEach(({ m, part }, i) => {
-          const a = m.geometry.attributes, own = !!a.color, skinned = own && !!a._tex;
-          if (skinned) {
-            const f = flatten(m.geometry, pictures), b: Block = { ...raw[i], color: f.color, tex: f.tex };
-            if (f.tex) { add(half(b, f.holed, false), part, own, true, false); add(half(b, f.holed, true), part, own, true, true); }
-            else add(b, part, own, true, false);
-          } else add({ ...raw[i], color: own ? liftColors(m.geometry) : null, tex: null }, part, own, false, false);
-        });
-        const level = new THREE.Group(), parts: Part[] = [];
-        for (const k of kinds.values()) {
-          await rest();
-          const { part, geometries } = pieces(k.blocks);
-          const mat = levelMaterial(k.part, this.clipPlanes, this.U, k.own, k.skinned ? { shapes: k.holed ? pictures!.texture : null } : null);
-          parts.push(part);
-          for (const g of geometries) {
-            const x = new THREE.Mesh(g, mat);
-            x.name = k.part;
-            if (k.part === 'window') x.renderOrder = 5; // glass after the solid level
-            level.add(x);
-          }
-        }
+        const made = await spread(this.prepare(root, meshes, panels, pictures, r6?.format ?? 0), gone);
         root.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); });
-        const walls = panelSurfaces(panels.map(plastered), this.clipPlanes, this.U, pictures);
-        level.add(walls);
-        level.updateMatrixWorld(true);
-        level.traverse((o) => { o.matrixAutoUpdate = false; });
-        await this.lookPass.compile(this.renderer, level, this.camera, this.scene).catch(() => {});
-        if (gone()) { clear(level); pictures?.texture?.dispose(); resolve(); return; }
+        if (!made) { pictures?.texture?.dispose(); resolve(); return; }
+        const { level, parts } = made;
+        // the graphics driver gets the shaders ready on its own: meanwhile, what rays and floors need
+        const ready = this.lookPass.compile(this.renderer, level, this.camera, this.scene).catch(() => {});
+        const flats = await spread(flatsOf(parts), gone), grid = await spread(this.gridOf(parts, panels), gone);
+        await ready;
+        const objects = new Set<string>((r6?.objects || []).map(String)), inputs: Record<string, Input> = r6?.inputs || {};
+        const sheets = new Map<string, number[]>((r6?.sheets || []).map((x: { entity: string; normal: number[] }) => [String(x.entity), x.normal]));
+        const of = this.builtRound;
+        if (of) await spread(buildCuts({ S: of, hasModel: true, panels: panels.map(plastered), objects, sheets, inputs, fortify: this.fortify.map((f) => f.g) }, this.U), gone);
+        if (gone() || !flats || !grid) { clear(level); pictures?.texture?.dispose(); resolve(); return; }
+        this.cutsFor = of;
         this.panels = panels;
-        this.objects = new Set(((ex.r6maps && ex.r6maps.objects) || []).map(String));
-        this.sheets = new Map(((ex.r6maps && ex.r6maps.sheets) || []).map((x: { entity: string; normal: number[] }) => [String(x.entity), x.normal]));
-        this.inputs = (ex.r6maps && ex.r6maps.inputs) || {};
-        this.bombs = (ex.r6maps && ex.r6maps.bombs) || [];
+        this.objects = objects;
+        this.sheets = sheets;
+        this.inputs = inputs;
+        this.bombs = r6?.bombs || [];
         const slabs = panels.filter(isSlab).slice(0, 128);
         slabs.forEach((pn, i) => { this.U.uSlabs.value[2 * i].set(pn.min[0], pn.min[1], pn.min[2], 0); this.U.uSlabs.value[2 * i + 1].set(pn.max[0], pn.max[1], pn.max[2], 0); });
         this.U.uSlabCount.value = slabs.length;
-        parts.push(...levelParts(walls));
         this.parts = parts;
-        this.grid = null; this.through = null; // found again in the new level
+        this.flats = flats;
+        this.grid = grid;
+        this.through = null; // found again in the new level
         const S = this.host.state().S;
-        this.levelFloorZ = S ? levelFloors(S, parts, this.floorZ) : null;
+        this.levelFloorZ = S ? levelFloors(S, flats, this.floorZ) : null;
         if (pictures?.texture) level.userData.pictures = pictures.texture;
         this.setModel({ name, scene: level });
-        (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200)))(() => { if (this.parts === parts) { this.rays(); this.fitBarricades(); } }, { timeout: 2000 });
+        this.frame(); // what stood in for the level goes: the round's holes were dark panels over it until the next change
+        (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200)))(() => { if (this.parts === parts) this.fitBarricades(); }, { timeout: 2000 });
         resolve();
       }, (err) => { this.host.status(`${(err as unknown as Error).message || err}`); resolve(); });
     });
   }
 
+  /** The level to draw, from the file's meshes: flat colours, one material per part (the levels carry no normals). */
+  private* prepare(root: THREE.Object3D, meshes: { m: THREE.Mesh; part: string }[], panels: Panel[], pictures: Pictures | null, format: number): Steps<{ level: THREE.Group; parts: Part[] }> {
+    const raw = yield* levelParts(root); // one for each of `meshes`, in order
+    yield* markRaised(panels, raw, format);
+    const kinds = new Map<string, { part: string; own: boolean; skinned: boolean; blocks: Block[]; holed: boolean }>();
+    const add = (b: Block | null, part: string, own: boolean, skinned: boolean, holed: boolean) => {
+      if (!b) return;
+      const key = `${part} ${own} ${skinned} ${holed}`;
+      if (!kinds.has(key)) kinds.set(key, { part, own, skinned, holed, blocks: [] });
+      kinds.get(key)!.blocks.push(b);
+    };
+    for (const [i, { m, part }] of meshes.entries()) {
+      yield;
+      const a = m.geometry.attributes, own = !!a.color, skinned = own && !!a._tex;
+      if (skinned) {
+        const f = flatten(m.geometry, pictures), b: Block = { ...raw[i], color: f.color, tex: f.tex };
+        if (f.tex) { add(half(b, f.holed, false), part, own, true, false); yield; add(half(b, f.holed, true), part, own, true, true); }
+        else add(b, part, own, true, false);
+      } else add({ ...raw[i], color: own ? liftColors(m.geometry) : null, tex: null }, part, own, false, false);
+    }
+    const level = new THREE.Group(), parts: Part[] = [];
+    for (const k of kinds.values()) {
+      const { part, geometries } = yield* pieces(k.blocks);
+      const mat = levelMaterial(k.part, this.clipPlanes, this.U, k.own, k.skinned ? { shapes: k.holed ? pictures!.texture : null } : null);
+      parts.push(part);
+      for (const g of geometries) {
+        const x = new THREE.Mesh(g, mat);
+        x.name = k.part;
+        if (k.part === 'window') x.renderOrder = 5; // glass after the solid level
+        level.add(x);
+      }
+    }
+    yield;
+    const walls = panelSurfaces(panels.map(plastered), this.clipPlanes, this.U, pictures);
+    level.add(walls);
+    level.updateMatrixWorld(true);
+    level.traverse((o) => { o.matrixAutoUpdate = false; });
+    parts.push(...yield* levelParts(walls));
+    return { level, parts };
+  }
+
   private setModel(m: { name: string; scene: THREE.Object3D } | null) {
     (this.model?.scene.userData.pictures as THREE.Texture | undefined)?.dispose();
     clear(this.mapGroup);
-    if (!m) { this.grid = null; this.through = null; this.parts = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.sheets = new Map(); this.inputs = {}; this.bombs = []; this.U.uSlabCount.value = 0; }
+    if (!m) { this.grid = null; this.through = null; this.parts = null; this.flats = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.sheets = new Map(); this.inputs = {}; this.bombs = []; this.U.uSlabCount.value = 0; }
     this.model = m;
     if (m) this.mapGroup.add(m.scene);
     this.applyFloors();
@@ -1519,19 +1548,18 @@ export class View3D {
     this.emitUi(this.droneInfo(null));
   }
 
-  private rays(): Grid | null {
-    if (!this.grid && this.parts) {
-      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-      for (const pn of this.panels) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pn.min[k]); hi[k] = Math.max(hi[k], pn.max[k]); }
-      this.grid = buildGrid(this.parts, this.panels.length ? [lo, hi] : null);
-    }
-    return this.grid;
+  private gridOf(parts: Part[], panels: Panel[]): Steps<Grid> {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const pn of panels) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pn.min[k]); hi[k] = Math.max(hi[k], pn.max[k]); }
+    return buildGrid(parts, panels.length ? [lo, hi] : null);
   }
 
   private rebuildCuts() {
     const S = this.builtRound;
     if (!S) return;
-    buildCuts({ S, hasModel: !!this.model, panels: this.panels.map(plastered), objects: this.objects, sheets: this.sheets, inputs: this.inputs, fortify: this.fortify.map((f) => f.g) }, this.U);
+    const ready = this.cutsFor === S && !!this.model; // worked out while the level loaded
+    this.cutsFor = null;
+    if (!ready) atOnce(buildCuts({ S, hasModel: !!this.model, panels: this.panels.map(plastered), objects: this.objects, sheets: this.sheets, inputs: this.inputs, fortify: this.fortify.map((f) => f.g) }, this.U));
     this.breakBoards();
     this.dirty = true;
   }
@@ -1539,7 +1567,7 @@ export class View3D {
   /** Distance along a unit ray to the first level triangle below the cut (null: none within far). Calls with a
    * `cache` name are reused for 60 ms, which is plenty for camera and aim checks during playback. */
   private rayLevel(o: THREE.Vector3, d: THREE.Vector3, far: number, cache: string | null): number | null {
-    const grid = this.rays();
+    const grid = this.grid;
     if (!grid) return null;
     const now = performance.now();
     if (cache) {
