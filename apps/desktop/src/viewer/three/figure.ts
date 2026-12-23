@@ -344,25 +344,23 @@ function prone(d: Doing): Pose {
   return p;
 }
 
-/** Downed: on the left side, propped on that forearm, the other hand on the wound; crawling, the forearm pulls and
- * the upper leg pushes. */
+/** Downed: on the back, belly up, propped on the left arm with the feet towards where they look, the other hand on the
+ * wound; they drag themselves along on that arm and push with the right leg. */
 function downed(d: Doing): Pose {
   const p = blank(), w = smooth((d.speed - 0.1) / 0.3);
   const beat = d.stride * 4 * Math.PI, pull = Math.sin(beat) * w, push = (0.5 - 0.5 * Math.cos(beat)) * w;
-  const f = v3(Math.cos(d.turn), Math.sin(d.turn), 0);
-  p.pelvis.set(-0.3 + 0.03 * pull, 0, 0.16);
-  p.neck.set(0.15 + 0.03 * pull, -0.02, 0.37 - 0.03 * push);
-  p.look = f.clone().multiplyScalar(Math.cos(d.pitch)).add(v3(0, 0, Math.sin(d.pitch) - 0.12)).normalize();
-  p.head = p.neck.clone().add(v3(0.1, -0.02, 0.1));
-  p.shoulder = [p.neck.clone().add(v3(0, 0.06, -0.17)), p.neck.clone().add(v3(-0.08, -0.06, 0.13))];
-  p.hip = [v3(-0.35, 0.03, 0.1), v3(-0.35, -0.03, 0.28)];
-  p.hand = [v3(0.5 + 0.09 * pull, 0.08, 0.05), v3(-0.08, -0.17, 0.24)];
-  p.elbow = [v3(0.24 + 0.09 * pull, 0.16, 0.05), v3(-0.05, -0.27, 0.45)];
-  p.foot = [v3(-1.1, 0.12, 0.08), v3(-0.82 + 0.24 * push, -0.3, 0.08)];
-  p.knee = [bend(p.hip[0], p.foot[0], LONG.thigh, LONG.shin, v3(0.2, -1, 0.05)), bend(p.hip[1], p.foot[1], LONG.thigh, LONG.shin, v3(0.6, -1, 0.15))];
-  p.knee[0].z = Math.max(0.08, p.knee[0].z); p.knee[1].z = Math.max(0.12, p.knee[1].z);
-  p.toe = [v3(-1.18, 0, 0.07), p.foot[1].clone().add(v3(0.03, -0.16, 0))];
-  p.back.set(-0.08, 0.2, 0.26); p.backDir.set(-0.97, 0.1, -0.2).normalize(); p.backUp.set(0, 1, 0);
+  const f = v3(Math.cos(d.turn), Math.sin(d.turn), 0), hip = 0.13 + 0.04 * push;
+  p.pelvis.set(0.2, 0, hip);
+  p.neck.set(-0.2, 0.02 * pull, 0.41 + 0.02 * push);
+  p.look = f.clone().multiplyScalar(Math.cos(d.pitch)).add(v3(0, 0, Math.sin(d.pitch))).normalize();
+  p.head = p.neck.clone().add(v3(0.01, 0, 0.14));
+  p.shoulder = [p.neck.clone().add(v3(0.03, 0.18, -0.06)), p.neck.clone().add(v3(0.03, -0.18, -0.06))];
+  p.hip = [v3(0.24, 0.095, hip), v3(0.24, -0.095, hip)];
+  p.hand = [v3(-0.44 + 0.08 * pull, 0.4, 0.04), v3(0.09, -0.03, hip + 0.2)];
+  p.elbow = [v3(-0.36 + 0.05 * pull, 0.38, 0.24), v3(-0.02, -0.33, 0.25)];
+  p.foot = [v3(1.0, 0.17, 0.08), v3(0.72 - 0.16 * push, -0.17, 0.08)];
+  p.knee = [bend(p.hip[0], p.foot[0], LONG.thigh, LONG.shin, v3(0, 0.35, 1)), bend(p.hip[1], p.foot[1], LONG.thigh, LONG.shin, v3(0, -0.2, 1))];
+  p.toe = [v3(1.07, 0.24, 0.23), p.foot[1].clone().add(v3(0.17, -0.03, -0.02))];
   return p;
 }
 
@@ -392,7 +390,8 @@ function heldAt(p: Player, arms: Arms, t: number, state: string, downed: boolean
   const { gun, since } = gunAt(arms, t);
   const doing = actionAt(p, t, HAND_ACTIONS)?.action, busy = state === 'interact' || state === 'revive' || state === 'ladder' || doing === 'reinforce' || doing === 'plant' || doing === 'pickup';
   const hand: InHand = downed ? null : state === 'phone' ? 'phone' : shield ? (p.shield!.primary ? arms.secondary ?? 'pistol' : null) : busy ? null : doing ? 'gadget' : gun;
-  return { hand, back: hand === arms.primary ? null : arms.primary, drawing: hand === gun ? smooth(1 - since / DRAW) : 0 };
+  return { hand, back: downed || hand === arms.primary ? null : arms.primary, // (a downed player lies on it)
+    drawing: hand === gun ? smooth(1 - since / DRAW) : 0 };
 }
 
 function doingAt(p: Player, t: number, s: At, yaw: number, arms: Arms): Doing & Held {
