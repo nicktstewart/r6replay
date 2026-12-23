@@ -859,7 +859,7 @@ export class View3D {
     fig.body.group.visible = !(followed && this.inEyes());
     fig.body.update(t, s, dead, xray, above);
     fig.body.fade(1); // chase() fades it when its camera is pressed against this player
-    fig.aim.visible = !dead && o.aim && !above && !(followed && this.inEyes());
+    fig.aim.visible = !dead && !st.downed && o.aim && !above && !(followed && this.inEyes());
     if (fig.shield) {
       const how = dead || prone ? null : shieldAt(p, t);
       fig.shield.visible = !!how;

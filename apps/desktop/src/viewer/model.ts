@@ -5,6 +5,7 @@
 import { buildClouds, type Cloud } from './clouds';
 import { knownMap } from '../mapNames';
 import { gadgetName } from './gadgets';
+import { scoredKills } from '../store/facts';
 import { helper, layTrax } from './trax';
 import { inferViews, wrongTicks } from './views';
 import { buildSounds, type Sound } from './sounds';
@@ -73,7 +74,7 @@ export type View = Span & { tool: string; pos: Pos | null; gadget: Gadget | null
   /** worked out from the drone's own movement, not in the export (views.ts) */
   inferred?: boolean };
 export type Ev = {
-  kind: 'kill' | 'down' | 'revive' | 'gadget' | 'defuser'; /** a kill of a downed player nobody finished: seconds they bled */ bled?: number; t: number; actor: string; target?: string; weapon?: string; headshot?: boolean;
+  kind: 'kill' | 'down' | 'revive' | 'gadget' | 'defuser'; /** a downed player nobody finished */ bled?: boolean; /** a down's or a death's cause, or how a player got up */ how?: string; t: number; actor: string; target?: string; weapon?: string; headshot?: boolean;
   credited?: string; from?: string; sub?: string; item?: string; position?: Raw; hitZone?: string; hitSide?: string; hitDamage?: string;
 };
 export type Gadget = {
@@ -252,6 +253,13 @@ export function eyeOf(p: Player, t: number, s: At): Pos & { roll: number } {
   return { x: Math.sin(yaw) * LEAN_SIDE * lean, y: -Math.cos(yaw) * LEAN_SIDE * lean, z, roll: lean * LEAN_ROLL };
 }
 
+/** What r6-dissect calls the causes of damage (docs/format/health.md, "Causes"), as the game names them. Gadgets it already
+ * names keep their name. */
+const CAUSES: Record<string, string> = { gu: 'Gu Mine', welcome_mat: 'Welcome Mat', entry_denial_device: 'Entry Denial Device', barbed_wire: 'Barbed Wire',
+  razorbloom: 'Razorbloom Shell', trax: 'Trax Stingers', surya_gate: 'Surya Gate', evil_eye: 'Evil Eye', shock_drone: 'Shock Drone', argus_camera: 'Argus Camera',
+  trip_laser: 'T.R.I.P. Connector', phone: 'Jegeo Payload', oryx_dash: 'Remah Dash', gas: 'gas', fire: 'fire', fall: 'fall', thrown_gadget: 'hit by a thrown gadget', explosive: 'explosion' };
+const causeName = (c: string | undefined) => (!c || c === 'bullet' || c === 'bled_out' ? undefined : CAUSES[c] ?? c);
+
 /** The round's feed: kills (kill feed), deaths without a kill row, downs and revives (timeline), gadget uses, and
  * completed plants and disables. */
 function buildEvents(round: Raw, tickTime: (t: number) => number): Ev[] {
@@ -267,12 +275,24 @@ function buildEvents(round: Raw, tickTime: (t: number) => number): Ev[] {
     if (ev.some((e) => e.kind === 'kill' && e.target === nm(d.username ?? ''))) continue;
     ev.push({ kind: 'kill', t: tickTime(d.tick), actor: '', target: nm(d.username ?? ''), weapon: '', headshot: !!d.hitHead });
   }
-  for (const h of round.health || []) for (const d of h.downs || []) {
-    const k = d.end === 'bledOut' && ev.find((e) => e.kind === 'kill' && e.target === nm(h.username ?? '') && Math.abs(e.t - tickTime(d.endTick)) < 1);
-    if (k) k.bled = k.t - tickTime(d.tick);
+  const health = new Map<string, Raw>((round.health || []).map((h: Raw) => [nm(h.username ?? ''), h]));
+  const hitAt = (n: string, t: number) => (health.get(n)?.events || []).find((x: Raw) => x.type === 'damage' && x.lethal && Math.abs(tickTime(x.tick) - t) < 0.5);
+  for (const e of ev) {
+    const d = (health.get(e.target ?? '')?.downs || []).find((x: Raw) => x.end === 'bledOut' && Math.abs(e.t - tickTime(x.endTick)) < 1);
+    if (d) e.bled = true;
+    if (!e.actor) e.how = causeName(hitAt(e.target ?? '', e.t)?.cause);
   }
   for (const e of round.timeline || []) {
-    if (e.type === 'down' || e.type === 'revive') ev.push({ kind: e.type, t: tickTime(e.tick), actor: e.actor || '', target: e.target || '' });
+    if (e.type !== 'down' && e.type !== 'revive') continue;
+    const t = tickTime(e.tick), target = nm(e.target || ''), x: Ev = { kind: e.type, t, actor: e.actor || '', target };
+    if (e.type === 'down') {
+      const hit = hitAt(target, t);
+      if (hit?.cause && hit.cause !== 'bullet') { x.how = causeName(hit.cause); if (!x.actor) x.actor = nm(hit.by || ''); }
+    } else {
+      const d = (health.get(target)?.downs || []).find((q: Raw) => q.revive && Math.abs(tickTime(q.endTick) - t) < 1);
+      if (d && d.revive !== 'revive') { x.how = d.revive; if (d.revivedBy) x.actor = nm(d.revivedBy); }
+    }
+    ev.push(x);
   }
   for (const a of round.actions || []) {
     if (!GADGET_ACTIONS.has(a.action) || !a.start) continue;
@@ -607,9 +627,10 @@ export function summarize(round: Raw): Summary {
   const teams = (round.teams || []).map((t: Raw) => ({ name: cleanName(t.name), score: t.score, start: t.startingScore, won: t.won, role: t.role, how: t.winCondition }));
   const winner = teams.find((t: Raw) => t.won);
   const present: Raw[] = (round.players || []).filter((p: Raw) => !p.replacedBy);
-  const kills = (round.matchFeedback || []).filter((u: Raw) => typeName(u) === 'Kill')
-    .map((u: Raw) => ({ k: nm(u.username ?? ''), v: nm(u.target ?? ''), hs: !!u.headshot, s: u.seconds || 0, tick: u.tick || 0 }))
-    .sort((a: Raw, b: Raw) => a.tick - b.tick) as { k: string; v: string; hs: boolean; s: number; tick: number }[];
+  // as the scoreboard counts them; `s` in frame seconds, from the kill's row or its down in the timeline
+  const seconds = (v: string, tick: number): number => [...(round.matchFeedback || []), ...(round.timeline || [])]
+    .find((u: Raw) => nm(u.target ?? '') === v && Math.abs((u.tick ?? -999) - tick) < 60 && u.seconds)?.seconds ?? 0;
+  const kills = scoredKills(round).map((x) => ({ ...x, s: seconds(x.v, x.tick) }));
   const team = new Map<string, number>(present.map((p) => [nm(p.username ?? ''), p.teamIndex]));
   const dead = new Set<string>((round.deaths || []).map((d: Raw) => nm(d.username ?? '')));
   for (const k of kills) dead.add(k.v);

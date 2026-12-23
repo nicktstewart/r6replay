@@ -162,7 +162,11 @@ but their numbers should not be sold as proof.
 
 ## Gunfights
 
-A player who was downed and bled out is reviewed at the moment of the down (`bl`: seconds on the ground), not at the death.
+**Downs decide.** A death counts from the down the player never got up from, not from the finishing shot: the time of death,
+opening kills, trades, clutches, players up, isolation and the death review, in `facts.ts` (`lastDowns`, `scoredKills`) and in
+r6-sight. A down that ended in a revive is no death. Kills go to whoever the scoreboard credits, the one who did the down, even
+if they have died since; the kill feed keeps showing who finished. On 132 local rounds this gives every one of 1,273 player
+rounds the scoreboard's kills (crediting the finisher: 1,241). `bl` marks a death by bleeding out.
 
 Duel numbers from the export's `duels` (r6-dissect): accuracy, first bullet, head hits, crosshair before the first
 shot, shooting and hitting first, caught looking away, aiming down sights, one fight at a time, fights taken hurt.

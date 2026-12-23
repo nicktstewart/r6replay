@@ -1,5 +1,6 @@
-A player who was downed and bled out is marked that way: who downed them, with what, and how long they lay there.
-Fights with a downed player count once: finishing them, or letting them bleed out, belongs to the fight that downed them. Falls, fire, poison, traps and thrown gadgets are told apart from bullets.
+Kills go to whoever the scoreboard credits, the player who did the down, and the coaching judges you at the moment you go down, not when you are finished off.
+Downed players lie on their side and crawl in 3D, fall when they go down and get up when revived. The feed says how: a teammate, a Healing Patch, a Kóna Station, or free of a Welcome Mat alone.
+Falls, fire, poison, traps, lasers, thrown gadgets and bleeding out are told apart from bullets, and finishing a downed player belongs to the fight that downed them.
 Steadier when you click fast: changing round, floor plan or map while another is still loading always ends on the last one you chose, and a file that cannot be read no longer leaves the viewer stuck.
 The look line is much closer to where players really look, above all when they stand still and turn. Eyes shows the view from the height the game does, crouched and leaning too.
 Coaching counts players who hold an angle: hits on them, distance to teammates, dying alone, trades in reach, and where you were looking.

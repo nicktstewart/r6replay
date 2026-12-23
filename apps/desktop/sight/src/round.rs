@@ -277,6 +277,17 @@ impl Round {
             }
         }
 
+        // a player who never got up from a down counts as out from the down: on the ground they decide little
+        for h in d["health"].as_array().cloned().unwrap_or_default() {
+            let u = h["username"].as_str().unwrap_or("");
+            for x in h["downs"].as_array().cloned().unwrap_or_default() {
+                if !matches!(x["end"].as_str(), Some("finished" | "bledOut")) { continue; }
+                if let (Some(tr), Some(t)) = (tracks.iter_mut().find(|t| t.name == u && t.death.is_some()), x["tick"].as_i64().and_then(tick_time)) {
+                    tr.death = Some(t);
+                }
+            }
+        }
+
         // openings, filed under the panel they sit on
         let mut openings: HashMap<u64, Vec<Opening>> = HashMap::new();
         let mut holes: Vec<Hole> = Vec::new();

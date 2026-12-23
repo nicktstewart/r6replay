@@ -218,7 +218,8 @@ function bend(a: V, b: V, l1: number, l2: number, pole: V): V {
 type Doing = {
   stance: number; lean: number; ads: number; turn: number; pitch: number; // turn: the aim against the body, radians
   speed: number; way: [number, number]; stride: number; sprint: number; tucked: number;
-  state: string; downed: boolean; reload: number | null; kick: number; shield: boolean;
+  downed: number; // 0 up, 1 on the ground; between while falling or getting up
+  state: string; reload: number | null; kick: number; shield: boolean;
   hand: InHand; drawing: number; // drawing: 1 as the gun starts to come up, 0 once it is
 };
 
@@ -281,7 +282,9 @@ function arms(p: Pose, d: Doing, right: V, f: V, a: V, eye: V) {
   } else if (d.state === 'ladder') {
     const s = Math.sin(d.stride * Math.PI * 2) * 0.12;
     p.hand = [p.shoulder[0].clone().add(v3(0.3, 0, 0.2 + s)), p.shoulder[1].clone().add(v3(0.3, 0, 0.2 - s))];
-  } else if (d.hand === null && !d.downed) p.hand = [chest.clone().addScaledVector(f, 0.38).addScaledVector(right, -0.1).add(v3(0, 0, -0.18)), chest.clone().addScaledVector(f, 0.42).addScaledVector(right, 0.08).add(v3(0, 0, -0.16))];
+  } else if (d.state === 'revive') { // both hands down on who lies in front of them
+    p.hand = [-0.1, 0.1].map((side) => p.pelvis.clone().addScaledVector(f, 0.5).addScaledVector(right, side).setZ(0.26)) as [V, V];
+  } else if (d.hand === null) p.hand = [chest.clone().addScaledVector(f, 0.38).addScaledVector(right, -0.1).add(v3(0, 0, -0.18)), chest.clone().addScaledVector(f, 0.42).addScaledVector(right, 0.08).add(v3(0, 0, -0.16))];
   p.elbow = [0, 1].map((i) => bend(p.shoulder[i], p.hand[i], LONG.arm, LONG.fore, down.clone().addScaledVector(right, i ? 0.55 : -0.3).addScaledVector(f, -0.1))) as [V, V];
 }
 
@@ -318,13 +321,13 @@ function upright(d: Doing): Pose {
   return p;
 }
 
-/** Lying on the front, or crawling when downed. */
+/** Lying on the front. */
 function prone(d: Doing): Pose {
   const p = blank(), w = smooth((d.speed - 0.1) / 0.4);
   const f = v3(Math.cos(d.turn), Math.sin(d.turn), 0), right = v3(f.y, -f.x, 0);
   const a = f.clone().multiplyScalar(Math.cos(d.pitch)).add(v3(0, 0, Math.sin(d.pitch)));
   p.pelvis.set(-0.3, 0, 0.14);
-  p.neck.set(0.18, 0, d.downed ? 0.26 : 0.29).addScaledVector(right, d.lean * 0.06);
+  p.neck.set(0.18, 0, 0.29).addScaledVector(right, d.lean * 0.06);
   p.look = a.clone();
   p.head = p.neck.clone().addScaledVector(f, 0.13).add(v3(0, 0, 0.06));
   p.shoulder = [p.neck.clone().add(v3(-0.07, 0.18, -0.02)), p.neck.clone().add(v3(-0.07, -0.18, -0.02))];
@@ -336,14 +339,30 @@ function prone(d: Doing): Pose {
     p.knee[i] = bend(p.hip[i], p.foot[i], LONG.thigh, LONG.shin, v3(0.2, side, -0.1));
     p.knee[i].z = Math.max(0.07, p.knee[i].z);
   }
-  const gun = { ...d, sprint: 0, state: d.downed ? '' : d.state };
-  arms(p, gun, right, f, a, p.head.clone());
-  if (d.downed) {
-    const s = Math.sin(d.stride * 4 * Math.PI) * 0.1 * w;
-    p.hand = [v3(0.52 + s, 0.2, 0.05), v3(-0.02, -0.12, 0.1)]; // one arm pulls, one holds the wound
-    p.elbow = [0, 1].map((i) => bend(p.shoulder[i], p.hand[i], LONG.arm, LONG.fore, v3(0, i ? -1 : 1, 0.2))) as [V, V];
-  }
+  arms(p, { ...d, sprint: 0 }, right, f, a, p.head.clone());
   for (const e of p.elbow) e.z = Math.max(0.05, e.z);
+  return p;
+}
+
+/** Downed: on the left side, propped on that forearm, the other hand on the wound; crawling, the forearm pulls and
+ * the upper leg pushes. */
+function downed(d: Doing): Pose {
+  const p = blank(), w = smooth((d.speed - 0.1) / 0.3);
+  const beat = d.stride * 4 * Math.PI, pull = Math.sin(beat) * w, push = (0.5 - 0.5 * Math.cos(beat)) * w;
+  const f = v3(Math.cos(d.turn), Math.sin(d.turn), 0);
+  p.pelvis.set(-0.3 + 0.03 * pull, 0, 0.16);
+  p.neck.set(0.15 + 0.03 * pull, -0.02, 0.37 - 0.03 * push);
+  p.look = f.clone().multiplyScalar(Math.cos(d.pitch)).add(v3(0, 0, Math.sin(d.pitch) - 0.12)).normalize();
+  p.head = p.neck.clone().add(v3(0.1, -0.02, 0.1));
+  p.shoulder = [p.neck.clone().add(v3(0, 0.06, -0.17)), p.neck.clone().add(v3(-0.08, -0.06, 0.13))];
+  p.hip = [v3(-0.35, 0.03, 0.1), v3(-0.35, -0.03, 0.28)];
+  p.hand = [v3(0.5 + 0.09 * pull, 0.08, 0.05), v3(-0.08, -0.17, 0.24)];
+  p.elbow = [v3(0.24 + 0.09 * pull, 0.16, 0.05), v3(-0.05, -0.27, 0.45)];
+  p.foot = [v3(-1.1, 0.12, 0.08), v3(-0.82 + 0.24 * push, -0.3, 0.08)];
+  p.knee = [bend(p.hip[0], p.foot[0], LONG.thigh, LONG.shin, v3(0.2, -1, 0.05)), bend(p.hip[1], p.foot[1], LONG.thigh, LONG.shin, v3(0.6, -1, 0.15))];
+  p.knee[0].z = Math.max(0.08, p.knee[0].z); p.knee[1].z = Math.max(0.12, p.knee[1].z);
+  p.toe = [v3(-1.18, 0, 0.07), p.foot[1].clone().add(v3(0.03, -0.16, 0))];
+  p.back.set(-0.08, 0.2, 0.26); p.backDir.set(-0.97, 0.1, -0.2).normalize(); p.backUp.set(0, 1, 0);
   return p;
 }
 
@@ -393,7 +412,7 @@ function doingAt(p: Player, t: number, s: At, yaw: number, arms: Arms): Doing & 
     stance: s.stance, lean: ease((q) => q.lean), ads: ease((q) => (q.ads ? 1 : 0)), turn, pitch: ((s.aimPitch || 0) * Math.PI) / 180,
     speed, way: [(vx * c + vy * n) / l, (-vx * n + vy * c) / l], stride: strideAt(p, t),
     sprint: ease((q) => (q.gait === 4 ? 1 : 0)) * smooth((speed - 2) / 1.5) * clamp01(s.stance * 2), tucked: ease((q) => (q.state === 'vault' || q.gait === 5 ? 1 : 0)),
-    state: po.state, downed: st.downed, reload: st.reload ? clamp01((t - st.reload.t0) / Math.max(0.1, st.reload.t1 - st.reload.t0)) : null,
+    state: po.state, downed: downedAt(p, t), reload: st.reload ? clamp01((t - st.reload.t0) / Math.max(0.1, st.reload.t1 - st.reload.t0)) : null,
     kick: clamp01(1 - (t - shot) / 0.09), shield,
     ...heldAt(p, arms, t, po.state, st.downed, shield),
   };
@@ -411,11 +430,25 @@ function facing(s: At) {
   return ((s.yaw + over) * Math.PI) / 180;
 }
 
+const DROP = 0.6, RISE = 0.9; // seconds to fall when downed, and to get up again when revived
+
+/** How far a player is on the ground, 0 to 1. */
+function downedAt(p: Player, t: number): number {
+  const on = (i: number) => p.health[i].state === 'downed';
+  let i = p.health.length - 1;
+  while (i >= 0 && p.health[i].t > t) i--;
+  if (i < 0) return 0;
+  const now = on(i);
+  while (i > 0 && on(i - 1) === now) i--;
+  if (now) return smooth((t - p.health[i].t) / DROP);
+  return i > 0 ? 1 - smooth((t - p.health[i].t) / RISE) : 0;
+}
+
 function living(d: Doing): Pose {
-  const down = d.downed ? 1 : smooth(-d.stance);
-  if (down >= 1) return prone(d);
-  const up = upright(d);
-  return down > 0 ? blend(up, prone(d), down) : up;
+  if (d.downed >= 1) return downed(d);
+  const low = smooth(-d.stance);
+  const up = low >= 1 ? prone(d) : low > 0 ? blend(upright(d), prone(d), low) : upright(d);
+  return d.downed > 0 ? blend(up, downed(d), d.downed) : up;
 }
 
 export class PlayerBody {

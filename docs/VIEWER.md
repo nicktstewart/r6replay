@@ -120,7 +120,7 @@ not help is taken back. A level loads in steps and its shaders compile while the
 rounds up to date wait while a replay is on screen (`store/watching.ts`): each round held the screen for about a tenth of a second.
 
 **Players** (`figure.ts`) are low-poly figures of our own, posed from the replay: stance, lean, aim, aiming down sights,
-sprinting, reloading, shots, vaulting, rappelling, drones and cameras, shields, downed and dead. A pose is a set of joints
+sprinting, reloading, shots, vaulting, rappelling, drones and cameras, shields, reviving, downed (on their side on one arm, a hand on the wound, crawling) and dead. A pose is a set of joints
 worked out for the time shown, so scrubbing works both ways, and steps follow the ground covered, so feet hold it.
 They hold what they have in hand (`weapons.ts`): the replay says when a weapon is drawn, fired, reloaded or put away, and
 when a gadget is used. Right before the first shot of 99.4 % of 8,370 spells of shooting it was the weapon then fired. The shapes

@@ -198,23 +198,29 @@ export function MatchStats() {
 
 // ---------- the kill feed ----------
 
+/** How a downed player got up, when no teammate knelt beside them (r6-dissect's `revive`). */
+const REVIVES: Record<string, string> = { healing_patch: 'revived (Healing Patch)', finka: 'revived (Adrenal Surge)', kona: 'revived (Kóna Station)',
+  welcome_mat: 'got free of the Welcome Mat', armor_pack: 'got up alone (Rook’s armor)' };
+
 function EventText({ S, e }: { S: RoundState; e: Ev }) {
   const N = (n: string) => <Name S={S} n={n} />;
   switch (e.kind) {
     case 'kill': {
-      if (!e.actor) return <>{N(e.target ?? '')} <span className="muted">{t('died')}</span></>;
+      if (!e.actor) return <>{N(e.target ?? '')} <span className="muted">{t('died')}{e.how ? ` (${t(e.how)})` : ''}</span></>;
       const a = S.byName.get(e.actor), v = S.byName.get(e.target ?? '');
       const tk = !!a && !!v && a.team === v.team;
       const self = e.actor === e.target;
       return <>{N(e.actor)} <span className="ico">{self ? '☠' : '▸'}</span> {self ? null : N(e.target ?? '')}
         {e.weapon ? <span className="muted"> {e.weapon}</span> : null}{e.headshot ? <span className="rv-tag hs">HS</span> : null}
-        {e.bled !== undefined ? <span className="muted"> ({t('bled out after {s} s', { s: Math.round(e.bled) })})</span> : null}
+        {e.bled ? <span className="muted"> ({t('bled out')})</span> : null}
         {tk && !self ? <span className="rv-tag tk">TK</span> : null}{e.credited ? <span className="muted"> ({t('credit {name}', { name: e.credited })})</span> : null}</>;
     }
     case 'down': return e.actor === e.target || !e.actor
-      ? <>{N(e.target ?? '')} <span className="muted">{e.actor ? t('went down (self)') : t('went down')}</span></>
-      : <>{N(e.actor)} <span className="ico">↓</span> {N(e.target ?? '')} <span className="muted">{t('downed')}</span></>;
-    case 'revive': return <>{N(e.actor)} <span className="ico">✚</span> {N(e.target ?? '')} <span className="muted">{t('revived')}</span></>;
+      ? <>{N(e.target ?? '')} <span className="muted">{e.actor ? t('went down (self)') : t('went down')}{e.how ? ` (${t(e.how)})` : ''}</span></>
+      : <>{N(e.actor)} <span className="ico">↓</span> {N(e.target ?? '')} <span className="muted">{t('downed')}{e.how ? ` (${t(e.how)})` : ''}</span></>;
+    case 'revive': if (e.actor === e.target) return <>{N(e.target ?? '')} <span className="ico">✚</span> <span className="muted">{t(REVIVES[e.how ?? ''] ?? 'got up alone')}</span></>;
+      if (e.how && REVIVES[e.how]) return <>{N(e.actor)} <span className="ico">✚</span> {N(e.target ?? '')} <span className="muted">{t(REVIVES[e.how])}</span></>;
+      return <>{N(e.actor)} <span className="ico">✚</span> {N(e.target ?? '')} <span className="muted">{t('revived')}</span></>;
     case 'gadget': return <>{N(e.actor)} <span className="muted">{ACTION_LABELS[e.sub ?? ''] ? t(ACTION_LABELS[e.sub ?? '']) : e.sub}</span>{e.item ? ` ${e.item}` : ''}</>;
     case 'defuser': return <>{e.actor ? <>{N(e.actor)} </> : null}<span className={`rv-tag ${e.sub === 'plant' ? 'pl' : 'df'}`}>{e.sub === 'plant' ? t('planted') : t('disabled')}</span></>;
   }
@@ -260,7 +266,7 @@ export function PlayerCard({ S, name }: { S: RoundState; name: string }) {
       plural(reloads, '{n} reload', '{n} reloads'), plural(used, '{n} gadget use', '{n} gadget uses')].join(', ')}</div>
     {p.board && <div className="muted small">{t('Round end: {k} K · {d} D · {a} A · {s} score (match totals)', { k: p.board.end.kills, d: p.board.end.deaths, a: p.board.end.assists, s: p.board.end.score })}</div>}
     {kills.map((e, i) => <div key={i} className="small">{fmtT(e.t)} ▸ <Name S={S} n={e.target ?? ''} />{e.weapon ? ` · ${e.weapon}` : ''}{e.headshot ? ' · HS' : ''}</div>)}
-    {st.dead && p.death && <div className="small">{t('Killed')}{k && k.actor ? <> {t('by')} <Name S={S} n={k.actor} /></> : null}{k && k.weapon ? ` · ${k.weapon}` : ''}{k?.bled !== undefined ? ` · ${t('bled out after {s} s', { s: Math.round(k.bled) })}` : ''}
+    {st.dead && p.death && <div className="small">{t('Killed')}{k && k.actor ? <> {t('by')} <Name S={S} n={k.actor} /></> : null}{k && k.weapon ? ` · ${k.weapon}` : ''}{k?.bled ? ` · ${t('bled out')}` : ''}
       {p.death.hitRegion ? ` · ${p.death.hitRegion}` : ''}{p.death.hitSide ? ` · ${t('hit from the {side}', { side: p.death.hitSide })}` : ''}</div>}
   </section>;
 }

@@ -13,11 +13,11 @@ export type Watch = (row: Row, at: number | null, follow?: string, eyes?: boolea
 /** The bare facts of a death on one line: the count, the distance, who with what. */
 function facts({ d }: Death): string {
   const count = d.man === 0 ? t('even numbers') : d.man > 0 ? t('{n} up', { n: d.man }) : t('{n} down', { n: -d.man });
-  return [count, t('{n} m away', { n: Math.round(d.dst) }), d.hs ? t('headshot') : '', d.bl !== undefined ? t('bled out after {s} s', { s: Math.round(d.bl) }) : ''].filter(Boolean).join(', ');
+  return [count, t('{n} m away', { n: Math.round(d.dst) }), d.hs ? t('headshot') : '', d.bl ? t('bled out') : ''].filter(Boolean).join(', ');
 }
 
 function DeathRow({ x, onWatch, short }: { x: Death; onWatch: Watch; short?: boolean }) {
-  const { row, d, reasons } = x, at = row.pf.dt === null ? null : row.pf.dt - (d.bl ?? 0);
+  const { row, d, reasons } = x, at = row.pf.dt;
   // the one or two that decided it; the small ones lead only when there is nothing else
   const big = reasons.filter((r) => r.weight >= 1.5), main = (big.length ? big : reasons).slice(0, short || !big.length ? 1 : 2);
   const rest = short ? [] : reasons.filter((r) => !main.includes(r));

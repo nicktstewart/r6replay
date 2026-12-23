@@ -107,7 +107,7 @@ export function matchLesson(rows: Row[], focus?: AreaId): MatchLesson | null {
   type At = MatchLesson['at'][number] & { w: number };
   const by = new Map<LessonId, At[]>();
   const put = (id: LessonId, x: At) => { const l = by.get(id) ?? []; const same = l.findIndex((q) => q.row === x.row); if (same < 0) l.push(x); else if (x.w > l[same].w) l[same] = x; by.set(id, l); };
-  for (const d of deathReview(rows)) for (const r of d.reasons) if (d.row.pf.dt !== null) put(r.id, { row: d.row, t: d.row.pf.dt - (d.d.bl ?? 0), what: r.what, values: r.values, w: r.weight });
+  for (const d of deathReview(rows)) for (const r of d.reasons) if (d.row.pf.dt !== null) put(r.id, { row: d.row, t: d.row.pf.dt, what: r.what, values: r.values, w: r.weight });
   for (const row of rows) for (const n of notesOf(row)) { const id = FROM_NOTE[n.id]; if (id && n.tone === 'fix') put(id, { row, t: n.t, what: n.what, values: n.values, w: n.weight }); }
   let best: { id: LessonId; l: At[]; score: number } | null = null;
   for (const [id, l] of by) {

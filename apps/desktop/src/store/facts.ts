@@ -5,7 +5,7 @@
 // (scripts/build-tier1-pack.mjs) imports this file directly with Node's type stripping.
 
 /** Bump when a fact's definition changes: stored rounds then get their facts again from their stored export. */
-export const FACTS_VERSION = 12;
+export const FACTS_VERSION = 13;
 /** From this version rounds say what players could hear (footsteps, docs/COACHING.md "Hearing"). */
 export const HEAR_FACTS = 10;
 /** From this version the plant's time is right (before it, every plant read as the start of prep, and with it late
@@ -100,7 +100,7 @@ export type DeathFact = {
   bo: string;           // their operator
   bw: string;           // their weapon
   hs: boolean;          // a headshot
-  bl?: number;          // downed and bled out after this many seconds: everything here is about the moment of the down
+  bl?: true;            // downed and never finished off: bled out
   dst: number;          // metres between the two
   spr: boolean;         // the player was sprinting in the half second before
   st: number;           // stance: 1 standing, 0 crouched, -1 prone
@@ -296,6 +296,24 @@ export function isRound(r: Any): boolean {
   return !!r && Array.isArray(r.players) && Array.isArray(r.teams);
 }
 
+/** The down each player who died never got up from, by player. */
+export function lastDowns(r: Any): Map<string, Any> {
+  const out = new Map<string, Any>();
+  for (const h of (r.health ?? []) as Any[]) for (const d of (h.downs ?? []) as Any[]) if (d.end === 'finished' || d.end === 'bledOut') out.set(clean(h.username), d);
+  return out;
+}
+
+export type ScoredKill = { k: string; v: string; hs: boolean; tick: number; w: string; downed: boolean; bled: boolean };
+/** The round's kills as the scoreboard counts them: a player who was downed first is the kill of who downed them, at
+ * that moment, whoever finished them off and even when the downer has died since. In order. */
+export function scoredKills(r: Any): ScoredKill[] {
+  const downs = /deathmatch/i.test(r.matchType?.name ?? '') ? new Map<string, Any>() : lastDowns(r);
+  return ((r.matchFeedback ?? []) as Any[]).filter((u) => typeName(u) === 'Kill').map((u) => {
+    const v = clean(u.target), d = downs.get(v);
+    return { k: clean(u.creditedTo || u.username), v, hs: !!u.headshot, tick: d ? d.tick : u.tick ?? 0, w: (d && d.weaponName) || (u.weaponName ?? ''), downed: !!d, bled: d?.end === 'bledOut' };
+  }).sort((a, b) => a.tick - b.tick);
+}
+
 export function roundFacts(r: Any): RoundFacts {
   const present = (r.players ?? []).filter((p: Any) => !p.replacedBy);
   const name = (p: Any) => clean(p.username);
@@ -330,9 +348,7 @@ export function roundFacts(r: Any): RoundFacts {
 
   // kills, in order
   const feed = (r.matchFeedback ?? []) as Any[];
-  const kills = feed.filter((u) => typeName(u) === 'Kill')
-    .map((u) => ({ k: clean(u.username), v: clean(u.target), hs: !!u.headshot, tick: u.tick ?? 0 }))
-    .sort((a, b) => a.tick - b.tick);
+  const kills = scoredKills(r);
   const enemy = kills.filter((x) => team.has(x.k) && team.has(x.v) && team.get(x.k) !== team.get(x.v));
   const plantU = feed.find((u) => typeName(u) === 'DefuserPlantComplete');
   const disableU = feed.find((u) => typeName(u) === 'DefuserDisableComplete');
@@ -345,10 +361,12 @@ export function roundFacts(r: Any): RoundFacts {
   const disableStart = acts.find((a) => a.kind === 'disable')?.start;
   const disableT = typeof disableStart?.tick === 'number' ? timeOf(disableStart.tick) : Infinity;
 
-  // deaths: the final ones (a downed player who was revived did not die)
+  // deaths: the final ones (a downed player who was revived did not die), from the moment of the down: on the ground
+  // there is little left to decide
   const deathTick = new Map<string, number>();
   for (const d of r.deaths ?? []) if (team.has(clean(d.username))) deathTick.set(clean(d.username), d.tick ?? 0);
   for (const x of kills) if (!deathTick.has(x.v) && team.has(x.v)) deathTick.set(x.v, x.tick);
+  for (const [n, d] of lastDowns(r)) if (deathTick.has(n)) deathTick.set(n, d.tick);
   const aliveAt = (n: string, tick: number) => { const d = deathTick.get(n); return d === undefined || d > tick; };
 
   // clutches: the moment a team is down to one player with enemies alive
@@ -525,7 +543,7 @@ export function roundFacts(r: Any): RoundFacts {
       dr: count('drone'), gu: count('throw') + count('deploy'), rf: count('reinforce'),
       dmg: h?.damageTaken ?? 0,
       dn: timeline.filter((e) => e.type === 'down' && clean(e.target) === n).length,
-      rv: timeline.filter((e) => e.type === 'revive' && clean(e.actor) === n).length,
+      rv: timeline.filter((e) => e.type === 'revive' && clean(e.actor) === n && clean(e.target) !== n).length,
       sh: shots.filter((x) => clean(x.username) === n).length,
       rl: myReloads.length, rlHalf, dRl,
       pl: planted, df: disabled,
@@ -800,7 +818,7 @@ export function droneEnds(r: Any): { owner: string; by: string | null; t: number
 
 type HabitCtx = {
   present: Any[]; name: (p: Any) => string; team: Map<string, number>; tracks: Map<string, Sample[]>; timeOf: (tick: number) => number;
-  enemy: { k: string; v: string; hs: boolean; tick: number }[]; deathTick: Map<string, number>; plant: number | null; len: number; hear: Hearing;
+  enemy: ScoredKill[]; deathTick: Map<string, number>; plant: number | null; len: number; hear: Hearing;
 };
 
 function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: HabitFact; ev?: CoachEvent[] }> {
@@ -984,8 +1002,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
     const kill = c.enemy.find((x) => x.v === n && x.tick === c.deathTick.get(n)) ?? [...c.enemy].reverse().find((x) => x.v === n);
     let dth: DeathFact | undefined, rf = false;
     if (kill && myDeath !== undefined && myDeath >= 0) {
-      const down = ((r.health ?? []) as Any[]).find((h) => clean(h.username) === n)?.downs?.find((d: Any) => d.end === 'bledOut' && Math.abs(c.timeOf(d.endTick) - myDeath) < 1);
-      const t = down ? c.timeOf(down.tick) : myDeath, me = posAt(n, t), him = posAt(kill.k, t);
+      const t = myDeath, me = posAt(n, t), him = posAt(kill.k, t);
       const own = [...c.enemy].reverse().find((x) => x.k === n && c.timeOf(x.tick) <= t + 0.05);
       const sk = own ? t - c.timeOf(own.tick) : null, at0 = own ? posAt(n, c.timeOf(own.tick)) : null;
       const skm = at0 && me ? dist(at0, me) : null;
@@ -1000,7 +1017,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       });
       const carried = p.loadout?.secondaryGadget?.name as string | undefined, cap = carried ? CARRIED[carried] ?? 0 : 0;
       const used = actions.filter((a) => clean(a.username) === n && a.item === carried && a.action === 'throw' && a.released).length;
-      const kp = c.present.find((q) => c.name(q) === kill.k), feed = ((r.matchFeedback ?? []) as Any[]).find((u) => typeName(u) === 'Kill' && clean(u.target) === n && clean(u.username) === kill.k);
+      const kp = c.present.find((q) => c.name(q) === kill.k);
       const planted = c.plant !== null && c.plant <= t;
       const before = t - 0.05;
       // drones not used yet: everyone attacks with two (Twitch's are another kind), and one picked up again is back in the pocket
@@ -1010,7 +1027,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       const mateD = Math.min(...mates.filter((m) => aliveT(m, t)).map((m) => { const q = posAt(m, t); return q && me ? dist(q, me) : Infinity; }));
       const seenAt = spotted.filter((x) => x <= t - 3 && x >= t - 30).pop(), where = seenAt === undefined ? null : posAt(n, seenAt);
       dth = {
-        by: kill.k, bo: kp?.operator?.name ?? '', bw: feed?.weaponName ?? '', hs: kill.hs, ...(down ? { bl: r1(myDeath - t) } : {}),
+        by: kill.k, bo: kp?.operator?.name ?? '', bw: kill.w, hs: kill.hs && !kill.downed, ...(kill.bled ? { bl: true as const } : {}),
         dst: me && him ? r1(dist(me, him)) : 0, spr: sprint(t), st: Math.round((me as Any)?.stance ?? 1), spd: r1((me as Any)?.speed ?? 0),
         man: 1 + mates.filter((m) => aliveT(m, before)).length - foes.filter((m) => aliveT(m, before)).length,
         clk: side === 'D' ? !planted : planted,
@@ -1054,7 +1071,7 @@ function withHabitSight(f: RoundFacts, r: Any, habits: Any) {
   for (const p of f.players) {
     const x = by.get(p.u);
     if (!x) continue;
-    if (x.death && p.dth && p.dth.bl === undefined) p.dth.sg = x.death; // (r6-sight looks at the death, not the down)
+    if (x.death && p.dth) p.dth.sg = x.death;
     // teammates' deaths the player could trade, and whether they then fought the killer
     let fought = 0, late = 0;
     const until = Math.min(p.dt ?? Infinity, f.len);

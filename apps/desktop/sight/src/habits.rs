@@ -71,11 +71,11 @@ pub fn habit_facts(level: &Level, nav: &Nav, r: &Round, d: &Value) -> Value {
     let plant_t = plant.as_ref().and_then(|p| time(&p["start"]));
     let planter = plant.as_ref().and_then(|p| r.index(p["username"].as_str().or(p["player"].as_str()).unwrap_or("")));
 
-    // who killed whom: the kill feed's last kill of each player
+    // who killed whom: the last kill of each player, by who the scoreboard credits (the one who downed them)
     let mut killer: Vec<Option<usize>> = vec![None; n];
     for u in d["matchFeedback"].as_array().cloned().unwrap_or_default() {
         if u["type"]["name"].as_str().or(u["type"].as_str()) != Some("Kill") { continue; }
-        if let (Some(k), Some(v)) = (r.index(u["username"].as_str().unwrap_or("")), r.index(u["target"].as_str().unwrap_or(""))) {
+        if let (Some(k), Some(v)) = (r.index(u["creditedTo"].as_str().filter(|s| !s.is_empty()).or(u["username"].as_str()).unwrap_or("")), r.index(u["target"].as_str().unwrap_or(""))) {
             if r.tracks[k].team != r.tracks[v].team { killer[v] = Some(k); }
         }
     }
