@@ -554,6 +554,11 @@ li.fresh .mrow { background: var(--row-on); }
 .cause-bar i { position: absolute; left: 0; top: 0; bottom: 0; min-width: 2px; border-radius: 4px; background: var(--faint); }
 .cause-bar i.bad { background: var(--bad); } .cause-bar i.ok { background: var(--good); }
 .cause-bar em { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.loss-top { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule); display: grid; gap: 6px; } .loss-top p { margin: 0; max-width: 78ch; }
+.sites td { vertical-align: middle; }
+.session-top { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 32px; }
+.session-ms { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 300px; } .session-ms .chip { cursor: pointer; }
+.session-lesson { margin: 12px 0 0; }
 .tilt { display: flex; gap: 16px; align-items: flex-start; } .tilt p { margin: 4px 0 0; max-width: 78ch; } .tilt > .icon { color: var(--warn); margin-top: 2px; }
 @media (max-width: 900px) {
   .death { grid-template-columns: minmax(0, 1fr); }

@@ -106,9 +106,10 @@ records itself: they come down when it marks the object collapsed (`cutObjects`)
 at the sides. In 120 rounds players crossed a barricade 887 times: 861 after its collapse, 11 after it was removed, 15
 through two knife holes one over the other, none through a whole one (2026-12-22).
 
-**Hard breaches** open an even hole centred on the charge (`BREACH_EDGE` in `cuts.ts`): after 103 Hard Breach Charges, 1 of the
-306 hits that later landed on the same reinforcement lay inside a circle of 0.54 m, and they lay all around it from there on.
-S.E.L.M.A. opens about 1.7 by 0.6 m and an Exothermic Charge its box, both checked the same way (2026-12-23).
+**Hard breaches** open a square with rounded corners centred on the charge (`BREACH_EDGE` and `BREACH_ROUND` in `cuts.ts`): after
+254 Hard Breach Charges the nearest of 756 later hits on the same reinforcement is 0.53 m away straight up or sideways and 0.67 m
+diagonally. S.E.L.M.A. opens about 1.7 by 0.6 m the same way, and an Exothermic Charge about 2.2 m across, up to 1.1 m above the
+charge, down to a low lip of the reinforcement (`BREACH_LIP`). Line of sight (`sight/src/round.rs`) uses the same shapes (2026-12-23).
 
 **Lines** (`looks.ts`) come from a pass over the finished frame: one over the distance is straight across any flat surface, so an
 edge is where it bends.
@@ -153,6 +154,13 @@ finds 94 % of the open points and wrongly opens 14 % of the closed ones; the old
   is: 1.47 m up standing, 0.94 m crouched; a lean moves them 0.21 m to the side and tilts the view 7.5°. Laid over a
   recording, 15 of 16 fast turns in three rounds match to the video frame. Against 1,336 aimed first shots, 4.9 % are over
   5° off (13.3 % before), half of them within 0.6°. The 3D figures are sized so their heads are at that height.
+
+  While the player aims down sights, Eyes zooms in as their sight does (`zoom.ts`), with the replay's own aiming state easing it
+  in and out. The replay names the sight on each weapon by number; the numbers of the 2.5x and 3.5x scopes come from the game's
+  own attachment records (Y11S4), everything else is 1x, and Kali's rifle counts as its first step (3.5x since Y11S3, 5x before:
+  the replay does not say which step is on). The field of view is multiplied as in Ubisoft's
+  [table](https://www.ubisoft.com/en-us/game/rainbow-six/siege/news-updates/3IMlDGlaRFgdvQNq3BOSFv/guide-to-ads-sensitivity-in-y5s3):
+  0.9 at 1x and 0.42 at 2.5x; 3.5x is not in it and is read off between 3x and 4x (0.325). Follow and the cameras do not zoom.
 
   While the followed player looks through a camera or drone, both go there: Follow just behind and over a drone, or
   through a camera; Eyes through either. The replay names the camera and where it is turned (r6-dissect's `views`), so

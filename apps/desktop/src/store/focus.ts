@@ -356,6 +356,8 @@ export const AREAS: Area[] = [
         (r) => r.pf.hb?.dr && Math.min(r.pf.hb.dr[1], r.pf.hb.dr[0]), (r) => r.pf.hb?.dr?.[0], 20),
       mean('droneHunt', 'Enemy drones destroyed', 'Attacker drones you shot per defence round, in prep and after. Each one is information they no longer have.', 'high', '/rd', (r) => !!r.pf.hb?.dh, (r) => r.pf.hb!.dh![0], 15),
       cameras,
+      ratio('afterDeath', 'Cameras after you die', 'Of the time after your death with a teammate alive and a camera or drone to look through, the share you spent on those instead of watching a teammate play. From the same position in the round, defenders who stayed on cameras won about 15 points more of their ranked rounds than those who watched a teammate.', 'high',
+        (r) => r.pf.hb?.ad?.[1], (r) => r.pf.hb?.ad?.[0], 12, 'Watched a teammate instead of the cameras after dying', (r) => r.pf.hb!.ad![0] >= 15 && r.pf.hb!.ad![1] < 5, true),
     ],
   },
   {
@@ -385,6 +387,7 @@ export const AREAS: Area[] = [
         (r) => def(r) && !!r.pf.spc, (r) => r.pf.spc!.dOff !== null && r.pf.spc!.kOff === 0 && r.pf.spc!.hlo < 10, 10, 'Died roaming, gave them nothing'),
       rate('earlyNothing', 'Early deaths for nothing', 'Defence rounds you died in the first minute without a kill and without being traded. In ranked rounds, teams won 35% of the rounds in which a defender did this, and 60% of those in which that defender lived longer.', 'low',
         def, (r) => r.pf.dt !== null && r.pf.dt < 60 && r.pf.k === 0 && !r.pf.tr, 15, 'Died in the first minute for nothing'),
+      events('quietSide', 'Leaving the quiet side', 'When a teammate died far from you, no attacker was near you and you were not at the site: how often you went back to the site, or towards the push, within 12 s. In ranked rounds, going back to the site went with winning a little more often than staying. Running straight at the push did not clearly help.', 'high', 'qs', (v) => v > 0, 10, 'The push was elsewhere, and you stayed on the quiet side'),
       rate('back', 'Back at the site in time', 'Of the defence rounds you were alive with a minute left (or when the plant began), how often you were at the site within 15 s. Rounds in which you were holding an attacker up elsewhere are left out (3D maps).', 'high',
         (r) => r.pf.hs3?.bk != null, (r) => !!r.pf.hs3!.bk, 12, 'Away from the site when it needed you'),
     ],

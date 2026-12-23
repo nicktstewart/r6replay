@@ -1,3 +1,11 @@
+After a session of two matches or more, Home sums it up: the results, how you played against your usual, and the habit that came back most.
+Stats shows how your rounds are lost, next to how your opponents lose theirs: two up and still lost, behind from the first kill, out of time and more, each with rounds to watch.
+Your sites: how you play on each site, attack and defence apart, by your rating and every measure together. Won or lost does not count.
+New in the coaching: cameras and drones after you die instead of watching a teammate, and leaving a quiet side once the push shows elsewhere.
+Eyes zooms in as the player's sight does while they aim: 2.5x, 3.5x and Kali's scope.
+Hard Breach, Ace and Thermite openings are squares with rounded corners, as in the game, and Thermite leaves the low lip at the floor.
+Replays from Y8S1 to Y10S3 now show all ten players moving, and which way they look.
+A teammate chosen on Home now has their own numbers in the match below too.
 Home opens with one thing to work on: a line to remember, your number, and a moment that shows it. The app picks it for you, and you can change it whenever you like. Other areas to watch are listed below it.
 Better advice. Every number was tested for whether it says something about you or is only luck, and for whether it goes with winning. The unsure ones no longer lead, and "improving" is harder to earn.
 The message after a match says how your focus went and what to hold on to next. Single matches show counts (1 of 3) instead of percentages.

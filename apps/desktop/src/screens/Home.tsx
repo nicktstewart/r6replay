@@ -10,7 +10,8 @@ import { setFocus } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
 import { FocusBanner } from '../FocusBanner';
 import { recent } from '../store/home';
-import { session, tilted } from '../store/session';
+import { session, sessionReport, tilted } from '../store/session';
+import { SessionCard } from '../SessionCard';
 import { halfOf, latestPlayed, matchResult, roundCells } from '../store/match';
 import { RoundPips } from '../RoundTape';
 import { useActivePlayer } from '../store/player';
@@ -44,6 +45,7 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
   const prog = useMemo(() => (focus && ranked ? progress(focus, ranked.subject, ranked.lobby) : null), [focus, ranked]);
   const areas = useMemo(() => (ranked ? evaluate(ranked.subject, ranked.lobby, pros, me?.tier) : []), [ranked, pros, me?.tier]);
   const now = useMemo(() => (sel ? session(sel.subject) : null), [sel, w]);
+  const played = useMemo(() => (sel ? sessionReport(sel.subject, focus?.area) : null), [sel, focus?.area]);
 
   if (!setupDone || !mine) return <div className="page setup-page"><Setup ctx={ctx} /></div>;
   const last = sel?.matches.find((m) => m.key === latest?.key) ?? sel?.matches[0];
@@ -80,6 +82,8 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
       line={focusLine(focus, sel!.subject.filter((r) => r.m.key === last.key))}
       onChoose={(id: AreaId) => { const a = areas.find((x) => x.area.id === id); if (a && me) void setFocus(me.id, focusOn(a, ranked), finalOf(prog), !!prog?.matches); }}
       onWatch={(r, at) => void openInViewer(r.space, r.m.key, `${mapName(r.m.map)}, ${when(r.m.time)}, R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined, r.pf.u)} />}
+
+    {played && <SessionCard s={played} onOpen={open} onWatch={(r, at) => void openInViewer(r.space, r.m.key, `${mapName(r.m.map)}, ${when(r.m.time)}, R${r.rf.n}`, () => ctx.go('replays'), r.rf.n, at ?? undefined, r.pf.u)} />}
 
     <MatchView ctx={ctx} space="mine" matchKey={last.key} compact />
 

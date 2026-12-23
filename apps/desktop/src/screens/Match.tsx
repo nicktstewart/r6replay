@@ -13,7 +13,7 @@ import { matchReport, type Finding } from '../store/home';
 import { LessonCard, RoundNotesCard } from '../CoachNotes';
 import { DeathList, type Watch } from '../DeathReview';
 import { useIndex, useLibraryRev, type MatchEntry, type Space } from '../store/library';
-import { choosePlayer } from '../store/player';
+import { choosePlayer, useActivePlayer } from '../store/player';
 import { rated, halfOf, matchResult, playerOf, roundCells, scoreboard, teamOf, type Line } from '../store/match';
 import { mapPlan } from '../store/plans';
 import { useProfiles, type Person } from '../store/profiles';
@@ -26,7 +26,7 @@ import { ExportButton } from '../ExportStats';
 
 export const typeLabel = (m: MatchEntry, space: Space = 'mine') => TYPE_LABEL[typeGroup(m, space)] ?? 'Other';
 
-/** The match page: a match of the library, from the side of the player of this computer when they played it. */
+/** The match page: a match of the library, from the side of the chosen player, or whoever of this computer played it. */
 export function MatchScreen({ ctx }: { ctx: Ctx }) {
   const ref = ctx.coachMatch;
   return <div className="page match-page">
@@ -41,7 +41,10 @@ export function MatchView({ ctx, space, matchKey, compact }: { ctx: Ctx; space: 
   const people = useProfiles();
   const ix = space === 'mine' ? mine : tier1;
   const match = useMemo(() => ix?.matches.find((m) => m.key === matchKey) ?? null, [ix, matchKey, rev]);
-  const me: Person | undefined = space === 'mine' ? playerOf(people, match) : undefined;
+  // the player every screen is about, when they were in this match; else whoever of this computer played it
+  const active: Person | undefined = useActivePlayer(people, mine?.matches);
+  const there = !!active && !!match?.rounds.some((r) => r.facts.players.some((x) => active.accounts.includes(x.p)));
+  const me: Person | undefined = space !== 'mine' ? undefined : there ? active : playerOf(people, match);
   useEffect(() => { if (!compact) choosePlayer(me?.id); }, [me?.id, compact]);
 
   const sel = useMemo(() => (me && mine && space === 'mine' ? select({ mine, tier1 }, new Set(me.accounts), { ...DEFAULT_FILTER, spaces: ['mine'] }) : null), [mine, tier1, me, rev, space]);

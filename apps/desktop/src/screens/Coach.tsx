@@ -11,6 +11,9 @@ import { useIndex, useLibraryRev, type Space } from '../store/library';
 import { addPerson, findAccounts, mergePeople, removePerson, savePerson, splitAccount, useProfiles, type Person } from '../store/profiles';
 import { Gunfights } from './Gunfights';
 import { causes, reviewable } from '../store/deaths';
+import { losses, LOSS_MIN } from '../store/losses';
+import { Losses } from '../Losses';
+import { Sites } from '../Sites';
 import { evaluate, fmtMeasure, toWorkOn } from '../store/focus';
 import { Causes } from '../DeathReview';
 import { openInViewer } from '../store/viewer';
@@ -89,6 +92,8 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
   const work = useMemo(() => (sel ? toWorkOn(areas, sel.subject) : []), [areas, sel]);
   const judged = areas.reduce((n, a) => n + a.judged, 0);
   const dying = useMemo(() => (sel && reviewable(sel.subject) ? causes(sel.subject, sel.lobby) : []), [sel]);
+
+  const lost = useMemo(() => (sel ? losses(sel.subject) : []), [sel]);
 
   const found = useMemo(() => findAccounts([mine, tier1].filter(Boolean) as NonNullable<typeof mine>[], q), [mine, tier1, rev, q]);
   const allMaps = useMemo(() => [...new Set([...(mine?.matches ?? []), ...(tier1?.matches ?? [])].map((m) => m.map))].sort(), [mine, tier1, rev]);
@@ -170,10 +175,10 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
     {!subject ? <Empty icon="chart" title={t('Choose a player')}><p className="muted">{t('Pick a player, or find one by name.')}</p></Empty>
       : !s.length ? <Empty icon="chart" title={t('No rounds fit these filters')}><p className="muted">{t('No rounds of {name} fit these filters.', { name: subject.name })}</p></Empty>
       : tab === 'gunfights' ? <Gunfights subject={s} lobby={sel!.lobby} pros={pros} name={subject.name} />
-      : tab === 'where' ? <div className="two">
+      : tab === 'where' ? <><Sites rows={s} onWatch={openRound} /><div className="two">
         <Breakdowns title={t('By operator')} rows={breakdown(s, (r) => r.pf.op || '?')} />
         <Breakdowns title={t('By map')} rows={breakdown(s, (r) => mapName(r.rf.map))} />
-      </div> : <>
+      </div></> : <>
         <section className="card strip">
           <div><span>{t('Rounds won')}</span><b>{tile('win')}</b><small>{t('Played as:')} {Object.entries(parties).map(([k, v]) => `${t(PARTY_LABEL[k as keyof typeof PARTY_LABEL])} ${share(v)}`).join(', ')}</small></div>
           <div><span>{t('K/D')}</span><b>{kd.toFixed(2)}</b><small>{tile('kpr')} {t('kills per round')}</small></div>
@@ -201,6 +206,11 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
         {dying.length > 0 && <section className="card">
           <div className="card-head"><h2>{t('How you die')}</h2><span className="muted small">{t('Share of your deaths with each reason. The mark is the lobby.')}</span></div>
           <Causes list={dying} onWatch={openRound} />
+        </section>}
+
+        {!onlyMatch && <section className="card">
+          <div className="card-head"><h2>{t('How your rounds are lost')}</h2><span className="muted small">{t('Each lost round by what decided it. The mark is the rounds your opponents lost.')}</span></div>
+          {lost.length ? <Losses list={lost} onWatch={openRound} /> : <p className="muted">{t('This needs {n} lost rounds.', { n: LOSS_MIN })}</p>}
         </section>}
 
         <EveryNumber s={s} lobby={sel!.lobby} pros={pros} name={subject.name} />

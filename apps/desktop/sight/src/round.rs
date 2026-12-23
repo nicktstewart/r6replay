@@ -83,8 +83,13 @@ pub fn angle(a: V3, b: V3) -> f32 { (a.norm().dot(b.norm())).clamp(-1.0, 1.0).ac
 enum Opening {
     Discs { t: f32, o: V3, n: V3, u: V3, v: V3, discs: Vec<[f32; 3]>, rect: Option<(f32, f32)> },
     Ball { t: f32, c: V3, r: f32 },
+    /// a hard breach: a square with rounded corners on its axes, as the viewer draws it (cuts.ts)
+    Breach { t: f32, o: V3, n: V3, u: V3, v: V3, h: (f32, f32) },
     All { t: f32 },
 }
+
+/// how far a hard breach opens past its input (cuts.ts)
+const BREACH_EDGE: f32 = 0.03;
 
 struct Barricade {
     from: f32,
@@ -316,6 +321,14 @@ impl Round {
             let Some(inp) = level.inputs.get(&src) else { continue };
             // bullets leave pinholes: only charges, grenades, shotguns and melee open a sightline by a cut
             if inp.strength < 1000.0 || inp.reach < 0.15 { continue; }
+            if let Some((h, off)) = inp.breach {
+                let m: Vec<f32> = c["rotation"].as_array().map(|a| a.iter().map(f).collect()).filter(|m: &Vec<f32>| m.len() == 9).unwrap_or(vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+                let ax = [0, 3, 6].map(|i| v3(m[i], m[i + 1], m[i + 2]));
+                let k = c["scale"].as_f64().unwrap_or(1.0) as f32;
+                let o = (0..3).fold(pos(&c["position"]), |o, i| o.add(ax[i].mul(off[i] * k)));
+                openings.entry(obj).or_default().push(Opening::Breach { t, o, n: ax[2], u: ax[0], v: ax[1], h: (h[0] * k + BREACH_EDGE, h[1] * k + BREACH_EDGE) });
+                continue;
+            }
             let r = inp.reach * c["scale"].as_f64().unwrap_or(1.0) as f32 + 0.1;
             openings.entry(obj).or_default().push(Opening::Ball { t, c: pos(&c["position"]), r });
         }
@@ -379,6 +392,12 @@ impl Round {
                         if qu.abs() <= *hw && qv.abs() <= *hh { return true; }
                     }
                     if discs.iter().any(|c| (qu - c[0]).powi(2) + (qv - c[1]).powi(2) <= c[2] * c[2]) { return true; }
+                }
+                Opening::Breach { t: ot, o, n, u, v, h } if *ot <= t => {
+                    // where the line meets the panel, not the box's middle, which lies deep in the wall
+                    let q = mid.sub(*o);
+                    if q.dot(*n).abs() > 1.4 { continue; }
+                    if (q.dot(*u) / h.0).abs().powi(6) + (q.dot(*v) / h.1).abs().powi(6) < 1.0 { return true; }
                 }
                 _ => {}
             }

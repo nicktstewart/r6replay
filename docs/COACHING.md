@@ -51,7 +51,7 @@ matches when it has improved, or after 20 when another area is clearly behind; o
 
 ## Advice that holds up
 
-A gap to the lobby is advice only when it is the player's own and not luck (`store/steady.ts`, 2026-12-24). Every player's
+A gap to the lobby is advice only when it is the player's own and not luck (`store/steady.ts`, 2026-12-23). Every player's
 matches were split in two and the halves compared (421 pros), and the rounds of single matches likewise (1,031 player-matches
 of ranked and unranked). That gives each measure the count at which half of the difference between players is real: 10 deaths
 for dying with gadgets left, 40 fights for crosshair height, 142 for the first bullet, 450 rounds for early deaths for nothing.
@@ -65,10 +65,48 @@ Between the two samples the middle is taken: pros are too alike, and one match i
   taught. In 2,901 attack rounds with a fight, those with a drone look before it were won 39 % of the time, the others 49 %;
   drones near the entry 42 % and 47 %; deaths with and without a gadget left 31 % and 31 %. (Rounds in which a
   drone comes first are also slower ones, so this does not say droning is bad.)
+- **After death and the quiet side** (2026-12-23; 2,941 rounds of organised play from Y10S3 to Y11S4, 598 ranked), each against rounds in the
+  same state (players left on both sides, planted or not, 30 s of the clock), in points of rounds won:
+
+  | | organised | ranked |
+  | --- | --- | --- |
+  | Dead defender, all the time on cameras and drones against none | +11.6 ± 2.0 | +15.6 ± 3.5 |
+  | Dead attacker, the same | +11.2 ± 1.8 | +2.4 ± 3.6 |
+  | Defender who left the quiet side within 12 s against one who stayed | −7.6 ± 2.3 | +5.0 ± 5.6 |
+  | of those, back to the site | not split | +9.9 ± 6.7 |
+
+  Cameras after death hold up in both on defence, and it is a steady habit (half and half r 0.6 at 10 rounds), so the measure can lead. A part of
+  it may be that a team with cameras left is doing better, and players who do it more in their other matches do not win more.
+  Leaving the quiet side goes with losing in organised play and with nothing sure in ranked, so it is taught as "back to
+  the site" and never leads.
 - **What it does not fix:** split in half, 47 % of pros get the same first area from both halves (24 % by chance), and 81 % share one.
   A new focus is a good guess, not a diagnosis.
 
 One match is told in counts ("1 of 3"), not percentages.
+
+## How rounds are lost
+
+`store/losses.ts` puts every lost round into one story, the first that fits: two or more players up at some point
+(`thrown`), lost after the own plant, lost after theirs, out of time, behind from the first kill to the end, the first kill given back,
+or level late and then lost. Stats shows each share next to that of the opponents' lost rounds in the same matches, which
+is what "usual" means here. From 15 lost rounds on. A difference is pointed out only when it is larger than chance.
+
+## Weak sites
+
+`store/sites.ts`: a player has a handful of rounds on a site, and four teammates share every result, so rounds won never count.
+A site's score is half the rating of those rounds and half all the measures of the focus areas, against the player's own
+usual on that side, pulled towards zero by n / (n + 60).
+
+That pull is strong on purpose. With the matches of 302 pros split in two (2026-12-23), a site's score in one half says nothing about
+the other at 3 rounds each (r −0.02, 2,909 sites) and little at 4 to 5 (r 0.07, 274 sites). So a site is called weak only
+after many rounds or a very large gap, and the list shows the measure furthest under the usual with a moment to watch,
+which is worth more than the order.
+
+## The session
+
+Matches with under two hours between their starts are one session (`sessionReport` in `store/session.ts`). From two matches on, Home
+shows the results, the rating against the 30 matches before, up to three measures that were clearly different, and the
+lesson that came back in the most rounds.
 
 ## Lessons
 
@@ -117,6 +155,11 @@ death. The kinds below were checked by hand on random moments against the export
 - **Drones unused:** two minus the drones that were out, plus the ones picked up again (16 of 16 plausible), from 30 s in.
   Twitch is left out.
 - **Defuser:** the export's carrier, dead with it, and the metres to the nearest living teammate (10 of 10).
+- **Quiet side (`qs`):** defence, a teammate dies 15 m or more away, no attacker is within 15 m of the player, they are not in a
+  fight and not at the site. Went: 5 m closer to the killer, or within 12 m of the site, in the next 12 s. Left out when
+  attackers reach them first or the round ends, as neither is a choice.
+- **After death (`hb.ad`):** from 3 s after the death, while a teammate lives, 8 s or more: the share of the time the HUD shows a
+  camera or drone and not a teammate's view.
 - **Entry time (`et`):** the first second on a floor the 3D map calls indoors. Roofs near a spawn count as indoors too: only 4 of
   161 entries before 10 s were near ground that defenders had walked in prep, against 85 % of those after 30 s. Entries before
   10 s are therefore unknown, for the drone at the entry and the repeated way in as well. Some between 10 and 20 s may
@@ -138,6 +181,9 @@ What they went with, on 611 ranked rounds. These are not proof of cause:
 | Stood still 40 s or more on attack | round won 35 % (26 rounds, too few to be sure), against 43 % with none |
 | Drone unused at death | no difference |
 | Near the enemy's plant attempt | no difference, so it is a note and not a measure |
+| Early plant (organised play): begun with 30 s or more left | round won 77 %, against 58 % with 10 to 20 s and 40 % with under 10 s |
+| First kill (organised play) | attack wins 62 %, defence 76 % |
+| Death traded within 5 s (organised play) | 14 to 15 points more than the same position untraded, on both sides |
 | Moving in the 3 s after a kill | no difference in dying soon after, so only deaths on the spot are counted |
 
 A focus is stored per player in `profiles.json` (`focus` and `focusHistory`), so merging or splitting accounts

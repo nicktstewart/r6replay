@@ -24,6 +24,8 @@ pub struct Input {
     /// half sizes across and up of what it cuts out of a flat face
     pub half: (f32, f32),
     pub strength: f32,
+    /// a hard breach (Exothermic, Hard Breach, S.E.L.M.A.): its box's half sizes and offset on the cut's axes
+    pub breach: Option<([f32; 3], [f32; 3])>,
 }
 
 pub struct Level {
@@ -199,7 +201,9 @@ fn load_with(path: &Path, trees: bool) -> Result<Level, String> {
             let boxr = v["box"].as_array().map(|a| a.iter().map(f).fold(0.0f32, f32::max)).unwrap_or(0.0);
             let strength = v["strength"].as_array().and_then(|a| a.first()).map(f).unwrap_or(0.0);
             let half = v["box"].as_array().filter(|a| a.len() > 1).map(|a| (f(&a[0]), f(&a[1]))).unwrap_or((radius, radius));
-            inputs.insert(id, Input { reach: radius.max(boxr), half, strength });
+            let three = |k: &str| v[k].as_array().filter(|a| a.len() == 3).map(|a| [f(&a[0]), f(&a[1]), f(&a[2])]);
+            let breach = three("box").filter(|_| (1e6..1e8).contains(&strength)).map(|b| (b, three("offset").unwrap_or_default()));
+            inputs.insert(id, Input { reach: radius.max(boxr), half, strength, breach });
         }
     }
     let map = ex["map"].as_str().unwrap_or("").to_string();

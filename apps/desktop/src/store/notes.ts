@@ -8,7 +8,7 @@ import { AREA, type AreaId, type Measure } from './focus';
 import { LESSONS } from './lessons';
 
 export type NoteId = 'risky' | 'stayed' | 'notGone' | 'still' | 'noTrade' | 'flash' | 'trap' | 'passive' | 'plantFar' | 'blind'
-  | 'trade' | 'droneKill' | 'flashKill' | 'trapKill' | 'planter' | 'shot' | 'ears';
+  | 'trade' | 'droneKill' | 'flashKill' | 'trapKill' | 'planter' | 'shot' | 'ears' | 'quiet' | 'afterDeath';
 /** `good` worth repeating, `fix` to do differently, `risk` it worked, but the choice was poor */
 export type Note = {
   id: NoteId; row: Row; t: number; tone: 'good' | 'fix' | 'risk'; weight: number;
@@ -34,12 +34,15 @@ function notesOf(row: Row): Note[] {
     else if (kind === 'tp' && v === 2) add('trapKill', t, 'good', 1.6, 'Your trap went off and you got the kill.');
     else if (kind === 'pa' && v === 0) add('plantFar', t, 'fix', 0.8, 'They began to plant and you were not near it.', 'From a minute left, be where you can see or reach the likely plant.');
     else if (kind === 'pa' && v === 2) add('planter', t, 'good', 2.2, 'You killed the planter.');
+    else if (kind === 'qs' && v === 0) add('quiet', t, 'fix', 0.7, 'A teammate died on the other side, no one was near you, and you stayed.', 'Fall back to the site, or go to a teammate near the fight. A quiet side is only worth holding until they show where they are.');
     else if (kind === 'pv') add('passive', t, 'fix', 1.6, 'From here your team was behind with the clock against it, and you took no fight.', 'Pick the enemy who is alone and go while there is still time.');
   }
   for (const t of pf.hs3?.ms ?? []) add('noTrade', t, 'fix', 1.7, 'A teammate died where you could have traded them, and you did not fight.', 'Swing within two seconds: the killer is hurt, reloading or looking at your teammate.');
   if (pf.hs3?.ed === 0 && pf.hs3.et !== undefined && pf.dt !== null && pf.dt - pf.hs3.et <= 15 && pf.dt >= pf.hs3.et) {
     add('blind', pf.hs3.et, 'fix', 1.6, 'You went in with no drone near the entry and died {s} s later.', 'Park the prep drone at your way in, and look through it right before you enter.', { s: Math.max(1, Math.round(pf.dt - pf.hs3.et)) });
   }
+  const ad = pf.hb?.ad;
+  if (ad && pf.dt !== null && ad[0] >= 20 && ad[1] < 3) add('afterDeath', pf.dt, 'fix', 0.7, 'After you died you watched teammates for {s} s and hardly looked through a camera or drone.', 'Your teammate already sees their own screen. Find the enemies they cannot see, and call them.', { s: Math.round(ad[2]) });
   // decisions, not results: fights that were won and should not have been taken that way
   for (const d of pf.du ?? []) {
     if (d.r !== 'w' || !engaged(d)) continue;
@@ -64,7 +67,7 @@ export function roundNotes(rows: Row[]): RoundNotes[] {
 // ------------------------------------------------------------------ the lesson of a match
 
 /** What a match can teach: the reasons of its deaths and its notes, joined when they are the same habit. */
-export type LessonId = ReasonId | 'still' | 'notGone' | 'noTrade' | 'act' | 'trap' | 'passive' | 'blind';
+export type LessonId = ReasonId | 'quiet' | 'still' | 'notGone' | 'noTrade' | 'act' | 'trap' | 'passive' | 'blind';
 /** Its title as an instruction, the measure whose words it uses, and the area to work on it in. `usual`: how much it
  * takes to stand out, as nearly every match has some of the common ones. */
 const HABITS: Record<LessonId, { title: string; area: AreaId; measure: string; usual?: number; /** when the area's own does not fit */ why?: string }> = {
@@ -90,10 +93,11 @@ const HABITS: Record<LessonId, { title: string; area: AreaId; measure: string; u
   noTrade: { title: 'Swing when a teammate drops', area: 'trading', measure: 'tradeTry' },
   act: { title: 'Go in right behind your gadget', area: 'utility', measure: 'flashAct' },
   trap: { title: 'Play off your trap', area: 'utility', measure: 'trapAct' },
+  quiet: { title: 'Leave a quiet side in time', area: 'roaming', measure: 'quietSide' },
   passive: { title: 'Behind and out of time: go', area: 'fights', measure: 'passive' },
   blind: { title: 'Look before you go in', area: 'info', measure: 'entryDrone' },
 };
-const FROM_NOTE: Partial<Record<NoteId, LessonId>> = { stayed: 'spotted', notGone: 'notGone', still: 'still', noTrade: 'noTrade', flash: 'act', trap: 'trap', passive: 'passive', blind: 'blind' };
+const FROM_NOTE: Partial<Record<NoteId, LessonId>> = { stayed: 'spotted', notGone: 'notGone', still: 'still', noTrade: 'noTrade', flash: 'act', trap: 'trap', passive: 'passive', blind: 'blind', quiet: 'quiet' };
 
 export type MatchLesson = {
   id: LessonId; title: string; why: string; area: AreaId; measure: Measure; rounds: number;

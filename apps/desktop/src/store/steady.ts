@@ -1,7 +1,7 @@
 // How far a measure can be trusted to be about the player, not about luck (docs/COACHING.md "Advice that holds up").
 //
 // HALF is the number of rounds, fights or times (whatever the measure counts) at which half of the difference between
-// two players is real. Measured on 2026-12-24 by splitting every player's matches in two and comparing the halves (421 pros)
+// two players is real. Measured on 2026-12-23 by splitting every player's matches in two and comparing the halves (421 pros)
 // and by splitting the rounds of a match (1,031 player-matches of ranked and unranked), taking the middle of the two.
 // Few: a player shows it after a handful. Hundreds: in one season it says more about who they met than about them.
 const HALF: Record<string, number> = {
@@ -16,6 +16,7 @@ const HALF: Record<string, number> = {
   postPlant: 150, inside: 27, carrier: 67, cover: 50, lostOutA: 29,
   duelWin: 60, kpr: 37, damageDealt: 15, head: 61, openingWin: 25,
   spotted: 18, sameSpot: 33, sameEntry: 2000,
+  afterDeath: 9,
   clutch: 169, clutchOne: 153, lastDefender: 34,
 };
 /** For a measure nobody has checked: about the middle of the list. */
@@ -31,5 +32,5 @@ export const steadyZ = (id: string, z: number, n: number) => z * Math.sqrt(stead
 
 /** Habits coaches teach that do not go with winning by themselves in ranked rounds: shown and taught, but never the reason
  * an area becomes the focus. */
-const UNPROVEN = new Set(['drone', 'entryDrone', 'droneLeft', 'camStart', 'gadgetFirst', 'unused', 'stillSwung', 'inside', 'back']);
+const UNPROVEN = new Set(['drone', 'entryDrone', 'droneLeft', 'camStart', 'gadgetFirst', 'unused', 'stillSwung', 'inside', 'back', 'quietSide']);
 export const unproven = (id: string) => UNPROVEN.has(id);

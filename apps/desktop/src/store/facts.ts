@@ -5,7 +5,7 @@
 // (scripts/build-tier1-pack.mjs) imports this file directly with Node's type stripping.
 
 /** Bump when a fact's definition changes: stored rounds then get their facts again from their stored export. */
-export const FACTS_VERSION = 13;
+export const FACTS_VERSION = 14;
 /** From this version rounds say what players could hear (footsteps, docs/COACHING.md "Hearing"). */
 export const HEAR_FACTS = 10;
 /** From this version the plant's time is right (before it, every plant read as the start of prep, and with it late
@@ -87,9 +87,11 @@ export type PlayerFacts = {
  * - `tr` traded a teammate (killed their killer within TRADE_S)
  * - `fl` / `tp` own flash near an enemy / own trap set off: 0 did nothing, 1 pushed or fought, 2 got a kill off it
  * - `pa` defence, an enemy began to plant: 0 nowhere near, 1 near or fighting, 2 killed the planter
+ * - `qs` defence, a teammate died 15 m or more away with no attacker within 15 m of the player, who was not at the site:
+ *   0 stayed on the quiet side, 1 went towards the push, 2 went back to the site within 12 s (left out when attackers came first)
  * - `pv` behind in players with the clock against the team, and took no fight from here on
  */
-export type CoachEvent = [kind: 'sp' | 'dl' | 'id' | 'tr' | 'fl' | 'tp' | 'pa' | 'pv', t: number, v: number];
+export type CoachEvent = [kind: 'sp' | 'dl' | 'id' | 'tr' | 'fl' | 'tp' | 'pa' | 'pv' | 'qs', t: number, v: number];
 
 /** Seconds between an own kill and the death from which staying on the spot was a choice: react, then clear 2 m. */
 export const REFRAG_MIN = 1.5;
@@ -148,6 +150,7 @@ export type HabitFact = {
   psv: boolean | null;  // behind in players with the clock against the team, for 15 s or more: took no fight (null: did not happen)
   rf: boolean;          // killed 1.5 to 5 s after an own kill (sooner there was no time to leave), still within 2 m of the spot
   sp?: [number, number, number]; // defence: where the player spent most of the first 90 s
+  ad?: [number, number, number]; // after dying, while a teammate was alive and a camera or drone was there to look through: seconds, of those on one, of those watching a teammate
 };
 
 export type SightHabit = {
@@ -821,6 +824,18 @@ type HabitCtx = {
   enemy: ScoredKill[]; deathTick: Map<string, number>; plant: number | null; len: number; hear: Hearing;
 };
 
+/** Where the bombs are, roughly: the plant, else the reinforcement in the middle of the others, else the middle of the
+ * defenders when the action starts (the same guess as r6-sight's space.rs). */
+function siteOf(r: Any, defenders: (Vec | null)[]): Vec | null {
+  const p = ((r.defuserActions ?? []) as Any[]).find((a) => a.kind === 'plant' && a.completed && a.position)?.position;
+  if (p) return p;
+  const mid = (v: Vec[]): Vec => { const m = (k: 'x' | 'y' | 'z') => v.map((q) => q[k]).sort((a, b) => a - b)[v.length >> 1]; return { x: m('x'), y: m('y'), z: m('z') }; };
+  const walls = ((r.entities ?? []) as Any[]).filter((e) => e.type === 'reinforcement' && e.position).map((e) => e.position as Vec);
+  if (walls.length >= 3) { const m = mid(walls), w = [...walls].sort((a, b) => dist(a, m) - dist(b, m))[0]; return { x: w.x, y: w.y, z: w.z - 1.2 }; }
+  const d = defenders.filter((q): q is Vec => !!q);
+  return d.length ? mid(d) : null;
+}
+
 function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: HabitFact; ev?: CoachEvent[] }> {
   const out = new Map<string, { dth?: DeathFact; hb?: HabitFact; ev?: CoachEvent[] }>();
   if (!Array.isArray(r.movement) || !Array.isArray(r.actions)) return out;
@@ -851,6 +866,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
   /** where a drone was at a time, and whether it moved in a window */
   const droneAt = (e: Any, t: number) => { let last = e.position; for (const q of (e.samples ?? []) as Any[]) { if (q.time > t) break; last = q; } return last; };
   const flashes = ((r.effects ?? []) as Any[]).filter((e) => e.kind === 'flash' && e.position);
+  const site = siteOf(r, c.present.filter((p) => p.role !== 'Attack').map((p) => posAt(c.name(p), 0)));
 
   for (const p of c.present) {
     const n = c.name(p), side: Side = p.role === 'Attack' ? 'A' : 'D', ti = p.teamIndex as number;
@@ -981,6 +997,41 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
       event('pa', t, c.enemy.some((x) => x.k === n && x.v === who && c.timeOf(x.tick) >= t && c.timeOf(x.tick) <= until + 0.5) ? 2 : +there);
     }
 
+    // a teammate fell to the push elsewhere, and this side is quiet: did they go where the push is? Not asked of a
+    // defender at the site, whose place that is
+    if (side === 'D' && site) {
+      let last = -99;
+      for (const x of c.enemy) {
+        const t = c.timeOf(x.tick);
+        if (c.team.get(x.v) !== ti || x.v === n || t < 15 || t < last + 12 || !aliveT(n, t)) continue;
+        const me = posAt(n, t), fell = posAt(x.v, t), push = posAt(x.k, t);
+        const quiet = (s: number) => !foes.some((f) => { const q = aliveT(f, s) && posAt(f, s), z = posAt(n, s); return q && z && dist(q, z) < 15; });
+        if (!me || !fell || !push || !aliveT(x.k, t) || dist(me, fell) < 15 || dist(me, push) < 15 || dist(me, site) < 12 || !quiet(t) || fights(n, t - 3, t + 1)) continue;
+        // what they did in the next 12 s; attackers who reach them first leave them no choice to judge
+        let went: number | null = 0;
+        for (let s = 1; s <= 12 && went === 0; s++) {
+          if (t + s > end) went = null; // dead or over before then: not known
+          else if (dist(posAt(n, t + s) ?? me, site) < 12) went = 2;
+          else if (pushed(push, t, t + s, 5)) went = 1;
+          else if (!quiet(t + s) || fights(n, t, t + s)) went = null;
+        }
+        if (went === null) continue;
+        last = t; event('qs', t, went);
+      }
+    }
+
+    // after dying: on a camera or drone, or watching a teammate? The HUD keeps the camera flag on underneath while a
+    // player watches a teammate, so camera time is that flag without the other one
+    let ad: HabitFact['ad'];
+    if (myDeath !== undefined && myDeath >= 0) {
+      const from = myDeath + 3, until = Math.min(c.len, Math.max(-1, ...mates.map((m) => deathT.get(m) ?? c.len)));
+      const open = (kind: string) => actions.filter((a) => clean(a.username) === n && a.action === kind && a.source === 'hud').map((a) => [eTime(a.start) ?? 0, eTime(a.end) ?? c.len]);
+      const cams = open('observe'), others = open('spectate'), on = (l: number[][], t: number) => l.some((q) => q[0] <= t && q[1] > t);
+      let all = 0, cam = 0, mate = 0;
+      for (let t = from; t < until; t += 0.25) { if (!on(cams, t)) continue; all += 0.25; if (on(others, t)) mate += 0.25; else cam += 0.25; }
+      if (all >= 8) ad = [r1(all), r1(cam), r1(mate)];
+    }
+
     // kills that traded a teammate
     for (const x of c.enemy) if (x.k === n && c.enemy.some((y) => y.k === x.v && c.team.get(y.v) === ti && y.tick <= x.tick && c.timeOf(x.tick) - c.timeOf(y.tick) <= TRADE_S)) event('tr', c.timeOf(x.tick), 1);
 
@@ -1055,7 +1106,7 @@ function habitFacts(r: Any, c: HabitCtx): Map<string, { dth?: DeathFact; hb?: Ha
         mv: r1(mv), low: r1(low), dd: Math.round(dd), fl: [fN, fA], tp: [tN, tA], psv, rf,
         ...(side === 'D' ? { cam: watched(n, 0, 15), camM: mates.some((m) => watched(m, 0, 15)), dh: [by.length, by.filter((d) => d.t < 0).length] as [number, number] }
           : { dr: [((r.entities ?? []) as Any[]).filter((e) => (e.type === 'drone' || e.type === 'drone (action)') && clean(e.owner) === n).length, mineD.length, mineD.filter((d) => d.t < 0).length, picked] as [number, number, number, number] }),
-        ...(sp ? { sp } : {}),
+        ...(sp ? { sp } : {}), ...(ad ? { ad } : {}),
       },
       ev: ev.sort((a, b) => a[1] - b[1]),
     });

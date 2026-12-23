@@ -292,7 +292,8 @@ export class View3D {
   /** Looking out of the followed player's own eyes (not through a camera they are on). */
   private inEyes() { return this.rig === 'eyes'; }
   private fitFov() {
-    const fov = this.camKind !== 'drone' && !this.through ? VIEW_FOV : this.overDrone() ? OVER_FOV : DRONE_FOV;
+    const fov = this.inEyes() ? VIEW_FOV * (this.players.get(this.host.state().follow ?? '')?.body.lens ?? 1)
+      : this.camKind !== 'drone' && !this.through ? VIEW_FOV : this.overDrone() ? OVER_FOV : DRONE_FOV;
     if (this.camera.fov === fov) return;
     this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
@@ -1236,7 +1237,7 @@ export class View3D {
     this.camTarget.lerp(target, 1 - Math.exp(-dt * 9));
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTarget);
-    if (eyes) this.camera.rotateZ(-f.roll);
+    if (eyes) { this.camera.rotateZ(-f.roll); this.fitFov(); } // as they aim, their sight zooms in
     // with the camera pressed up against the player (a tight room), see through them
     const fig = this.players.get(this.host.state().follow ?? '');
     if (fig) {

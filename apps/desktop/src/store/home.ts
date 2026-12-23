@@ -82,6 +82,17 @@ export function matchReport(rows: Row[], matches: MatchEntry[], key: string): La
   const ops = [...new Set(mine.map((r) => r.pf.op).filter(Boolean))];
   const ratings = earlierMatches.map(rating);
 
+  return {
+    match, rows: mine, won, lost, win, live: !match.over,
+    kills: mine.reduce((s, r) => s + r.pf.k, 0), deaths: mine.reduce((s, r) => s + r.pf.d, 0), ops,
+    rating: rating(mine), usualRating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null,
+    findings: findingsOf(mine, earlierMatches), earlier: earlierMatches.length,
+  };
+}
+
+/** What stood out in `mine` (rounds of `k` matches) against the matches before: at most one measure per area, two misses
+ * and as many wins as make three. The more matches, the smaller a difference that stands out. */
+export function findingsOf(mine: Row[], earlierMatches: Row[][], k = 1): Finding[] {
   const findings: Finding[] = [];
   for (const area of AREAS) for (const m of area.measures) {
     if (m.context) continue;
@@ -92,7 +103,7 @@ export function matchReport(rows: Row[], matches: MatchEntry[], key: string): La
     const mu = vals.reduce((a, b) => a + b, 0) / vals.length;
     const sd = Math.sqrt(vals.reduce((a, b) => a + (b - mu) ** 2, 0) / (vals.length - 1));
     if (!(sd > 0)) continue;
-    const z = (now.v - mu) / sd;
+    const z = ((now.v - mu) / sd) * Math.sqrt(k);
     const good = m.better === 'low' ? -z : z;
     if (Math.abs(good) < 1 || (good < 0 && unproven(m.id))) continue;
     findings.push({ kind: good > 0 ? 'good' : 'bad', m, area, now: now.v, usual: mu, n: now.n, good, moments: good < 0 ? m.moments(mine).slice(0, 3) : [] });
@@ -103,12 +114,7 @@ export function matchReport(rows: Row[], matches: MatchEntry[], key: string): La
   const all = [...best.values()];
   const bad = all.filter((f) => f.kind === 'bad').sort((a, b) => a.good - b.good).slice(0, 2);
   const good = all.filter((f) => f.kind === 'good').sort((a, b) => b.good - a.good).slice(0, 3 - bad.length);
-  return {
-    match, rows: mine, won, lost, win, live: !match.over,
-    kills: mine.reduce((s, r) => s + r.pf.k, 0), deaths: mine.reduce((s, r) => s + r.pf.d, 0), ops,
-    rating: rating(mine), usualRating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null,
-    findings: [...good, ...bad], earlier: earlierMatches.length,
-  };
+  return [...good, ...bad];
 }
 
 /** The player's recent matches, newest first, with result and rating. */

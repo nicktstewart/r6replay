@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { actionAt, deathStart, defusingAt, HAND_ACTIONS, eased, sampleAt, shieldAt, statusAt, type At, type Player, type RoundState } from '../model';
 import { HOLD, SHAPES } from './guns';
+import { zoomFov } from './zoom';
 import { armsOf, gunAt, GUNS, type Arms, type Gun } from './weapons';
 
 type V = THREE.Vector3;
@@ -542,9 +543,13 @@ export class PlayerBody {
     this.mesh.renderOrder = 20;
   }
 
+  /** How much of the usual field of view they see: 1, less while they aim (zoom.ts). */
+  lens = 1;
+
   /** Poses the player as they are at time t. `xray`: shown through walls; `away`: on a floor that is cut away. */
   update(t: number, s: At, dead: boolean, xray: boolean, away: boolean) {
     const p = this.p;
+    this.lens = 1;
     let yaw = facing(s), pose: Pose;
     if (dead) {
       const from = deathStart(p, t), before = from === null ? null : sampleAt(p, from - 0.05);
@@ -558,6 +563,8 @@ export class PlayerBody {
       const d = doingAt(p, t, s, yaw, this.arms);
       pose = living(d);
       this.hold(d.hand, d.back);
+      const g = gunAt(this.arms, t);
+      if (d.hand === g.gun && g.gun) this.lens = 1 + (zoomFov(g.zoom) - 1) * d.ads;
     }
     this.group.rotation.z = yaw;
     this.set(pose);

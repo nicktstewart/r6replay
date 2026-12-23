@@ -183,7 +183,9 @@ const HARD = new Set(['Hard Breach Charge', 'Exothermic Charge', 'X-KAIROS', 'S.
 const BLAST_RADIUS: Record<string, number> = { 'Impact Grenade': 0.75, 'KS79 Lifeline': 0.75, 'Nitro Cell': 0.9, 'Frag Grenade': 0.4, 'Breach Charge': 0.9,
   'Hard Breach Charge': 0.9, 'Exothermic Charge': 1.0, 'Breaching Hammer': 0.6, Claymore: 0.45, 'Cluster Charge': 0.5, 'Breaching Round': 0.7 };
 const CUT_STUDS = 1, CUT_HARD = 2, CUT_SLAB = 4, CUT_FRAME = 8; // CUT_FRAME: a cut on a panel's frame, not its faces
-const BREACH_EDGE = 0.04; // how far a hard breach opens past its ellipsoid input
+const BREACH_EDGE = 0.03; // how far a hard breach opens past its input
+const BREACH_ROUND = 6; // the shape of its opening: a square with rounded corners (2 would be an ellipse)
+const BREACH_LIP = 0.2; // the foot of a reinforcement that Thermite's charge leaves standing
 const CHUNK_EDGE = 0.2; // how far the game's chunks break past an ellipsoid input's edge
 
 type V3 = { x: number; y: number; z: number };
@@ -437,17 +439,20 @@ function recordCuts(cuts: Cut[], r: any, low: number, C: CutContext) {
       const o = { x: c.position.x, y: c.position.y, z: c.position.z };
       for (const [k, a] of [[0, ax], [1, ay], [2, az]] as [number, V3][]) { o.x += off[k] * s * a.x; o.y += off[k] * s * a.y; o.z += off[k] * s * a.z; }
       const hs = h.map((v) => v * s);
-      if (inp.radius >= Math.hypot(...h) - 0.01) {
+      // (Exothermic is a box whichever radius it has: 1.22 once, the distance to its corner since)
+      const breach = strength >= 1e6 && strength < 1e8;
+      if (inp.radius >= Math.hypot(...h) - 0.01 && !(breach && Math.max(h[0], h[1]) > 1)) {
         // an ellipsoid: its radius is the distance to the box's corner where a box input's is its largest half size
         // (Hard Breach, S.E.L.M.A., Ram's BU-GI), drawn as its extents on the wall's or floor's plane. A hard breach
-        // opens it with an even edge, centred on the charge: after 103 Hard Breach Charges, none of the 306 hits that
-        // later landed on the same reinforcement lay within 0.52 m of the charge, and they lay all around it from
-        // 0.53 m on, below it too (2026-12-23). S.E.L.M.A.'s holes are as wide and low as its input the same way.
+        // opens the square around it with rounded corners, centred on the charge: after 254 Hard Breach Charges the 756
+        // hits that later landed on the same reinforcement begin 0.53 m from the charge straight across and up, and
+        // 0.67 m from it along the diagonals (2026-12-23). S.E.L.M.A.'s holes have the same corners (1.05 and 1.49
+        // times its half sizes).
         // Weaker ones break into chunks that reach past it, by about the game's smallest chunk.
         const { n, u, v } = pn || slab ? plane : basis(az); // on a reinforcement: the charge's z, out of the wall
         const ext = (d: V3) => Math.hypot(...[ax, ay, az].map((a, i) => hs[i] * (a.x * d.x + a.y * d.y + a.z * d.z)));
         if (strength >= 1e6) {
-          cuts.push({ t, o, u, v, n, r: ext(u) + BREACH_EDGE, b: ext(v) + BREACH_EDGE, p: 2, depth: Math.max(ext(n), 0.32), kind: 3, flags, discs: [] });
+          cuts.push({ t, o, u, v, n, r: ext(u) + BREACH_EDGE, b: ext(v) + BREACH_EDGE, p: BREACH_ROUND, depth: Math.max(ext(n), 0.32), kind: 3, flags, discs: [] });
           continue;
         }
         cuts.push({ t, o, u, v, n, r: ext(u) + CHUNK_EDGE, r2: ext(v) + CHUNK_EDGE, depth: Math.max(ext(n), 0.32), kind: 4, flags, cell: 0.2, discs: [] });
@@ -472,6 +477,17 @@ function recordCuts(cuts: Cut[], r: any, low: number, C: CutContext) {
           o.x += a.x * shift; o.y += a.y * shift; o.z += a.z * shift;
           hs[i] = (hi - lo) / 2;
         });
+      }
+      if (breach) {
+        // Thermite's opening has rounded corners too, and leaves the foot of the reinforcement: of the 989 hits on
+        // reinforcements after 358 charges, those inside the box are all in its corners or within 0.25 m of the floor
+        const sheet = onReinforcement ? C.fortify.find((g) => String(g.entity) === String(c.object)) : undefined;
+        if (sheet && Math.abs(ay.z) > 0.9) {
+          const up = Math.sign(ay.z), top = o.z + hs[1], bottom = Math.max(o.z - hs[1], sheet.pos.z + BREACH_LIP);
+          if (top - bottom > 0.5) { o.y += ((top + bottom) / 2 - o.z) * up * ay.y; o.x += ((top + bottom) / 2 - o.z) * up * ay.x; o.z = (top + bottom) / 2; hs[1] = (top - bottom) / 2; }
+        }
+        cuts.push({ t, o, u: ax, v: ay, n: az, r: hs[0], b: hs[1], p: BREACH_ROUND, depth: hs[2], kind: 3, flags, discs: [] });
+        continue;
       }
       cuts.push({ t, o, u: ax, v: ay, n: az, r: hs[0], depth: hs[1], kind: 2, half: hs[2], flags, discs: [] });
     } else if (inp.radius > 0) {
