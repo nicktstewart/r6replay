@@ -4,14 +4,14 @@ import * as THREE from 'three';
 import type { RoundState } from '../model';
 import { CLOUD_COLORS, GROW, thickness, type Cloud, type CloudKind } from '../clouds';
 
-const MAX = 420, EACH = 44, CELL = 0.8;
+const MAX = 420, EACH = 44, CELL = 0.7, EDGE = 0.6; // EDGE: how far a puff reaches past its middle
 type Puff = { x: number; y: number; z: number; r: number; t: number; seed: number };
 /** Distance to the level along a unit direction, null when nothing is within `far`. */
 export type Ray = (o: THREE.Vector3, d: THREE.Vector3, far: number) => number | null;
 
-/** [puff size, how solid one is, speckled (insects) or not] */
+/** [puff size, how solid one is, drawn as: 0 smoke, 1 insects, 2 a flame] */
 const LOOK: Record<CloudKind, [number, number, number]> = {
-  smoke: [1.25, 0.62, 0], extinguisher: [1.15, 0.66, 0], gas: [0.95, 0.36, 0], mask: [0.95, 0.34, 0], fire: [0.55, 0.6, 0], swarm: [0.9, 0.5, 1],
+  smoke: [1.15, 0.97, 0], extinguisher: [1.05, 0.95, 0], gas: [0.8, 0.5, 0], mask: [0.8, 0.45, 0], fire: [0.34, 0.9, 2], swarm: [0.9, 0.6, 1],
 };
 
 const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
@@ -49,13 +49,16 @@ void main() {
   float d = length(vQ);
   if (d >= 1.0) discard;
   float a, light = 0.9 + 0.13 * vQ.y;
-  if (vMore.y > 0.5) { // insects: a haze with specks in it
-    vec2 q = (vQ + vMore.x) * 13.0; vec2 c = floor(q);
-    float s = step(0.72, h(c)) * smoothstep(0.34, 0.16, length(fract(q) - 0.5));
-    a = max(0.1, s) * smoothstep(1.0, 0.6, d); light = mix(1.0, 0.35, s);
+  if (vMore.y > 1.5) { // a flame: a wavering drop, yellow at its foot
+    float y = vQ.y * 0.5 + 0.5, x = vQ.x + (n(vec2(vQ.y * 2.5 - vMore.x * 5.0, vMore.x)) - 0.5) * 0.9 * y;
+    float w = 0.62 * sqrt(max(0.0, 1.0 - y)) * smoothstep(0.0, 0.25, y + 0.05);
+    a = smoothstep(w, w * 0.6, abs(x)); light = mix(1.35, 0.85, y);
+  } else if (vMore.y > 0.5) { // insects: a few specks, no haze
+    vec2 q = (vQ + fract(vMore.x)) * 16.0; vec2 c = floor(q);
+    a = step(0.93, h(c)) * smoothstep(0.3, 0.16, length(fract(q) - 0.5)) * smoothstep(1.0, 0.7, d); light = 0.8;
   } else {
     float k = n(vQ * 1.7 + vMore.x * 17.0) * 0.6 + n(vQ * 4.1 - vMore.x * 9.0) * 0.4;
-    a = smoothstep(1.0, 0.25, d + (k - 0.5) * 0.55) * smoothstep(1.0, 0.85, d); light += (k - 0.5) * 0.14;
+    a = smoothstep(0.98, 0.62, d + (k - 0.5) * 0.7) * smoothstep(1.0, 0.85, d); light = 0.97 + 0.05 * vQ.y + (k - 0.5) * 0.08;
   }
   gl_FragColor = vec4(vTint.rgb * light, a * vTint.a);
   #include <colorspace_fragment>
@@ -83,8 +86,8 @@ void main() {
         this.at.setXYZW(n, p.x + Math.sin(t * 0.7 + p.seed * 50) * sway, p.y + Math.cos(t * 0.6 + p.seed * 70) * sway, p.z + (c.kind === 'fire' ? 0.12 * flick : 0), p.r * (0.45 + 0.55 * Math.sqrt(grown)) * flick * (2 - thick) ** 0.3);
         const hot = c.kind === 'fire' ? 0.75 + 0.35 * p.seed : 1;
         color.setRGB(Math.min(1, (r / 255) * hot), Math.min(1, (g / 255) * hot), Math.min(1, (b / 255) * hot), THREE.SRGBColorSpace);
-        this.tint.setXYZW(n, color.r, color.g, color.b, solid * thick * grown * (clear ? 0.55 : 1));
-        this.more.setXY(n, p.seed, specks);
+        this.tint.setXYZW(n, color.r, color.g, color.b, solid * thick * grown * (clear && c.kind !== 'fire' && c.kind !== 'swarm' ? 0.35 : 1));
+        this.more.setXY(n, c.kind === 'fire' ? p.seed * 9 + t * 0.9 : p.seed, specks);
         n++;
       }
     }
@@ -139,15 +142,16 @@ function* lay(c: Cloud, ray: Ray | null): Generator<void, Puff[]> {
 /** The places a cloud reaches from its centre, step by step to the side and up, around corners but not through walls. */
 function* spread(c: Cloud, ray: Ray | null): Generator<void, { x: number; y: number; z: number; t: number }[]> {
   const from = new THREE.Vector3(c.pos.x, c.pos.y, c.pos.z + 0.35), out: { x: number; y: number; z: number; t: number }[] = [];
+  const reach = c.reach - EDGE, tall = c.tall - EDGE;
   const seen = new Set(['0,0,0']), queue: [number, number, number, number][] = [[0, 0, 0, 0]], o = new THREE.Vector3();
   while (queue.length && out.length < 400) {
     const [i, j, k, steps] = queue.shift()!;
     o.set(from.x + i * CELL, from.y + j * CELL, from.z + k * CELL);
-    out.push({ x: o.x, y: o.y, z: o.z, t: c.t0 + (GROW[c.kind] * steps * CELL) / c.reach });
+    out.push({ x: o.x, y: o.y, z: o.z, t: c.t0 + (GROW[c.kind] * steps * CELL) / (reach + tall) });
     for (const d of DIRS) {
       const a = i + d.x, b = j + d.y, e = k + d.z, id = `${a},${b},${e}`;
-      if (seen.has(id) || Math.hypot(a, b) * CELL > c.reach || e * CELL > c.tall - 0.5 || e * CELL < -1.7 || (steps + 1) * CELL > c.reach * 1.7 + c.tall) continue;
-      if (Math.hypot(Math.hypot(a, b) * CELL / c.reach, Math.max(0, e) * CELL / c.tall) > 1) continue;
+      if (seen.has(id) || Math.hypot(a, b) * CELL > reach || e * CELL < -1.7 || (steps + 1) * CELL > reach * 1.7 + tall) continue;
+      if (Math.hypot(Math.hypot(a, b) * CELL / reach, Math.max(0, e) * CELL / tall) > 1.08) continue;
       if (ray && ray(o, d, CELL) !== null) continue;
       if (!ray && e < 0) continue; // without a level nothing says where the floor is
       seen.add(id);

@@ -458,7 +458,7 @@ function drawClouds(ctx: CanvasRenderingContext2D, S: RoundState, floor: Floor, 
     const thick = thickness(c, at);
     if (!thick || c.floor !== fi) continue;
     // (white and grey would vanish on a light plan: a darker rim there)
-    const rgb = CLOUD_COLORS[c.kind].join(','), dark = c.kind === 'smoke' || c.kind === 'extinguisher' ? '74,86,98' : rgb, shape = new Path2D(), rim = new Path2D();
+    const rgb = CLOUD_COLORS[c.kind].join(','), dark = c.kind === 'smoke' || c.kind === 'extinguisher' ? '70,76,84' : rgb, shape = new Path2D(), rim = new Path2D();
     const add = (p: { x: number; y: number }, r: number) => {
       const [x, y] = worldToImage(floor, p.x, p.y);
       shape.moveTo(x + r, y); shape.arc(x, y, r, 0, Math.PI * 2);

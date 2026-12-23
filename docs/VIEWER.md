@@ -77,7 +77,10 @@ floors.
 
 **Smoke, gas, fire and swarms** (`viewer/clouds.ts`, both views; layer "Explosions, breaches and smoke") start and end when
 the replay's effects channel says. Gas, fires and Grim's swarms have every point they spread to. Smoke grenades,
-extinguishers and Capitão's smoke bolt have only a centre: 3.5 m and 3 m across the ground are estimates, not measured.
+extinguishers and Capitão's smoke bolt have only a centre. A recording made for it (Club House, 2026-12-23), set beside the
+Eyes camera at the same moments, gives their size, look and time: a smoke grenade reaches 2.4 m around and 2.6 m up, fills in
+1 s, hides everything and is gone after 13.1 s; an extinguisher reaches 3 m, at once, for 4.9 s (its effect runs to 7); gas
+stays 1 s longer than its effect, fire 0.7 s. The smoke bolt is drawn as a smoke grenade, Fenrir's gas by eye: neither was filmed.
 In 3D (`three/smoke.ts`) those spread from the centre through the level, so walls and floors stop them, but not barricades
 or panels, and holes shot in a wall do not let them out; in 2D they are a plain circle. At most 44 puffs a cloud, laid out
 a little each frame before they are needed. With "See through" on, smoke is thinner and players show through it; off, it
