@@ -228,12 +228,27 @@ impl Round {
                 if let Some(k) = x["tick"].as_i64() { ticks.push((k, t as f32)); }
                 s.push(Sample { t: t as f32, p: v3(f(&x["x"]), f(&x["y"]), f(&x["z"])), yaw: f(&x["aimYaw"]), pitch: f(&x["aimPitch"]), stance: x["stance"].as_f64().unwrap_or(1.0) as f32 });
             }
-            // a still player's view is not resampled, and early samples can hold aim 0 before the first look
+            // early samples can hold aim 0 before the first look
             for i in 1..s.len() {
                 if s[i].yaw == 0.0 && s[i].pitch == 0.0 && (s[i - 1].yaw != 0.0 || s[i - 1].pitch != 0.0) {
                     s[i].yaw = s[i - 1].yaw;
                     s[i].pitch = s[i - 1].pitch;
                 }
+            }
+            // where a still player looks, between their samples: at the place and stance of the sample before
+            if let Some(look) = m["look"].as_array().filter(|_| !s.is_empty()) {
+                let views: Vec<[f32; 3]> = look.iter().map(|q| [f(&q[0]), f(&q[1]), f(&q[2])]).collect();
+                let mut all = Vec::with_capacity(s.len() + views.len());
+                let mut k = views.partition_point(|q| q[0] < s[0].t);
+                for i in 0..s.len() {
+                    all.push(s[i]);
+                    let next = s.get(i + 1).map_or(f32::INFINITY, |x| x.t);
+                    while k < views.len() && views[k][0] < next {
+                        all.push(Sample { t: views[k][0], yaw: views[k][1], pitch: views[k][2], ..s[i] });
+                        k += 1;
+                    }
+                }
+                s = all;
             }
             let dt = m["deathTick"].as_i64().filter(|&k| k > 0);
             let lean: Vec<(f32, i8)> = m["postures"].as_array().map(|a| a.iter().filter_map(|x| Some((x["time"].as_f64()? as f32, x["lean"].as_i64().unwrap_or(0).signum() as i8))).collect()).unwrap_or_default();

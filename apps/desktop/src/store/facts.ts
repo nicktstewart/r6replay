@@ -5,7 +5,7 @@
 // (scripts/build-tier1-pack.mjs) imports this file directly with Node's type stripping.
 
 /** Bump when a fact's definition changes: stored rounds then get their facts again from their stored export. */
-export const FACTS_VERSION = 11;
+export const FACTS_VERSION = 12;
 /** From this version rounds say what players could hear (footsteps, docs/COACHING.md "Hearing"). */
 export const HEAR_FACTS = 10;
 /** From this version the plant's time is right (before it, every plant read as the start of prep, and with it late
@@ -277,8 +277,10 @@ const clean = (s: unknown) => String(s ?? '').replace(/​/g, '').trim();
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y, (a.z - b.z) * 1.5); // floors count more than metres apart
 const typeName = (u: Any) => (typeof u.type === 'string' ? u.type : u.type?.name) ?? '';
 
-/** Position of a track at a tick: the last sample at or before it (null before the first or long after the last). */
-function at(track: Sample[], tick: number, maxGap = 600): Sample | null {
+/** Position of a track at a tick: the last sample at or before it (null before the first or half a minute after the
+ * last). A player who stands still sends no position, so one holding an angle is where they last moved to; ask only
+ * about players who are alive (or dying) at the tick. */
+function at(track: Sample[], tick: number, maxGap = 6700): Sample | null {
   let lo = 0, hi = track.length - 1, best = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
@@ -423,7 +425,7 @@ export function roundFacts(r: Any): RoundFacts {
     // isolation at death
     let iso: number | null = null;
     if (died) {
-      const me = at(track, dTick, 2000);
+      const me = at(track, dTick);
       let near = Infinity;
       for (const q of present) {
         const m = name(q);
@@ -462,7 +464,7 @@ export function roundFacts(r: Any): RoundFacts {
 
     const sp = spacing.get(n);
     const killDist = mine.map((x) => {
-      const a = at(track, x.tick, 2000), v = at(tracks.get(x.v) ?? [], x.tick, 2000);
+      const a = at(track, x.tick), v = at(tracks.get(x.v) ?? [], x.tick);
       return a && v ? dist(a, v) : NaN;
     }).filter(Number.isFinite);
     const h = health.get(n);
@@ -479,7 +481,7 @@ export function roundFacts(r: Any): RoundFacts {
     const repeek = died && mine.some((x) => {
       const gap = timeOf(dTick) - timeOf(x.tick);
       if (gap < 0 || gap > 10) return false;
-      const a = at(track, x.tick, 2000), b = at(track, dTick, 2000);
+      const a = at(track, x.tick), b = at(track, dTick);
       return !!a && !!b && dist(a, b) <= 2;
     });
 
@@ -487,7 +489,7 @@ export function roundFacts(r: Any): RoundFacts {
     let nearMD = 0, nearTr = 0, nearTry = 0;
     for (const x of enemy) {
       if (team.get(x.v) !== ti || x.v === n || !aliveAt(n, x.tick)) continue;
-      const a = at(track, x.tick), b = at(tracks.get(x.v) ?? [], x.tick, 2000);
+      const a = at(track, x.tick), b = at(tracks.get(x.v) ?? [], x.tick);
       if (!a || !b || dist(a, b) > 15) continue;
       nearMD++;
       const tr = tradeOf(x);
@@ -628,6 +630,9 @@ export function hearing(r: Any, timeOf: (tick: number) => number): Hearing {
   type P = { t: number; x: number; y: number; z: number; a: number };
   const tracks = new Map<string, P[]>(), steps = new Map<string, { t: number; reach: number; x: number; y: number; z: number }[]>(), away = new Map<string, [number, number][]>();
   for (const m of (r.movement ?? []) as Any[]) tracks.set(clean(m.username), ((m.samples ?? []) as Any[]).filter((q) => typeof q.time === 'number').map((q) => ({ t: q.time, x: q.x, y: q.y, z: q.z, a: q.aimYaw ?? 0 })).sort((a, b) => a.t - b.t));
+  // where they look: at each position, and between them while they stand still (r6-dissect's `look`)
+  const looks = new Map<string, { t: number; a: number }[]>();
+  for (const m of (r.movement ?? []) as Any[]) looks.set(clean(m.username), [...(tracks.get(clean(m.username)) ?? []), ...((m.look ?? []) as number[][]).map((q) => ({ t: q[0], a: q[1] }))].sort((a, b) => a.t - b.t));
   for (const s of (r.sounds ?? []) as Any[]) {
     const reach = STEP_REACH[s[3]];
     if (!reach || !s[4] || s[5] == null) continue;
@@ -644,13 +649,13 @@ export function hearing(r: Any, timeOf: (tick: number) => number): Hearing {
   }
   const guns = ((r.shots ?? []) as Any[]).map((q) => q.time as number).filter((x) => typeof x === 'number').sort((a, b) => a - b);
   const after = (l: number[], x: number) => { let lo = 0, hi = l.length; while (lo < hi) { const m = (lo + hi) >> 1; if (l[m] < x) lo = m + 1; else hi = m; } return lo; };
-  const at = (n: string, t: number): P | null => {
-    const l = tracks.get(n);
+  const last = <T extends { t: number }>(l: T[] | undefined, t: number): T | null => {
     if (!l?.length) return null;
     let lo = 0, hi = l.length - 1;
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (l[m].t <= t) lo = m; else hi = m - 1; }
     return l[lo];
   };
+  const at = (n: string, t: number) => last(tracks.get(n), t);
   return {
     of: (me, en, t) => {
       let first = NaN, n = 0, sprint = 0;
@@ -667,8 +672,8 @@ export function hearing(r: Any, timeOf: (tick: number) => number): Hearing {
       return n >= LISTEN_STEPS ? { s: Math.round((t - first) * 10) / 10, sprint } : null;
     },
     off: (me, en, t) => {
-      const a = at(me, t), b = at(en, t);
-      return a && b ? Math.round(Math.abs(((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI - a.a + 540) % 360 - 180)) : null;
+      const a = at(me, t), b = at(en, t), v = last(looks.get(me), t);
+      return a && b && v ? Math.round(Math.abs(((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI - v.a + 540) % 360 - 180)) : null;
     },
   };
 }

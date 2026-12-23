@@ -173,6 +173,10 @@ Computed by `r6-sight` from the 3D level that [r6-maps](https://github.com/nickt
 player's own Siege install. Levels never leave the computer; only numbers are stored. The web viewer has none of
 this.
 
+- **Players who stand still** send no position, only where they look. They count as standing where they last moved to
+  (up to half a minute), and their view comes from r6-dissect's `look`. Facts before version 12 lost a player after
+  2.7 s of holding an angle: distance to teammates, dying alone and trades in reach left them out, and 8 % of the hits
+  in fights had no shot. Rounds without `look` keep the last view sent with a position.
 - **Level:** structure, ground, plates and furniture block sight; glass, railings and decor do not. Soft-wall and
   hatch panels open where the round's holes, charges, shotgun and melee cuts reach them by that time. A barricade
   blocks except within 25 cm of a plank that is gone.

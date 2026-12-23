@@ -1,4 +1,5 @@
 The look line is much closer to where players really look, above all when they stand still and turn. Eyes shows the view from the height the game does, crouched and leaning too.
+Coaching counts players who hold an angle: hits on them, distance to teammates, dying alone, trades in reach, and where you were looking.
 Gridlock's Trax fly out, land and unfold into full spike pads, one after another, and stay small where another pad is in the way.
 Gas pipes look whole until they explode, and fire extinguishers are gone once they burst. For this, rebuild your maps once in Settings.
 Smoke, fire extinguishers, gas, fires and Grim's swarms fill the room in 3D and on the floor plan, for as long as they lasted. Turn See through off to see what the smoke hid.
