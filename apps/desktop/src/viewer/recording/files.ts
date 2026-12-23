@@ -1,6 +1,7 @@
 // Where videos come from: on the desktop, a folder or files the user chose, remembered between runs; in the browser, files
 // picked or dropped, for as long as the page is open.
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
 import { WEB } from '../../platform';
 import type { Bytes } from './mp4';
 
@@ -18,6 +19,13 @@ const load = <T,>(k: string, or: T): T => { try { return (JSON.parse(localStorag
 const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 
 export const folder = () => load<string | null>(DIR_KEY, null);
+/** Asks for the folder (desktop); null when the user cancels. */
+export async function pickFolder(): Promise<string | null> {
+  const p = await open({ directory: true });
+  if (typeof p !== 'string') return null;
+  setFolder(p);
+  return p;
+}
 export const setFolder = (dir: string | null) => save(DIR_KEY, dir);
 
 const picked: Video[] = [];

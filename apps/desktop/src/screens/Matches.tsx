@@ -199,7 +199,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
               <RoundPips cells={roundCells(m)} half={halfOf(m)} />
               <span className="mrow-tags">{m.tags.map((g) => <span key={g} className="chip">{g}</span>)}</span>
               <span className="mrow-score">{s.text}</span>
-              {space !== 'mine' ? <span /> : <span className="mrow-kd muted" title={t('Kills–deaths of {name}', { name: m.rec ? displayName(m.rec, names, people) : '' })}>{rr ? `${rr.k}–${rr.d}` : '–'}</span>}
+              {space !== 'mine' ? <span /> : <span className="mrow-kd muted" title={t(rated(m) ? 'Kills–deaths of {name}' : 'Kills of {name}', { name: m.rec ? displayName(m.rec, names, people) : '' })}>{!rr ? '–' : rated(m) ? `${rr.k}–${rr.d}` : rr.k}</span>}
               {space !== 'mine' ? <span /> : <b className={`mrow-rating ${band(rr?.r ?? NaN)}`}>{rr && Number.isFinite(rr.r) ? rr.r.toFixed(2) : '–'}</b>}
               <span className="mrow-acts" onClick={(e) => e.stopPropagation()}>
                 <button className="icon-btn" title={t('Watch')} aria-label={t('Watch')} onClick={() => openIt(m)}><Icon name="film" size={16} /></button>

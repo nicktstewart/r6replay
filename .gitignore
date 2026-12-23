@@ -5,3 +5,5 @@ target/
 .env*
 # r6-dissect fetched by apps/web/scripts/cf-build.sh
 .r6-dissect/
+# written by local builds only
+apps/desktop/src-tauri/.cargo/

@@ -12,6 +12,7 @@ import { saveTheme, storedTheme, type Theme } from '../theme';
 import { DOWNLOAD_URL, WEB } from '../platform';
 import { MapsBuild } from '../MapsBuild';
 import { Seg, Switch } from '../ui';
+import { folder, pickFolder, setFolder } from '../viewer/recording/files';
 
 const SOURCE: Record<string, string> = { ubisoft: 'Ubisoft Connect', steam: 'Steam', added: 'Added by you', default: 'Default folder' };
 
@@ -30,6 +31,15 @@ export function BackgroundOptions() {
     <Switch on={p.tray} onChange={(tray) => setPrefs({ tray })} title={t('Keep running when the window is closed')}>{t('The app stays in the tray and reads each match as it ends. Quit from the tray icon.')}</Switch>
     <Switch on={!!auto} disabled={auto === null} onChange={(on) => { setAuto(on); void setAutostart(on).catch(() => setAuto(!on)); }} title={t('Start with Windows')}>{t('Starts in the tray, without opening the window.')}</Switch>
     <Switch on={p.notify} onChange={(notify) => setPrefs({ notify })} title={t('Tell me after each match')}>{t('A notification with what stood out, a few minutes after the match ends.')}</Switch>
+  </div>;
+}
+
+function Recordings() {
+  const [dir, setDir] = useState(folder);
+  return <div>
+    <p className="muted">{t('If you record your games (OBS, ShadowPlay and the like), choose the folder: each round then plays your recording next to the map, in step with it. Videos are only read, never copied or uploaded.')}</p>
+    {dir && <ul className="paths"><li><code>{dir}</code> <button className="link danger" onClick={() => { setFolder(null); setDir(null); }}>{t('Forget')}</button></li></ul>}
+    <div className="actions"><button className="ghost" onClick={() => void pickFolder().then((p) => { if (p) setDir(p); })}>{t(dir ? 'Change folder…' : 'Choose your recordings folder…')}</button></div>
   </div>;
 }
 
@@ -54,6 +64,11 @@ export function SettingsScreen() {
           <FolderButtons quiet={w.roots.length > 0} />
         </div>
       </section>
+
+      {!WEB && <section className="set">
+        <h2>{t('Your recordings')}</h2>
+        <Recordings />
+      </section>}
 
       <section className="set">
         <h2>{t(WEB ? 'The desktop app' : 'In the background')}</h2>

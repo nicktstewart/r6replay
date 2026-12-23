@@ -3135,6 +3135,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 [[package]]
 name = "r6-maps"
 version = "0.3.0"
+source = "git+https://github.com/nicktstewart/r6-maps?rev=080c0bf2d5972af707fe9cf0b1f03298e220b3b7#080c0bf2d5972af707fe9cf0b1f03298e220b3b7"
 dependencies = [
  "anyhow",
  "memmap2",

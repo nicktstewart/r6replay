@@ -175,7 +175,7 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
         <Breakdowns title={t('By map')} rows={breakdown(s, (r) => mapName(r.rf.map))} />
       </div> : <>
         <section className="card strip">
-          <div><span>{t('Rounds won')}</span><b>{tile('win')}</b><small>{Object.entries(parties).map(([k, v]) => `${t(PARTY_LABEL[k as keyof typeof PARTY_LABEL])} ${share(v)}`).join(', ')}</small></div>
+          <div><span>{t('Rounds won')}</span><b>{tile('win')}</b><small>{t('Played as:')} {Object.entries(parties).map(([k, v]) => `${t(PARTY_LABEL[k as keyof typeof PARTY_LABEL])} ${share(v)}`).join(', ')}</small></div>
           <div><span>{t('K/D')}</span><b>{kd.toFixed(2)}</b><small>{tile('kpr')} {t('kills per round')}</small></div>
           <div title={t('Share of rounds with a kill, an assist, survival, a trade or the plant.')}><span>KOST</span><b>{tile('kost')}</b><small>{t('lobby {v}', { v: lobbyTile('kost') })}</small></div>
           <div><span>{t('Opening duels won')}</span><b>{tile('openingWin')}</b><small>{t('in {p} of rounds', { p: tile('opening') })}</small></div>

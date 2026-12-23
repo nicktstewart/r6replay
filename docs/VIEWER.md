@@ -158,8 +158,7 @@ A recording (OBS, ShadowPlay…) of the round can play beside the map (`viewer/r
   in the replay are matched to its bangs (`align.ts`). 8 of 8 test rounds came within 0.03 s. With too few shots, or in
   a container the reader does not know (MKV), it uses the clocks and says it may be a second off; arrows move it.
 - **In step:** at playback the video's clock leads and the replay follows it, so they do not drift.
-- **Privacy:** videos are read in place, never copied or uploaded. The desktop app opens only files the user chose or
-  that lie in the chosen folder.
+- **Privacy:** videos are read in place, never copied or uploaded. The desktop app only lists and opens video files.
 
 ## Keys
 

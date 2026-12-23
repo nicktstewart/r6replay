@@ -6,7 +6,7 @@ import { t } from '../i18n';
 import { WEB } from '../platform';
 import { Icon } from '../ui';
 import { viewer } from './session';
-import { folder, setFolder, VIDEO } from './recording/files';
+import { folder, pickFolder as askFolder, setFolder, VIDEO } from './recording/files';
 import { recordings, useRecording } from './recording/recording';
 
 /** Over this, the recording goes silent: fast speech and gunfire help nobody. */
@@ -22,9 +22,9 @@ export function VideoMenu({ done }: { done?: () => void }) {
     if (typeof p === 'string') { void r.choose(p); done?.(); }
   };
   const pickFolder = async () => {
-    const p = await open({ directory: true });
-    if (typeof p !== 'string') return;
-    setFolder(p); setDir(p); r.show(true); void r.again();
+    const p = await askFolder();
+    if (!p) return;
+    setDir(p); r.show(true); void r.again();
   };
   return <div className="rv-video-menu">
     <p>{t('Watch your own recording (OBS, ShadowPlay and the like) next to the map, in step with it. Your shots in its sound line it up.')}</p>

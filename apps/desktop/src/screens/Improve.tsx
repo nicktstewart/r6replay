@@ -329,7 +329,7 @@ function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   const running = sightRunning();
   return <section className="card fsight">
     <Icon name="cube" size={24} className="muted" />
-    <p className="small">{t('Line of sight is in {d} of {n} rounds; {w} are waiting. They are added between matches, 150 at a time, or now (about 1.5 s a round).', { d: done, n: rows.length, w: waiting })}</p>
+    <p className="small">{t('Line of sight is in {d} of {n} rounds; {w} still to do. They are added between matches, 150 at a time, or now (about 1.5 s a round).', { d: done, n: rows.length, w: waiting })}</p>
     <button disabled={running} onClick={() => { setAdded(0); void refreshSight('mine', { onRound: () => setAdded((x) => x + 1) }); }}>
       {running ? t('Adding… {n} rounds so far', { n: added }) : t('Add the rest now')}</button>
   </section>;

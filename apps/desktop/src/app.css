@@ -424,7 +424,7 @@ li.fresh .mrow { background: var(--row-on); }
 .st-axis { display: grid; grid-template-columns: 280px 1fr 1fr 1fr 32px; margin-bottom: 4px; }
 .st-axis span:nth-child(1) { grid-column: 2; } .st-axis span:nth-child(2) { text-align: center; } .st-axis span:nth-child(3) { text-align: right; }
 .st-list { list-style: none; margin: 0; padding: 0; } .st-list > li { border-top: 1px solid var(--rule); }
-.st-row { width: 100%; min-height: 46px; display: grid; grid-template-columns: 280px 1fr 16px; gap: 0; padding: 0; background: transparent; border-radius: 0; text-align: left; } .st-row > .icon { margin-left: 16px; }
+.st-row { width: 100%; min-height: 46px; display: grid; grid-template-columns: 280px 1fr 32px; gap: 0; padding: 0; background: transparent; border-radius: 0; text-align: left; } .st-row > .icon { margin-left: 16px; }
 .st-row:hover:not(:disabled) { background: var(--row-hover); }
 .st-name { display: flex; align-items: center; gap: 8px; } .st-name b { font-weight: 600; }
 .st-tag { font-size: 12.5px; font-weight: 500; } .st-tag.muted { color: var(--faint); }
@@ -486,11 +486,14 @@ li.fresh .mrow { background: var(--row-on); }
   .gmetric { grid-template-columns: minmax(0, 1fr); }
   .mrow, .mrow.acts { grid-template-columns: 64px minmax(110px, 1fr) auto 52px 48px 48px; gap: 12px; } .mrow.short { grid-template-columns: minmax(0, 1fr) auto 48px 18px; }
   .mrow.acts .mrow-tags, .mrow.acts .mrow-acts, .cols span:nth-child(4), .cols span:nth-child(8) { display: none; }
-  .st-axis { grid-template-columns: 200px 1fr 1fr 1fr 32px; } .st-row { grid-template-columns: 200px 1fr 16px; } .set { grid-template-columns: minmax(0, 1fr); }
+  .st-axis { grid-template-columns: 200px 1fr 1fr 1fr 32px; } .st-row { grid-template-columns: 200px 1fr 32px; }
+  .st-name { flex-wrap: wrap; gap: 0 8px; padding-right: 12px; }
+  .rec-cards > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .mplan { display: none; } .set { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
   .mrow, .mrow.acts { grid-template-columns: 58px minmax(0, 1fr) 46px 46px; } .mrow .pips, .mrow .mrow-kd, .cols span:nth-child(3), .cols span:nth-child(6) { display: none; }
-  .st-axis { display: none; } .st-row { grid-template-columns: 130px 1fr 16px; }
+  .st-axis { display: none; } .st-row { grid-template-columns: 130px 1fr 32px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .set a.btn-link, .setup-steps a.btn-link { justify-self: start; }

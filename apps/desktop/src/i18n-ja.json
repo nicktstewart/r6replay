@@ -1500,7 +1500,7 @@
   "One weak spot": "弱点が1つ",
   "Started the round without a look at a camera": "カメラを見ずにラウンドを始めた",
   "Players with nothing of the level between them and the drone's camera. Holes blown in walls and floors are not counted": "ドローンのカメラとの間にマップの何も挟まっていないプレイヤー。壁や床に開けた穴は数えていません",
-  "Line of sight is in {d} of {n} rounds; {w} are waiting. They are added between matches, 150 at a time, or now (about 1.5 s a round).": "射線のデータは {n} ラウンド中 {d} ラウンドにあり、{w} ラウンドが待機中です。試合の合間に150ラウンドずつ追加されます。今すぐ追加することもできます（1ラウンド約1.5秒）。",
+  "Line of sight is in {d} of {n} rounds; {w} still to do. They are added between matches, 150 at a time, or now (about 1.5 s a round).": "射線のデータは {n} ラウンド中 {d} ラウンドにあり、{w} ラウンドが待機中です。試合の合間に150ラウンドずつ追加されます。今すぐ追加することもできます（1ラウンド約1.5秒）。",
   "On attack, leave your prep drone alive near where you will enter, and look through it before you go in. On defence, shoot every drone you see and check a camera before you move.": "攻撃では、準備フェーズのドローンを入る場所の近くに生かして残し、入る前に見ます。防衛では、見つけたドローンをすべて撃ち、動く前にカメラを確認します。",
   "Hold with part of you behind cover, or wait out of sight for a camera or a gadget and be the one who swings.": "体の一部を遮蔽物に隠して待つか、見えない位置でカメラやガジェットの合図を待ち、自分から出ます。",
   "Crosshair height, corners, crossfires, trades and most of the death review come from line of sight and walking distances on the maps. Build them once from your own Siege install; they stay on this computer.": "クロスヘアの高さ、角の使い方、クロスファイア、トレード、デスの振り返りの大部分は、マップ上の射線と歩く距離から計算します。お使いのSiegeから一度だけ作成します。データはこのパソコンの外に出ません。",
@@ -1581,5 +1581,10 @@
   "Hear a step? Stop, so your own steps do not cover theirs, and turn to where they have to come from.": "足音が聞こえたら、自分の足音で消さないように止まり、相手が来るはずの方を向きます。",
   "You could hear them coming, were already facing them, and won.": "足音で気づき、先にそちらを向いて勝ちました。",
   "You had the warning. Players who were facing the steps when the fight began won 57% of them; those who were not, 15%.": "気づくきっかけはありました。撃ち合いが始まったとき足音の方を向いていた場合の勝率は57%、向いていなかった場合は15%です。",
-  "Video": "動画"
+  "Video": "動画",
+  "Kills of {name}": "{name} のキル数",
+  "Played as:": "プレイ人数の割合：",
+  "1 map built ({mb} MB)": "1 マップを作成済み（{mb} MB）",
+  "Your recordings": "自分の録画",
+  "If you record your games (OBS, ShadowPlay and the like), choose the folder: each round then plays your recording next to the map, in step with it. Videos are only read, never copied or uploaded.": "OBSやShadowPlayなどでプレイを録画している場合は、そのフォルダーを選んでください。各ラウンドで、自分の録画がマップの横に同じ時刻で再生されます。動画は読み取るだけで、コピーもアップロードもしません。"
 }

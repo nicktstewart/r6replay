@@ -24,7 +24,8 @@ export function ago(seconds: number): string {
   const d = Date.now() / 1000 - seconds;
   if (d < 90) return t('just now');
   if (d < 5400) return t('{n} min ago', { n: Math.round(d / 60) });
-  if (d < 129600) return t('{n} h ago', { n: Math.round(d / 3600) });
-  if (d < 2 * 86400) return t('yesterday');
-  return t('{n} days ago', { n: Math.round(d / 86400) });
+  if (d < 86400) return t('{n} h ago', { n: Math.round(d / 3600) });
+  // by the calendar, as people count days
+  const day = (ms: number) => new Date(ms).setHours(0, 0, 0, 0), days = Math.round((day(Date.now()) - day(seconds * 1000)) / 86400000);
+  return days < 2 ? t('yesterday') : t('{n} days ago', { n: days });
 }
