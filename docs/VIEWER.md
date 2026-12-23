@@ -75,6 +75,15 @@ The round on the floor plans laid flat at each floor's height, or in the level b
 (`maps_level`; it never leaves the computer), with the round's holes and blasts cut into soft walls, hatches and
 floors.
 
+**Gridlock's Trax** (`viewer/trax.ts`, `three/trax.ts`): the game stores a pad folded, 18 cm wide, and opens it with an animation,
+so the open pad is drawn by us. The canister becomes the first pad; the others fly out of it folded, land about 0.4 s later and open in
+0.55 s. A pad is 1.0 m from side to side with every pad turned the same way, and stops at the pads already there and at walls;
+it hangs over edges at full size. Set beside a recording of two throws (Club House, 2026-12-23) the same pads stay small. The three
+`50FB6C54` objects are the flying pieces used over again, and are not drawn.
+
+**Gas pipes and fire extinguishers** are parts of their own in levels from r6-maps format 19 (`breakable:object:<entity>`), shown
+until the replay's state of that object becomes 0 (`gone` in `model.ts`): it does as each bursts. A pipe leaves its stub.
+
 **Smoke, gas, fire and swarms** (`viewer/clouds.ts`, both views; layer "Explosions, breaches and smoke") start and end when
 the replay's effects channel says. Gas, fires and Grim's swarms have every point they spread to. Smoke grenades,
 extinguishers and Capitão's smoke bolt have only a centre. A recording made for it (Club House, 2026-12-23), set beside the

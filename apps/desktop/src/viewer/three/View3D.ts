@@ -20,7 +20,9 @@ import {
   BREAKS, buildGrid, flatsOf, half, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, pieces, PLATE_LIFT, playerFloorZ, walkGrid,
   plastered, type Block, type Flats, type Grid, type Panel, type Part,
 } from './level';
-import { BOMB, GadgetModels, gadgetObject, withoutPanes } from './models';
+import { BOMB, GadgetModels, gadgetObject, withoutPanes, type Model } from './models';
+import { canisterModel, padModel, padRoom, padSize } from './trax';
+import { isCanister, isPad } from '../trax';
 import { blackMirror, type BoardHit, boardsGeometry, boardsMaterial, deployableShield, KIBA_RADIUS, kibaBarrier, mirrorGlass, REAL_MIRROR, rim, setBreaks, steelTexture, talonShield } from './props';
 import { BACKDROP, LookPass } from './looks';
 import { flatten, picturesOf, type Pictures } from './skins';
@@ -54,6 +56,8 @@ const FLY = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']);
 const WALL_CELL = 0.12; // metres
 
 
+/** `bursts`: the id of the gas pipe or fire extinguisher it is. */
+type LevelMesh = { m: THREE.Mesh; part: string; bursts: string };
 type Figure = {
   group: THREE.Group; body: PlayerBody; dead: boolean; aim: THREE.Line; ring: THREE.Mesh;
   mark: THREE.Mesh; label: HTMLDivElement; p: Player; away?: boolean;
@@ -120,7 +124,9 @@ export class View3D {
   private inputs: Record<string, Input> = {}; // the game's destruction inputs by id (r6-maps)
   private clipZ = 1e6;
   /** What players set down that is not cover, and the defuser once planted. */
-  private placed: { obj: THREE.Object3D; g: Gadget }[] = [];
+  private placed: { obj: THREE.Object3D; g: Gadget; full?: number }[] = []; // full: how far one of Gridlock's pads opens
+  private bursts: { obj: THREE.Object3D; id: string }[] = []; // the level's gas pipes and fire extinguishers
+  private trax: { pad: Model; canister: Model } | null = null;
   /** The game's own models of gadgets (Gadgets.glb); null until loaded, or when there are none. */
   private models: GadgetModels | null = null;
   /** Where the map's bombs stand, two for each site: position and heading (r6-maps format 17). */
@@ -480,6 +486,7 @@ export class View3D {
     this.bombObjects = [];
     this.placeBombs();
     this.fitGates();
+    this.fitPads();
 
     // players
     for (const p of S.players) {
@@ -575,7 +582,7 @@ export class View3D {
   /** A gadget as the game models it, where and how it was set down. Clouds, fires and the like have a shape only for the
    * game's own sums: not drawn. */
   private addPlaced(S: RoundState, g: Gadget) {
-    const model = iconOf(g.type).look === 'area' || / effect$|pipe$/u.test(g.type) ? null : this.models?.of(g.asset);
+    const model = iconOf(g.type).look === 'area' || / effect$|pipe$/u.test(g.type) ? null : isPad(g) ? this.traxModels().pad : isCanister(g) ? this.traxModels().canister : this.models?.of(g.asset);
     if (!model) return;
     const obj = gadgetObject(model, new THREE.Color(colorOf(S, g.owner) || '#ffffff'), this.clipPlanes, this.uPixel);
     if (g.type === 'defuser') (obj.children[obj.children.length - 1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.color.set(DEFUSER);
@@ -585,6 +592,17 @@ export class View3D {
     obj.visible = false;
     this.roundGroup.add(obj);
     this.placed.push({ obj, g });
+  }
+
+  private traxModels() { return this.trax ??= { pad: padModel(GadgetModels.made), canister: canisterModel(GadgetModels.made) }; }
+
+  /** How far each of Gridlock's pads opens, where the level and the other pads leave it room. */
+  private fitPads() {
+    const pads = this.placed.filter((c) => isPad(c.g)), grid = this.grid;
+    if (!pads.length) return;
+    const room = padRoom(pads, grid && ((from, d, far) => walkGrid(from, d, far, grid, 1e6)));
+    pads.forEach((c, i) => { c.full = room[i]; });
+    this.dirty = true;
   }
 
   /** Each Surya Gate's lasers, across the doorway its projector hangs over. The replay gives only the projector (its +z
@@ -1090,9 +1108,11 @@ export class View3D {
       if (f.g.broken) f.mesh.children[1].visible = up; // broken boards leave stubs, without the line of what can break
     }
     for (const c of this.covers) c.obj.visible = t >= c.g.start && t <= c.g.end; // cover too: who can fight from behind it
+    for (const b of this.bursts) b.obj.visible = t < (S.gone.get(b.id) ?? Infinity);
     for (const c of this.placed) {
       c.obj.visible = t >= c.g.start && t <= c.g.end && (o.gadgets || c.g.type === 'defuser') && this.through?.gadget !== c.g;
       if (c.obj.visible && c.g.samples) { const p = gadgetPos(c.g, t); c.obj.position.set(p.x, p.y, p.z); }
+      if (c.obj.visible && c.full) { const r = padSize(c.g, c.full, t); c.obj.scale.set(r, r, 1); }
     }
     if (this.outlined !== o.outlines) {
       this.outlined = o.outlines;
@@ -1445,7 +1465,7 @@ export class View3D {
         const pictures = await picturesOf(gltf.parser, r6?.pictures, this.renderer).catch(() => null);
         let hatches = false;
         root.traverse((o) => { if (/breakablehatch/u.test(`${o.name}`.toLowerCase().replace(/[^a-z]/gu, ''))) hatches = true; });
-        const hide: THREE.Object3D[] = [], meshes: { m: THREE.Mesh; part: string }[] = [];
+        const hide: THREE.Object3D[] = [], meshes: LevelMesh[] = [];
         root.traverse((o) => {
           const m = o as THREE.Mesh;
           if (!m.isMesh) return;
@@ -1455,7 +1475,7 @@ export class View3D {
           // are made by the game like a soft wall's plaster. The plate's top lifted 8 cm stands for them (Kafe 3F:
           // plate 8.71 m, joist tops 8.75 m, feet 8.80 m). glTF is Y up, so up is +y here.
           if (part === 'plate' && /ground/u.test(o.name.toLowerCase())) o.position.y += PLATE_LIFT;
-          if (m.geometry.index) meshes.push({ m, part });
+          if (m.geometry.index) meshes.push({ m, part, bursts: /breakableobject(\d{6,})/u.exec(`${o.name} ${o.parent?.name}`)?.[1] ?? '' }); // (names without their colons)
         });
         for (const o of hide) o.removeFromParent();
         const panels: Panel[] = r6?.panels || [];
@@ -1498,24 +1518,24 @@ export class View3D {
   }
 
   /** The level to draw, from the file's meshes: flat colours, one material per part (the levels carry no normals). */
-  private* prepare(root: THREE.Object3D, meshes: { m: THREE.Mesh; part: string }[], panels: Panel[], pictures: Pictures | null, format: number): Steps<{ level: THREE.Group; parts: Part[] }> {
+  private* prepare(root: THREE.Object3D, meshes: LevelMesh[], panels: Panel[], pictures: Pictures | null, format: number): Steps<{ level: THREE.Group; parts: Part[] }> {
     const raw = yield* levelParts(root); // one for each of `meshes`, in order
     yield* markRaised(panels, raw, format);
-    const kinds = new Map<string, { part: string; own: boolean; skinned: boolean; blocks: Block[]; holed: boolean }>();
-    const add = (b: Block | null, part: string, own: boolean, skinned: boolean, holed: boolean) => {
+    const kinds = new Map<string, { part: string; own: boolean; skinned: boolean; blocks: Block[]; holed: boolean; bursts: string }>();
+    const add = (b: Block | null, part: string, own: boolean, skinned: boolean, holed: boolean, bursts: string) => {
       if (!b) return;
-      const key = `${part} ${own} ${skinned} ${holed}`;
-      if (!kinds.has(key)) kinds.set(key, { part, own, skinned, holed, blocks: [] });
+      const key = `${part} ${own} ${skinned} ${holed} ${bursts}`;
+      if (!kinds.has(key)) kinds.set(key, { part, own, skinned, holed, bursts, blocks: [] });
       kinds.get(key)!.blocks.push(b);
     };
-    for (const [i, { m, part }] of meshes.entries()) {
+    for (const [i, { m, part, bursts }] of meshes.entries()) {
       yield;
       const a = m.geometry.attributes, own = !!a.color, skinned = own && !!a._tex;
       if (skinned) {
         const f = flatten(m.geometry, pictures), b: Block = { ...raw[i], color: f.color, tex: f.tex };
-        if (f.tex) { add(half(b, f.holed, false), part, own, true, false); yield; add(half(b, f.holed, true), part, own, true, true); }
-        else add(b, part, own, true, false);
-      } else add({ ...raw[i], color: own ? liftColors(m.geometry) : null, tex: null }, part, own, false, false);
+        if (f.tex) { add(half(b, f.holed, false), part, own, true, false, bursts); yield; add(half(b, f.holed, true), part, own, true, true, bursts); }
+        else add(b, part, own, true, false, bursts);
+      } else add({ ...raw[i], color: own ? liftColors(m.geometry) : null, tex: null }, part, own, false, false, bursts);
     }
     const level = new THREE.Group(), parts: Part[] = [];
     for (const k of kinds.values()) {
@@ -1525,6 +1545,7 @@ export class View3D {
       for (const g of geometries) {
         const x = new THREE.Mesh(g, mat);
         x.name = k.part;
+        if (k.bursts) x.userData.bursts = k.bursts;
         if (k.part === 'window') x.renderOrder = 5; // glass after the solid level
         level.add(x);
       }
@@ -1544,10 +1565,13 @@ export class View3D {
     if (!m) { this.grid = null; this.through = null; this.parts = null; this.flats = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.sheets = new Map(); this.inputs = {}; this.bombs = []; this.U.uSlabCount.value = 0; }
     this.model = m;
     if (m) this.mapGroup.add(m.scene);
+    this.bursts = [];
+    m?.scene.traverse((obj) => { if (obj.userData.bursts) this.bursts.push({ obj, id: obj.userData.bursts }); });
     this.applyFloors();
     this.fitFortify();
     this.placeBombs();
     this.fitGates();
+    this.fitPads();
     this.rebuildCuts();
     this.dirty = true;
     this.emitUi(this.droneInfo(null));

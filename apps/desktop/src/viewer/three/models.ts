@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-type Model = { solid: THREE.BufferGeometry; glass: THREE.BufferGeometry | null; hull: THREE.BufferGeometry };
+export type Model = { solid: THREE.BufferGeometry; glass: THREE.BufferGeometry | null; hull: THREE.BufferGeometry };
 
 /** Barbed wire's base asset has no model of its own; Kapkan's is the same coil. */
 const SAME: Record<string, string> = { A4F06DF2: 'D06C8DF6' };
@@ -30,6 +30,9 @@ export class GadgetModels {
       resolve(new GadgetModels(nodes, (gltf.parser as any)?.json?.asset?.extras?.items ?? {}));
     }, reject));
   }
+
+  /** A model made here rather than by the game, from its triangles, their colours and those its outline goes round. */
+  static readonly made = (pos: number[], col: number[], hull: number[]): Model => ({ ...shape(pos, col, [], []), hull: shape(hull, hull, [], []).hull });
 
   /** The model of an asset, in the game's own frame (metres, Z up). */
   of(asset: string | undefined): Model | null {

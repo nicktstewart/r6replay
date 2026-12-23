@@ -5,6 +5,7 @@
 import { buildClouds, type Cloud } from './clouds';
 import { knownMap } from '../mapNames';
 import { gadgetName } from './gadgets';
+import { helper, layTrax } from './trax';
 import { inferViews, wrongTicks } from './views';
 import { buildSounds, type Sound } from './sounds';
 /* The export is wide and changes with r6-dissect's format (docs/format in r6-dissect): read it loosely. */
@@ -85,6 +86,8 @@ export type Gadget = {
   entity?: string;
   /** A barricade or hatch cover that was broken down (`end` is when). */
   broken?: boolean;
+  /** One of Gridlock's pads: when it lands and starts to open (trax.ts). */
+  lands?: number;
 };
 export type Pos = { x: number; y: number; z: number };
 export type Ping = { t: number; kind: string; player: string; pos: Pos; floor?: number };
@@ -104,6 +107,9 @@ export type RoundState = {
   round: Raw; name: string; players: Player[]; byName: Map<string, Player>; events: Ev[];
   pings: Ping[]; spotted: { t: number; target: string }[]; decals: Decal[]; gadgets: Gadget[];
   shots: Shot[]; effects: Effect[]; blasts: Blast[]; sounds: Sound[]; clouds: Cloud[];
+  /** When each breakable object of the map went (its id in the replay), by the state the game gives it: 0 is gone. A gas pipe's
+   * and a fire extinguisher's changes as it bursts (205 of 205 in 90 rounds). */
+  gone: Map<string, number>;
   tMin: number; tMax: number; mapName: string;
   floors: Floor[]; planSource: 'clean' | 'drawn' | 'published' | 'grid';
   heat: { key: string; canvas: HTMLCanvasElement } | null;
@@ -303,7 +309,7 @@ export function shieldAt(p: Player, t: number): 'extended' | 'up' | null {
 }
 
 function buildGadgets(round: Raw): Gadget[] {
-  const out: Gadget[] = [];
+  const out: Gadget[] = [], ways = new Map<Gadget, NonNullable<Gadget['samples']>>();
   const using = new Map<string, { t0: number; t1: number; item: string }[]>();
   for (const a of round.actions || []) {
     if (!a.item || !a.start || !['throw', 'deploy', 'ability'].includes(a.action)) continue;
@@ -326,7 +332,7 @@ function buildGadgets(round: Raw): Gadget[] {
     const start = wrong.has(e.placed?.tick) ? opening : (e.placed || e.spawned || {}).time;
     const doing = using.get(e.owner || e.ownerGuess || '')?.find((a) => start >= a.t0 && start <= a.t1)?.item;
     const type = deployable ? 'Deployable Shield' : mirror ? 'Black Mirror' : e.type ? gadgetName(e.type, e.asset, e.kind, doing) : null;
-    if (!type || type === 'dropped weapon') continue;
+    if (!type || type === 'dropped weapon' || helper(e.asset, e.kind)) continue;
     // lastSeen is only the last position update (a static object sends one): an object stays until removed
     const endT = (e.removed || {}).time;
     if (start == null) continue;
@@ -349,6 +355,17 @@ function buildGadgets(round: Raw): Gadget[] {
       // drones keep their path even when they only turn on the spot: the drone camera looks where they face
       samples: moving || (drone && samples.length > 1) ? samples : null, fortify: FORTIFY_TYPES.has(e.type), drone,
     });
+    ways.set(out[out.length - 1], samples);
+  }
+  layTrax(out, ways);
+  return out;
+}
+
+function goneObjects(round: Raw): Map<string, number> {
+  const stood = new Set<string>(), out = new Map<string, number>();
+  for (const m of round.mapStates || []) {
+    const id = String(m.object);
+    if (m.state !== 0) { stood.add(id); out.delete(id); } else if (stood.has(id) && !out.has(id)) out.set(id, m.time);
   }
   return out;
 }
@@ -378,7 +395,7 @@ export function buildRound(round: Raw, name: string): RoundState {
     blasts: (round.blasts || []).filter((e: Raw) => e.position && e.destroys && e.destroys !== 'none')
       .map((e: Raw) => ({ t: tickTime(e.tick), gadget: e.gadget || e.class, destroys: e.destroys, pos: e.position, surface: e.surface || '' }))
       .sort((a: Blast, b: Blast) => a.t - b.t),
-    sounds: [], clouds: [], tMin: 0, tMax: 1, mapName: knownMap(round.map?.name ?? ''), floors: [], planSource: 'grid', heat: null,
+    gone: goneObjects(round), sounds: [], clouds: [], tMin: 0, tMax: 1, mapName: knownMap(round.map?.name ?? ''), floors: [], planSource: 'grid', heat: null,
   };
   S.sounds = buildSounds(round, S, tickTime);
   S.clouds = buildClouds(round, S.gadgets, tickTime);

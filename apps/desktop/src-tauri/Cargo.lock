@@ -3156,7 +3156,7 @@ dependencies = [
 
 [[package]]
 name = "r6replay-desktop"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "r6-maps",
  "r6-sight",
