@@ -65,19 +65,20 @@ Between the two samples the middle is taken: pros are too alike, and one match i
   taught. In 2,901 attack rounds with a fight, those with a drone look before it were won 39 % of the time, the others 49 %;
   drones near the entry 42 % and 47 %; deaths with and without a gadget left 31 % and 31 %. (Rounds in which a
   drone comes first are also slower ones, so this does not say droning is bad.)
-- **After death and the quiet side** (2026-12-23; 2,941 rounds of organised play from Y10S3 to Y11S4, 598 ranked), each against rounds in the
+- **After death and the quiet side** (2026-12-23; 5,946 rounds of organised play, nearly all Y10S3 to Y11S4, and 598 ranked), each against rounds in the
   same state (players left on both sides, planted or not, 30 s of the clock), in points of rounds won:
 
   | | organised | ranked |
   | --- | --- | --- |
-  | Dead defender, all the time on cameras and drones against none | +11.6 ± 2.0 | +15.6 ± 3.5 |
-  | Dead attacker, the same | +11.2 ± 1.8 | +2.4 ± 3.6 |
-  | Defender who left the quiet side within 12 s against one who stayed | −7.6 ± 2.3 | +5.0 ± 5.6 |
-  | of those, back to the site | not split | +9.9 ± 6.7 |
+  | Dead defender, all the time on cameras and drones against none | +10.7 ± 1.3 | +15.6 ± 3.5 |
+  | Dead attacker, the same | +10.6 ± 1.3 | +2.4 ± 3.6 |
+  | Defender who left the quiet side within 12 s against one who stayed | −5.3 ± 1.6 | +5.0 ± 5.6 |
+  | of those, towards the push | −6.6 ± 1.7 | +4.0 ± 6.2 |
+  | of those, back to the site | −0.6 ± 2.1 | +9.9 ± 6.7 |
 
-  Cameras after death hold up in both on defence, and it is a steady habit (half and half r 0.6 at 10 rounds), so the measure can lead. A part of
+  Cameras after death hold up in both on defence, and it is a steady habit (half and half r 0.6 at 14 rounds), so the measure can lead. A part of
   it may be that a team with cameras left is doing better, and players who do it more in their other matches do not win more.
-  Leaving the quiet side goes with losing in organised play and with nothing sure in ranked, so it is taught as "back to
+  Going towards the push goes with losing in organised play, going back to the site makes no difference there, and in ranked neither is sure, so it is taught as "back to
   the site" and never leads.
 - **What it does not fix:** split in half, 47 % of pros get the same first area from both halves (24 % by chance), and 81 % share one.
   A new focus is a good guess, not a diagnosis.
@@ -181,9 +182,9 @@ What they went with, on 611 ranked rounds. These are not proof of cause:
 | Stood still 40 s or more on attack | round won 35 % (26 rounds, too few to be sure), against 43 % with none |
 | Drone unused at death | no difference |
 | Near the enemy's plant attempt | no difference, so it is a note and not a measure |
-| Early plant (organised play): begun with 30 s or more left | round won 77 %, against 58 % with 10 to 20 s and 40 % with under 10 s |
-| First kill (organised play) | attack wins 62 %, defence 76 % |
-| Death traded within 5 s (organised play) | 14 to 15 points more than the same position untraded, on both sides |
+| Early plant (organised play): begun with 30 s or more left | round won 77 %, against 62 % with 10 to 20 s and 42 % with under 10 s |
+| First kill (organised play) | attack wins 63 %, defence 76 % |
+| Death traded within 5 s (organised play) | 16 to 18 points more than the same position untraded, on both sides |
 | Moving in the 3 s after a kill | no difference in dying soon after, so only deaths on the spot are counted |
 
 A focus is stored per player in `profiles.json` (`focus` and `focusHistory`), so merging or splitting accounts
