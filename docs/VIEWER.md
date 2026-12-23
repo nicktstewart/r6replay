@@ -144,7 +144,13 @@ finds 94 % of the open points and wrongly opens 14 % of the closed ones; the old
 - **Free**, like the game's replay camera: drag to look, `W` `A` `S` `D` to move, wheel or `Q` `E` down and up, `Alt`
   slower, `Shift` and `Ctrl` a floor up and down, double-click a spot to glide there, `F` to frame the round.
 - **Follow**: behind the followed player's shoulder, looking along their aim; drag to swing, wheel for distance.
-- **Eyes**: the followed player's own view.
+- **Eyes**: the followed player's own view, exactly along their aim (no easing, which trailed fast turns).
+
+  The aim comes from `sampleAt`: the samples' aims and r6-dissect's `look`, the view while a body stands still. Exports
+  without `look` (parsers before December 23, 2026) drift in between. `eyeOf` places the eyes where the game's camera
+  is: 1.47 m up standing, 0.94 m crouched; a lean moves them 0.21 m to the side and tilts the view 7.5°. Laid over a
+  recording, 15 of 16 fast turns in three rounds match to the video frame. Against 1,336 aimed first shots, 4.9 % are over
+  5° off (13.3 % before), half of them within 0.6°. The 3D figures are sized so their heads are at that height.
 
   While the followed player looks through a camera or drone, both go there: Follow just behind and over a drone, or
   through a camera; Eyes through either. The replay names the camera and where it is turned (r6-dissect's `views`), so

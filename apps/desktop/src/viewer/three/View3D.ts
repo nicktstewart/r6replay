@@ -9,7 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { floorOf, floorSize } from '../floors';
 import { iconOf } from '../gadgets';
 import {
-  colorOf, EFFECT_SECONDS, firstAfter, gadgetPos, sampleAt, shieldAt, SHOT_SECONDS, statusAt, viewAt, viewPose,
+  colorOf, EFFECT_SECONDS, eyeOf, firstAfter, gadgetPos, sampleAt, shieldAt, SHOT_SECONDS, statusAt, viewAt, viewPose,
   type At, type Floor, type Gadget, type Player, type RoundState, type View,
 } from '../model';
 import type { Layers } from '../session';
@@ -35,7 +35,6 @@ import { SoundRings } from './soundRings';
 const DRONE_EYE = 0.12; // the drone camera over the drone's recorded position, metres
 const LENS = 0.2, STUCK = 0.08; // a camera looks from in front of its own model, or of what it is stuck to, metres
 const DRONE_FOV = 78, VIEW_FOV = 55, OVER_FOV = 65;
-const EYE = { stand: 1.62, crouch: 1.05, prone: 0.35 };
 const FORTIFY_SIZE: Record<string, [number, number, number]> = {
   reinforcement: [1.15, 2.5, 0.4], // thicker than the panel so it shows on both faces of the wall
   'hatch reinforcement': [2.2, 2.2, 0.3],
@@ -64,7 +63,7 @@ type Figure = {
   shield: THREE.Group | null;
 };
 type FloorMesh = THREE.Object3D & { material: { opacity: number }; walls?: THREE.InstancedMesh | null };
-type Info = { s: At; dead: boolean; eye: THREE.Vector3; followed: boolean };
+type Info = { s: At; dead: boolean; eye: THREE.Vector3; roll: number; followed: boolean };
 
 const stored = (key: string, def: string) => { try { return localStorage.getItem(key) ?? def; } catch { return def; } };
 const keep = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* private mode */ } };
@@ -868,7 +867,7 @@ export class View3D {
     g.position.set(s.x, s.y, s.z);
     const followed = follow === p.name;
     const prone = s.stance < -0.5 || st.downed;
-    const h = dead ? 0 : prone ? 0.5 : eyeHeight(s.stance) + 0.2;
+    const at = eyeOf(p, t, st.downed ? { ...s, stance: -1 } : s);
     fig.dead = dead;
     fig.body.group.visible = !(followed && this.inEyes());
     fig.body.update(t, s, dead, xray, above);
@@ -893,7 +892,7 @@ export class View3D {
     }
     fig.ring.visible = st.downed && !dead;
     fig.ring.position.set(0, 0, 0.05);
-    const eye = new THREE.Vector3(0, 0, prone ? 0.35 : h - 0.12);
+    const eye = new THREE.Vector3(at.x, at.y, at.z);
     if (fig.aim.visible) {
       const len = followed ? (this.aimHit ? this.aimHit.dist : 12) : 4; // the followed player's aim runs to what it meets
       const d = aimDir(s).multiplyScalar(len);
@@ -902,7 +901,7 @@ export class View3D {
       pos.setXYZ(1, eye.x + d.x, eye.y + d.y, eye.z + d.z);
       pos.needsUpdate = true;
     }
-    return { s, dead, eye: eye.add(g.position), followed };
+    return { s, dead, eye: eye.add(g.position), roll: at.roll, followed };
   }
 
   // ---------- the drone camera ----------
@@ -1231,11 +1230,13 @@ export class View3D {
       const ahead = this.aimedAlong ?? (this.aimHit ? Math.min(this.aimHit.dist, 18) : 10);
       target.copy(f.eye).addScaledVector(d, Math.max(2.5, ahead * (this.aimedAlong ? 0.5 : 0.55)));
     }
-    if (!this.camInit) { this.camPos.copy(pos); this.camTarget.copy(target); this.camInit = true; }
-    this.camPos.lerp(pos, 1 - Math.exp(-dt * (eyes ? 30 : 7)));
-    this.camTarget.lerp(target, 1 - Math.exp(-dt * (eyes ? 30 : 9)));
+    // eyes: exactly where they look; easing would trail a fast turn by several degrees
+    if (!this.camInit || eyes) { this.camPos.copy(pos); this.camTarget.copy(target); this.camInit = true; }
+    this.camPos.lerp(pos, 1 - Math.exp(-dt * 7));
+    this.camTarget.lerp(target, 1 - Math.exp(-dt * 9));
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTarget);
+    if (eyes) this.camera.rotateZ(-f.roll);
     // with the camera pressed up against the player (a tight room), see through them
     const fig = this.players.get(this.host.state().follow ?? '');
     if (fig) {
@@ -1661,10 +1662,6 @@ function siteBombs(S: RoundState, bombs: number[][]): number[][] {
     if (d < least) [best, least] = [[a, b], d];
   }
   return best;
-}
-
-function eyeHeight(stance: number) {
-  return stance < -0.5 ? EYE.prone : stance < 0.5 ? EYE.crouch + (EYE.stand - EYE.crouch) * Math.max(0, stance) : EYE.stand;
 }
 
 function aimDir(s: At) {

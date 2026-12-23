@@ -6,7 +6,7 @@
 // floor under them), so poses blend by blending joints, and elbows and knees follow from hands and feet. Nothing is
 // kept between frames: a pose depends only on the time shown, so scrubbing works both ways.
 import * as THREE from 'three';
-import { actionAt, deathStart, HAND_ACTIONS, sampleAt, shieldAt, statusAt, stepAt, type At, type Player, type RoundState } from '../model';
+import { actionAt, deathStart, HAND_ACTIONS, eased, sampleAt, shieldAt, statusAt, type At, type Player, type RoundState } from '../model';
 import { HOLD, SHAPES } from './guns';
 import { armsOf, gunAt, GUNS, type Arms, type Gun } from './weapons';
 
@@ -21,6 +21,8 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 const BONES = ['pelvis', 'torso', 'head', 'armL', 'armR', 'foreL', 'foreR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR', 'gun', 'back', 'item'] as const;
 type Bone = typeof BONES[number];
+/** The figure is drawn at this size, so a standing player's head is where the game's camera is (EYE in model.ts). */
+const SIZE = 0.93;
 const LONG = { torso: 0.5, arm: 0.28, fore: 0.27, thigh: 0.44, shin: 0.43 };
 /** What each part is painted: cloth in the player's colour, the rest nearly neutral. */
 type Paint = 'cloth' | 'gear' | 'dark' | 'skin' | 'gun' | 'steel' | 'wood' | 'glass' | 'screen';
@@ -167,7 +169,7 @@ function trackOf(p: Player): Track {
   const s = p.samples, phase = new Float64Array(s.length);
   for (let i = 1; i < s.length; i++) {
     const d = Math.hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y), dt = s[i].time - s[i - 1].time;
-    phase[i] = phase[i - 1] + (d < 3 && dt > 0 ? d / (4 * reachOf(Math.min(6, d / dt))) : 0);
+    phase[i] = phase[i - 1] + (d < 3 && dt > 0 ? d / SIZE / (4 * reachOf(Math.min(6, d / dt))) : 0);
   }
   tracks.set(p, (tr = { phase }));
   return tr;
@@ -295,9 +297,9 @@ function upright(d: Doing): Pose {
   const f = v3(Math.cos(d.turn), Math.sin(d.turn), 0), right = v3(f.y, -f.x, 0);
   const a = f.clone().multiplyScalar(Math.cos(d.pitch)).add(v3(0, 0, Math.sin(d.pitch)));
   const bob = Math.cos(d.stride * Math.PI * 4) * 0.022 * w * Math.min(1, d.speed / 3);
-  p.pelvis.set(rappel ? -0.12 : mix(-0.08, 0, s), 0, mix(0.44, 0.93, s) - 0.035 * w * s + bob + 0.12 * d.tucked);
+  p.pelvis.set(rappel ? -0.12 : mix(-0.08, 0, s), 0, mix(0.4, 0.93, s) - 0.035 * w * s + bob + 0.12 * d.tucked);
   p.pelvis.addScaledVector(right, d.lean * 0.07);
-  const tilt = rappel ? -0.12 : mix(0.36, 0.08, s) + 0.26 * d.sprint + 0.05 * w * Math.min(1, d.speed / 3) + 0.08 * d.ads - 0.12 * d.pitch, roll = d.lean * 0.42;
+  const tilt = rappel ? -0.12 : mix(0.42, 0.08, s) + 0.26 * d.sprint + 0.05 * w * Math.min(1, d.speed / 3) + 0.08 * d.ads - 0.12 * d.pitch, roll = d.lean * 0.42;
   const spine = f.clone().multiplyScalar(Math.sin(tilt)).add(v3(0, 0, Math.cos(tilt))).multiplyScalar(Math.cos(roll)).addScaledVector(right, Math.sin(roll)).normalize();
   p.neck = p.pelvis.clone().addScaledVector(spine, LONG.torso);
   p.look = a.clone();
@@ -383,12 +385,7 @@ function doingAt(p: Player, t: number, s: At, yaw: number, arms: Arms): Doing & 
   if (speed > 9) speed = 0; // a new life elsewhere
   const c = Math.cos(yaw), n = Math.sin(yaw), l = Math.max(speed, 1e-3);
   const st = statusAt(p, t), po = st.posture, shield = shieldAt(p, t) !== null;
-  // the replay notes lean, aiming and sprinting when they change: eased in over a fifth of a second
-  const ease = (f: (x: Player['postures'][number]) => number) => {
-    let sum = 0;
-    for (let i = 0; i < 6; i++) { const q = stepAt(p.postures, t - i * 0.036); sum += q ? f(q) : 0; }
-    return smooth(Math.abs(sum / 6)) * Math.sign(sum);
-  };
+  const ease = (f: (x: Player['postures'][number]) => number) => eased(p, t, f);
   let turn = (((s.aimYaw * Math.PI) / 180 - yaw) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
   turn = Math.max(-1.3, Math.min(1.3, turn));
   const shot = p.shotTimes.length ? lastBefore(p.shotTimes, t) : -Infinity;
@@ -436,6 +433,7 @@ export class PlayerBody {
   readonly chest = new THREE.Vector3();
 
   constructor(S: RoundState, private p: Player, clippingPlanes: THREE.Plane[]) {
+    this.group.scale.setScalar(SIZE);
     this.arms = armsOf(S, p);
     const color = new THREE.Color(p.color), geo = dressed(color);
     this.geo = geo;
@@ -482,9 +480,9 @@ export class PlayerBody {
     this.ghost.depthFunc = away ? THREE.AlwaysDepth : THREE.GreaterDepth;
     this.material.color.setHex(dead ? 0x6d747d : 0xffffff);
     const c = Math.cos(yaw), n = Math.sin(yaw);
-    this.head.set(pose.head.x * c - pose.head.y * n, pose.head.x * n + pose.head.y * c, pose.head.z);
+    this.head.set(pose.head.x * c - pose.head.y * n, pose.head.x * n + pose.head.y * c, pose.head.z).multiplyScalar(SIZE);
     const m = pose.pelvis.clone().lerp(pose.neck, 0.6);
-    this.chest.set(m.x * c - m.y * n, m.x * n + m.y * c, m.z);
+    this.chest.set(m.x * c - m.y * n, m.x * n + m.y * c, m.z).multiplyScalar(SIZE);
   }
 
   /** Puts something else in the player's hands and on their back. */

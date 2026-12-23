@@ -49,7 +49,10 @@ export type Posture = { t: number; state: string; gait: number; lean: number; ad
 export type Action = { action: string; item: string; t0: number; t1: number; steps: { step: unknown; t: number }[]; source: string };
 export type Player = {
   name: string; team: string; side: Side; color: string; op: string; loadout: Raw;
-  samples: Sample[]; death: Raw; deathTime: number | null; deadWindows: { t0: number; t1: number }[]; lives: number; maxHP: number;
+  samples: Sample[];
+  /** Where they look, at every change: the samples' aims and, while the body stands still, r6-dissect's `look`. */
+  aims: { t: number; yaw: number; pitch: number }[];
+  death: Raw; deathTime: number | null; deadWindows: { t0: number; t1: number }[]; lives: number; maxHP: number;
   health: { t: number; hp: number; max: number; state: string }[];
   damage: { t: number; amount: number; source: string; weapon: string; headshot: boolean }[];
   postures: Posture[];
@@ -190,7 +193,7 @@ function buildPlayers(round: Raw, tickTime: (t: number) => number): Player[] {
       color: TEAM_COLORS[team] || NEUTRAL,
       op: hp.operator ? hp.operator.name : '',
       loadout: hp.loadout || null,
-      samples,
+      samples, aims: aimsOf(samples, m.look),
       death: d || null,
       deathTime: lives.length ? null : d ? tickTime(d.tick) : null,
       deadWindows,
@@ -208,6 +211,45 @@ function buildPlayers(round: Raw, tickTime: (t: number) => number): Player[] {
   });
   players.sort((a, b) => (a.team === b.team ? a.name.localeCompare(b.name) : a.team === 'Attack' ? -1 : 1));
   return players;
+}
+
+function aimsOf(samples: Sample[], look: [number, number, number][] | undefined): Player['aims'] {
+  const out = samples.map((s) => ({ t: s.time, yaw: s.aimYaw, pitch: s.aimPitch || 0 }));
+  if (!look?.length || !out.length) return out;
+  const from = out[0].t; // (Team Deathmatch: a body's first sample before it deploys is left out)
+  for (const [t, yaw, pitch] of look) if (t >= from) out.push({ t, yaw, pitch });
+  return out.sort((a, b) => a.t - b.t);
+}
+
+/** Heading and pitch of a player's view at time t. The view is sent about 25 times a second while it turns. */
+function aimAt(p: Player, t: number): { aimYaw: number; aimPitch: number } {
+  const l = p.aims;
+  let lo = 0, hi = l.length - 1;
+  if (t <= l[0].t) return { aimYaw: l[0].yaw, aimPitch: l[0].pitch };
+  if (t >= l[hi].t) return { aimYaw: l[hi].yaw, aimPitch: l[hi].pitch };
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (l[mid].t <= t) lo = mid; else hi = mid; }
+  const a = l[lo], b = l[hi], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
+  return { aimYaw: lerpAngle(a.yaw, b.yaw, f), aimPitch: a.pitch + (b.pitch - a.pitch) * f };
+}
+
+/** A posture's value eased in over a fifth of a second (the replay notes lean and aiming when they change), -1 to 1. */
+export function eased(p: Player, t: number, f: (x: Posture) => number): number {
+  let sum = 0;
+  for (let i = 0; i < 6; i++) { const q = stepAt(p.postures, t - i * 0.036); sum += q ? f(q) : 0; }
+  const k = Math.min(1, Math.abs(sum / 6));
+  return k * k * (3 - 2 * k) * Math.sign(sum);
+}
+
+// Where the game's camera is over the player's position (metres), measured on a recording laid over the same moments
+// (r6-dissect, docs/format/entities.md, "Stance"). Bullets start about 0.12 lower. Prone is an estimate.
+export const EYE = { stand: 1.47, crouch: 0.94, prone: 0.35 };
+const LEAN_SIDE = 0.21, LEAN_DOWN = 0.07, LEAN_ROLL = (7.5 * Math.PI) / 180;
+
+/** Where a player's eyes are from their position, and how far a lean tilts their view (radians, right is positive). */
+export function eyeOf(p: Player, t: number, s: At): Pos & { roll: number } {
+  const lean = eased(p, t, (q) => q.lean), up = Math.max(0, Math.min(1, s.stance)), yaw = (s.aimYaw * Math.PI) / 180;
+  const z = s.stance < 0 ? EYE.crouch + (EYE.crouch - EYE.prone) * Math.max(-1, s.stance) : EYE.crouch + (EYE.stand - LEAN_DOWN * Math.abs(lean) - EYE.crouch) * up;
+  return { x: Math.sin(yaw) * LEAN_SIDE * lean, y: -Math.cos(yaw) * LEAN_SIDE * lean, z, roll: lean * LEAN_ROLL };
 }
 
 /** The round's feed: kills (kill feed), deaths without a kill row, downs and revives (timeline), gadget uses, and
@@ -448,13 +490,13 @@ export function deathStart(p: Player, t: number): number | null {
 export function sampleAt(p: Player, t: number): At | null {
   const s = p.samples;
   if (!s.length || t < s[0].time) return null;
-  const full = (q: Sample, extra: Partial<At>): At => ({ ...q, aimPitch: q.aimPitch || 0, stance: q.stance ?? 1, ...extra });
+  const full = (q: Sample, extra: Partial<At>): At => ({ ...q, stance: q.stance ?? 1, ...(extra.dead ? { aimPitch: q.aimPitch || 0 } : aimAt(p, t)), ...extra });
   const w = deadWindowAt(p, t);
   if (w) { // between a death and the next life: the body where it fell
     const before = s.filter((q) => q.time <= w.t0 + 0.05);
     return before.length ? full(before[before.length - 1], { dead: true }) : null;
   }
-  const end = p.deathTime !== null ? p.deathTime : s[s.length - 1].time;
+  const end = p.deathTime !== null ? p.deathTime : Math.max(s[s.length - 1].time, p.aims[p.aims.length - 1].t);
   if (t > end + 0.05 && p.deathTime === null) return full(s[s.length - 1], { gone: true });
   let lo = 0, hi = s.length - 1;
   if (t >= s[hi].time) return full(s[hi], { dead: p.deathTime !== null && t >= p.deathTime });
@@ -466,8 +508,7 @@ export function sampleAt(p: Player, t: number): At | null {
     y: a.y + (b.y - a.y) * f,
     z: a.z + (b.z - a.z) * f,
     yaw: lerpAngle(a.yaw, b.yaw, f),
-    aimYaw: lerpAngle(a.aimYaw, b.aimYaw, f),
-    aimPitch: (a.aimPitch || 0) + ((b.aimPitch || 0) - (a.aimPitch || 0)) * f,
+    ...aimAt(p, t),
     stance: (a.stance ?? 1) + ((b.stance ?? 1) - (a.stance ?? 1)) * f,
     dead: p.deathTime !== null && t >= p.deathTime,
   };
