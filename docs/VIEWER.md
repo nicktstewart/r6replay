@@ -138,6 +138,29 @@ finds 94 % of the open points and wrongly opens 14 % of the closed ones; the old
 - `V` cycles cameras. **See through** shows players behind walls as outlines. With a level, **Floor plan** lays the
   plan under it. **Map model…** loads a `.glb` from disk (kept in the window's storage for that map).
 
+## Sound
+
+`viewer/sounds.ts` turns the replay's sounds into steps, shots, explosions and breaking barricades with a place and a
+time. Reach: sprint 15 m, walk 10 m, guns 45 m, blasts 40 m, barricades 15 m; steps on another floor carry 0.6 as far.
+Only the two step distances are measured; the rest are estimates. Walls are not counted.
+
+- **What the followed player could hear** (a layer, on by default): rings where the sounds came from in 2D and 3D, and
+  marks around the player that point to them.
+- **Listen** (`listen.ts`, off by default): the same sounds made by the app and placed around the followed player's head.
+  Nothing is taken from the game. Silent above 2×.
+
+## Your recording
+
+A recording (OBS, ShadowPlay…) of the round can play beside the map (`viewer/recording/`, `VideoPane.tsx`).
+
+- **Finding it:** a folder chosen once, or a file dropped on the viewer. File times pick the candidates.
+- **Lining it up:** only the sound track of the round's part of the file is read (`mp4.ts`), and the player's own shots
+  in the replay are matched to its bangs (`align.ts`). 8 of 8 test rounds came within 0.03 s. With too few shots, or in
+  a container the reader does not know (MKV), it uses the clocks and says it may be a second off; arrows move it.
+- **In step:** at playback the video's clock leads and the replay follows it, so they do not drift.
+- **Privacy:** videos are read in place, never copied or uploaded. The desktop app opens only files the user chose or
+  that lie in the chosen folder.
+
 ## Keys
 
 `Space` play, `←` `→` 1 s, `,` `.` 0.1 s, `[` `]` the round before or after, `1`–`9` a floor, `Esc` stop following.

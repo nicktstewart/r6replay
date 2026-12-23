@@ -187,8 +187,24 @@ this.
   seconds out of the fight, and teammates who died meanwhile.
 - **Cost:** about 0.4 s a round. The app fills these in between matches, 150 rounds at a time, newest matches first.
 
+## Hearing
+
+Replays record every footstep with its place and pace. How far steps carry was measured by lining live recordings up
+with their replays: sprinting about 15 m, walking about 10 m, crouch-walking nothing measurable (one ranked match).
+
+- **Audible:** at least three steps in the 6 s before a fight, on the same floor (within 2.2 m of height), within reach
+  in a straight line, with no gunshot over them, and the listener not on a camera or drone. Walls are not counted, so
+  it can say "audible" for a step a wall swallowed.
+- **Turning to footsteps** (`heardFace`): audible for 1.5 s or more, and within 45° of the enemy when the fight began.
+  In 682 stored rounds, facing them won 57% (1,438 fights), not facing them 15% (183). Facing matters just as much when
+  nothing was audible; the difference is that here the player had a warning. Also a death reason (`heard`).
+- **Sprinting within earshot** (`loudRun`): the enemy could hear three or more of the player's sprinting steps. Won
+  42% (576 fights) against 51% for the rest.
+- "Standing still on attack" is shown but never recommended: it hardly goes with the result, and holding a flank looks
+  the same.
+
 ## What replays cannot measure
 
-What the player heard (tried in December 2026 and taken out: how far steps carry has to be measured first), comms,
+What the player really heard (only what was within reach, see Hearing), comms,
 mental habits, the quality of a gadget's placement, and map knowledge. Idea for later: with the player's
 consent, transcribe their microphone locally and review the callouts.
