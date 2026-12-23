@@ -3,6 +3,8 @@
 import { useSyncExternalStore } from 'react';
 import type { RoundState } from '../model';
 import { recorderName } from '../model';
+import { Machine } from '../../machine';
+import { RECORDING, type RecordingState } from '../../states';
 import { viewer } from '../session';
 import { fit, onsets, sure } from './align';
 import { addFile, addPath, videos, type Video } from './files';
@@ -17,7 +19,6 @@ export type Recording = {
   /** seconds it plays; 0 when the file does not say */
   duration: number;
 };
-type State = { status: 'none' | 'looking' | 'ready'; rec: Recording | null; note: string };
 
 const OPEN_KEY = 'r6replay.video.open', OFFSET_KEY = 'r6replay.video.offsets', VOLUME_KEY = 'r6replay.video.volume';
 const get = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -46,26 +47,29 @@ const roundKey = (S: RoundState) => `${S.round.matchID}|${S.round.roundNumber}|$
 const CLOCK = 5;
 
 class Recordings {
-  state: State = { status: 'none', rec: null, note: '' };
+  private readonly m = new Machine<RecordingState>('recording', RECORDING, { kind: 'none', note: '' });
+  get state() { return this.m.state; }
+  /** The video on screen: this round's, or the one before's while this round's is looked for. */
+  get rec(): Recording | null { return this.m.state.kind === 'none' ? null : this.m.state.rec; }
   shown = get(OPEN_KEY) === '1'; // closed until the user opens it
   volume = (() => { const v = Number(get(VOLUME_KEY) ?? 0.7); return v >= 0 && v <= 1 ? v : 0.7; })();
   private subs = new Set<() => void>();
   version = 0;
-  private turn = 0;
   private S: RoundState | null = null;
   subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f); }; };
   private emit() { this.version++; this.subs.forEach((f) => f()); }
-  private set(s: Partial<State>) { this.state = { ...this.state, ...s }; this.emit(); }
+  private to(s: RecordingState) { this.m.to(s); this.emit(); }
+  private none(note = '') { this.to({ kind: 'none', note }); }
 
   /** Looks for the video of the round now on show. `only`: one the user just chose, wherever its clock says it belongs. */
   async look(S: RoundState | null, only?: Video) {
     if (S === this.S && !only) return;
     this.S = S;
-    const turn = ++this.turn, stale = () => turn !== this.turn;
-    if (!S) return this.set({ status: 'none', rec: null, note: '' });
+    if (!S) return this.none();
     const began = startedAt(S), key = roundKey(S);
     // the next round of a match is usually in the same video: keep it on screen while its place is worked out
-    this.set({ status: 'looking', note: '' });
+    this.to({ kind: 'looking', rec: this.rec });
+    const mine = this.state, stale = () => this.state !== mine; // a later look has a state of its own
     const list = only ? [only] : await videos().catch(() => []);
     if (stale()) return;
     let best: { v: Video; duration: number; audio: AudioTrack | null; guess: number; cover: number } | null = null;
@@ -83,7 +87,7 @@ class Recordings {
       const cover = Math.min(long, S.tMax + guess) - Math.max(0, S.tMin + guess);
       if (only || saved || cover > 5) if (!best || cover > best.cover) best = { v, duration: long, audio: tr?.audio ?? null, guess, cover };
     }
-    if (!best) return this.set({ status: 'none', rec: null, note: '' });
+    if (!best) return this.none();
     const { v, duration, audio } = best, saved = known[`${v.id}|${key}`];
     let offset = best.guess, by: Recording['by'] = 'clock';
     if (saved) [offset, by] = saved;
@@ -91,13 +95,13 @@ class Recordings {
       const found = audio ? await this.listen(S, v, audio, best.guess, best.cover > 5).catch(() => null) : null;
       if (stale()) return;
       if (found !== null) { offset = found; by = 'shots'; }
-      else if (!(best.cover > 5)) return this.set({ status: 'none', rec: null, note: 'That video does not seem to have this round in it.' });
+      else if (!(best.cover > 5)) return this.none('That video does not seem to have this round in it.');
       remember(`${v.id}|${key}`, offset, by);
     }
     const url = await v.url().catch(() => '');
     if (stale()) return;
-    if (!url) return this.set({ status: 'none', rec: null, note: 'The video could not be opened.' });
-    this.set({ status: 'ready', rec: { video: v, url, offset, by, duration }, note: '' });
+    if (!url) return this.none('The video could not be opened.');
+    this.to({ kind: 'ready', rec: { video: v, url, offset, by, duration } });
   }
 
   /** The offset from the player's own shots, or null when they do not settle it. */
@@ -130,16 +134,16 @@ class Recordings {
 
   async choose(f: File | string) {
     try { await this.look(viewer.S, typeof f === 'string' ? await addPath(f) : addFile(f)); this.show(true); }
-    catch { this.set({ status: 'none', rec: null, note: 'The video could not be opened.' }); }
+    catch { this.none('The video could not be opened.'); }
   }
   /** Looks again, after the recordings folder changed. */
   again() { this.S = null; return this.look(viewer.S); }
   nudge(d: number) {
+    if (this.state.kind !== 'ready' || !this.S) return;
     const { rec } = this.state;
-    if (!rec || !this.S) return;
     const offset = rec.offset + d;
     remember(`${rec.video.id}|${roundKey(this.S)}`, offset, 'hand');
-    this.set({ rec: { ...rec, offset, by: 'hand' } });
+    this.to({ kind: 'ready', rec: { ...rec, offset, by: 'hand' } });
   }
   show(on: boolean) { this.shown = on; put(OPEN_KEY, on ? '1' : '0'); this.emit(); }
   setVolume(v: number) { this.volume = v; put(VOLUME_KEY, String(v)); this.emit(); }

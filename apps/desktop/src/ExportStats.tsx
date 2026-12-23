@@ -8,6 +8,8 @@ import { WEB } from './platform';
 import type { ExportFile, ExportFormat } from './store/export';
 import type { MatchEntry, Space } from './store/library';
 import { useProfiles } from './store/profiles';
+import { EXPORT, type ExportState } from './states';
+import { useMachine } from './useMachine';
 import { Icon } from './ui';
 import './export.css';
 
@@ -64,10 +66,10 @@ function ExportDialog({ space, matches, what, onClose }: { space: Space; matches
   const people = useProfiles();
   const [format, setFormat] = useState<ExportFormat>('xlsx');
   const [rounds, setRounds] = useState(true);
-  const [state, setState] = useState<{ busy?: boolean; done?: string; error?: string }>({});
+  const file = useMachine<ExportState>('export', EXPORT, { kind: 'ready' }), state = file.state, busy = state.kind === 'writing';
   const [version, setVersion] = useState('');
   useEffect(() => { void getVersion().then(setVersion, () => setVersion('')); }, []);
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !state.busy) onClose(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose, state.busy]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose, busy]);
   // the user's accounts: their person (the one marked as them, else the first), as the rest of the app takes it
   const own = useMemo(() => new Set((people.find((p) => p.me) ?? people[0])?.accounts ?? []), [people]);
   const counts = useMemo(() => {
@@ -81,24 +83,24 @@ function ExportDialog({ space, matches, what, onClose }: { space: Space; matches
   }, [matches]);
 
   async function run() {
-    setState({ busy: true });
+    if (!file.to({ kind: 'writing' })) return;
     try {
       // the writers load on first use, so they cost the app's start nothing
       const { buildExport, exportName } = await import('./store/export');
       const base = exportName(what, '').replace(/\.$/u, '');
-      const file = await saveFile(`${base}${MIME[format].ext}`, format, () => buildExport([{ space, matches }], {
+      const saved = await saveFile(`${base}${MIME[format].ext}`, format, () => buildExport([{ space, matches }], {
         own: space === 'mine' ? own : new Set(), rounds, format, version, name: base,
         what: `${matches.length === 1 ? t('1 match') : t('{n} matches', { n: matches.length })} · ${what}`,
       }));
-      setState(file ? { done: file.name } : {});
-    } catch (e) { setState({ error: String((e as Error).message ?? e) }); }
+      file.to(saved ? { kind: 'saved', name: saved.name } : { kind: 'ready' });
+    } catch (e) { file.to({ kind: 'failed', error: String((e as Error).message ?? e) }); }
   }
 
-  return <div className="palette-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !state.busy) onClose(); }}>
+  return <div className="palette-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
     <div className="palette export-dialog" role="dialog" aria-modal="true" aria-labelledby="export-title">
       <div className="export-head">
         <h2 id="export-title">{t('Export stats')}</h2>
-        <button className="icon-btn" aria-label={t('Close')} onClick={onClose} disabled={state.busy}><Icon name="x" size={16} /></button>
+        <button className="icon-btn" aria-label={t('Close')} onClick={onClose} disabled={busy}><Icon name="x" size={16} /></button>
       </div>
       <p className="muted small">{matches.length === 1 ? t('1 match') : t('{n} matches', { n: matches.length })} · {t('{n} player rows', { n: counts.rows })}{rounds ? ` · ${t('{n} round rows', { n: counts.roundRows })}` : ''}</p>
       <p className="small">{t('Core stats (the ones SiegeGG shows: rating, K-D, entry, KOST, KPR, survival, 1vX, plants, headshots) and advanced stats go on separate sheets, one row per player per match, with the counts behind every ratio. Stack several exports and add them up in Excel or Google Sheets.')}</p>
@@ -113,12 +115,12 @@ function ExportDialog({ space, matches, what, onClose }: { space: Space; matches
         <label className="export-check"><input type="checkbox" checked={rounds} onChange={(e) => setRounds(e.target.checked)} />
           <span>{t('Round-by-round sheets')} <small className="muted">{t('one row per player per round')}</small></span></label>
       </fieldset>
-      {state.error && <p className="error">{state.error}</p>}
-      {state.done && <p className="ok small">{WEB ? t('Downloaded {name}', { name: state.done }) : t('Saved {name}', { name: state.done })}</p>}
+      {state.kind === 'failed' && <p className="error">{state.error}</p>}
+      {state.kind === 'saved' && <p className="ok small">{WEB ? t('Downloaded {name}', { name: state.name }) : t('Saved {name}', { name: state.name })}</p>}
       <div className="export-foot">
         <span className="muted small">{t('Made on this computer. Nothing is uploaded.')}</span>
-        <button className="ghost" onClick={onClose} disabled={state.busy}>{state.done ? t('Close') : t('Cancel')}</button>
-        <button className="primary" onClick={() => void run()} disabled={state.busy || !matches.length}>{state.busy ? t('Exporting…') : t('Export')}</button>
+        <button className="ghost" onClick={onClose} disabled={busy}>{state.kind === 'saved' ? t('Close') : t('Cancel')}</button>
+        <button className="primary" onClick={() => void run()} disabled={busy || !matches.length}>{busy ? t('Exporting…') : t('Export')}</button>
       </div>
     </div>
   </div>;

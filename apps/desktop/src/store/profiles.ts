@@ -4,6 +4,8 @@
 // and names them. Other players (a duo partner, a friend) are found by name in the library and can be saved too.
 import { useSyncExternalStore } from 'react';
 import { api } from '../api';
+import { Machine } from '../machine';
+import { STORED, type StoredState } from '../states';
 import type { Index } from './library';
 import { nameDirectory, shortId } from './names';
 import type { Focus, FocusDone, MeasureValue, Tier } from './focus';
@@ -12,30 +14,36 @@ import type { Focus, FocusDone, MeasureValue, Tier } from './focus';
 export type Person = { id: string; name: string; accounts: string[]; me?: boolean; auto?: boolean; focus?: Focus; focusHistory?: FocusDone[]; tier?: Tier };
 type Profiles = { v: 1; people: Person[] };
 
-let data: Profiles | null = null;
-let loading: Promise<Profiles> | null = null;
+const file = new Machine<StoredState<Profiles>>('people', STORED, { kind: 'unread' });
+const read = () => (file.state.kind === 'ready' ? file.state.data : null);
 let rev = 0;
 const subs = new Set<() => void>();
 const notify = () => { rev++; subs.forEach((f) => f()); };
 
 export function loadProfiles(): Promise<Profiles> {
-  if (data) return Promise.resolve(data);
-  loading ??= api.readData('profiles.json').then((t) => {
+  const now = file.state;
+  if (now.kind === 'ready') return Promise.resolve(now.data);
+  if (now.kind === 'reading') return now.job;
+  const job = api.readData('profiles.json').then((t) => {
+    let data: Profiles | null;
     try { data = t ? JSON.parse(t) : null; } catch { data = null; }
     if (!data || data.v !== 1) data = { v: 1, people: [] };
+    file.to({ kind: 'ready', data });
     notify();
     return data;
-  });
-  return loading;
+  }, (e) => { file.to({ kind: 'unread' }); throw e; }); // asked again the next time someone needs them
+  file.to({ kind: 'reading', job });
+  return job;
 }
-async function save() { if (data) await api.writeData('profiles.json', JSON.stringify(data, null, 1)); notify(); }
+async function save() { const data = read(); if (data) await api.writeData('profiles.json', JSON.stringify(data, null, 1)); notify(); }
 
 export function useProfiles(): Person[] {
   useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => rev);
-  if (!data) void loadProfiles();
-  return data?.people ?? [];
+  if (file.state.kind === 'unread') void loadProfiles();
+  return read()?.people ?? NOBODY;
 }
 
+const NOBODY: Person[] = [];
 const newId = () => Math.random().toString(36).slice(2, 10);
 
 /** Gives every account that recorded a match on this computer a person, if it has none yet. */

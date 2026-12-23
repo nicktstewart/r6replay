@@ -9,7 +9,9 @@ import { removeMatch, setTags, staleRounds, useIndex, useLibraryRev, type MatchE
 import { openInViewer } from '../store/viewer';
 import { displayName, useNames } from '../store/names';
 import { useProfiles } from '../store/profiles';
-import { importFolders, scanNow, useWatch } from '../store/watcher';
+import { checking, importFolders, scanNow, useWatch } from '../store/watcher';
+import { IMPORT, type ImportState } from '../states';
+import { useMachine } from '../useMachine';
 import type { PlayerFacts } from '../store/facts';
 import type { Row } from '../store/coach';
 import { rating } from '../store/home';
@@ -49,14 +51,14 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
   const [map, setMap] = useState('');
   const [tag, setTag] = useState('');
   const [q, setQ] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
+  const adding = useMachine<ImportState>('import', IMPORT, { kind: 'idle' }), job = adding.state;
+  const failed = (e: unknown) => adding.to({ kind: 'failed', error: String(e) });
   const [folders, setFolders] = useState(false);
-  const [err, setErr] = useState('');
   const [stale, setStale] = useState<{ parse: number; facts: number } | null>(null);
   const [disk, setDisk] = useState<number | null>(null);
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick((x) => x + 1), 30_000); return () => clearInterval(id); }, []);
-  const settled = w.status === 'waiting';
+  const settled = !checking(w);
   useEffect(() => { void staleRounds(space).then(setStale); void storeInfo().then((i) => setDisk(i.spaces.find((s) => s.space === space)?.bytes ?? 0)).catch(() => setDisk(null)); }, [space, ix, settled]);
 
   const matches = useMemo(() => {
@@ -74,23 +76,23 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
   const tags = useMemo(() => [...new Set((ix?.matches ?? []).flatMap((m) => m.tags))].sort(), [ix, rev]);
 
   function openIt(m: MatchEntry) {
-    setErr('');
+    if (adding.state.kind === 'failed') adding.to({ kind: 'idle' });
     void openInViewer(space, m.key, `${m.title ?? mapName(m.map)}, ${when(m.time)}`, () => ctx.go('replays'));
   }
   async function importIt() {
     const picked = await open({ directory: true, multiple: true, title: t('Folders with replays to add (match folders, or a folder of them)') });
     const paths = !picked ? [] : Array.isArray(picked) ? picked : [picked];
     if (!paths.length) return;
-    setErr(''); setBusy('import');
+    if (!adding.to({ kind: 'adding', done: 0, total: 0 })) return;
     try {
-      const keys = await importFolders(paths, (d, n) => setBusy(`import ${d}/${n}`));
-      if (!keys.length) setErr(t('No rounds of a match were found there.'));
-    } catch (e) { setErr(String(e)); } finally { setBusy(null); }
+      const keys = await importFolders(paths, (done, total) => adding.to({ kind: 'adding', done, total }));
+      if (keys.length) adding.to({ kind: 'idle' }); else failed(t('No rounds of a match were found there.'));
+    } catch (e) { failed(e); }
   }
   async function watchIt() {
     const picked = await open({ directory: true, title: t('A replay folder to watch (e.g. another MatchReplay folder)') });
     if (typeof picked !== 'string') return;
-    try { await addReplayFolder(picked); await scanNow(); } catch (e) { setErr(String(e)); }
+    try { await addReplayFolder(picked); await scanNow(); } catch (e) { failed(e); }
   }
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
   async function saveTags() {
@@ -103,7 +105,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
     await removeMatch(space, m.key);
   }
 
-  const live = w.live;
+  const live = w.played.kind === 'live';
   const days = useMemo(() => {
     const out: { day: string; label: string; list: MatchEntry[]; won: number; lost: number }[] = [];
     for (const m of matches) {
@@ -136,23 +138,23 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
     <header className="page-head">
       <div><h1>{space === 'mine' ? t('My matches') : t('Pro matches')}</h1>
         {space === 'mine' ? <div className="watchline">
-          <span className={`dot ${live || w.status === 'adding' ? 'run' : 'ok'}`} />
-          <span>{w.status === 'adding' && w.adding ? t('Adding rounds: {done}/{total}', { done: w.adding.done, total: w.adding.total })
-            : w.status === 'scanning' || w.status === 'starting' ? t('Looking for new replays…')
+          <span className={`dot ${live || w.scan.kind === 'adding' ? 'run' : 'ok'}`} />
+          <span>{w.scan.kind === 'adding' ? t('Adding rounds: {done}/{total}', { done: w.scan.done, total: w.scan.total })
+            : checking(w) ? t('Looking for new replays…')
             : live ? t('A match is being played: checking every minute')
             : w.lastScan ? t('Watching your replay folders, last checked {ago}', { ago: ago(w.lastScan / 1000) }) : t('Watching your replay folders')}</span>
           <CheckNow compact />
-          {w.updating ? <span>{t('updating rounds to the new parser ({n})', { n: w.updating.done })}</span> : null}
+          {w.upkeep.kind === 'running' ? <span>{t('updating rounds to the new parser ({n})', { n: w.upkeep.done })}</span> : null}
         </div> : <p className="muted">{t('Pro matches, kept apart from yours. Their numbers are the “Pros” you are compared with.')}</p>}
       </div>
       <div className="actions">
         <Seg value={space} onChange={setSpace} label={t('Library')} options={[['mine', <>{t('Mine')} <small>{mine?.matches.length ?? '…'}</small></>], ['tier1', <>{t('Pros')} <small>{tier1?.matches.length ?? '…'}</small></>]]} />
         {space === 'mine' && <button className="ghost" onClick={() => setFolders((f) => !f)} aria-expanded={folders}><Icon name="folder" size={16} />{t('Folders')}</button>}
-        {space === 'mine' && <button className="ghost" onClick={() => void importIt()} disabled={!!busy}><Icon name="import" size={16} />{busy?.startsWith('import') ? busy.replace('import', t('Adding')) : t('Import…')}</button>}
+        {space === 'mine' && <button className="ghost" onClick={() => void importIt()} disabled={job.kind === 'adding'}><Icon name="import" size={16} />{job.kind === 'adding' ? `${t('Adding')}${job.total ? ` ${job.done}/${job.total}` : ''}` : t('Import…')}</button>}
         <ExportButton space={space} matches={matches} what={[space === 'tier1' ? 'pro' : '', type && TYPE_LABEL[type], map && mapName(map), tag, q.trim()].filter(Boolean).join(' ') || 'matches'} />
       </div>
     </header>
-    {w.error && <p className="error">{w.error}</p>}
+    {w.scan.kind === 'waiting' && w.scan.error && <p className="error">{w.scan.error}</p>}
 
     {space === 'mine' && folders && <section className="card folders">
       <ul className="paths">
@@ -166,7 +168,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
     {space === 'tier1' && !tier1?.matches.length && <Empty icon="users" title={t('No pro matches yet')}><p className="muted">{t('They come with the app. Update the app to get them back.')}</p></Empty>}
 
     {stale && (stale.parse > 0 || stale.facts > 0) && <p className="note">{t('{n} rounds are being brought up to date with the new version of the app, in the background between matches.', { n: stale.parse + stale.facts })}</p>}
-    {err && <p className="error">{err}</p>}
+    {job.kind === 'failed' && <p className="error">{job.error}</p>}
 
     <div className="filters sticky">
       <label className="search"><Icon name="search" size={16} /><input placeholder={t(space === 'mine' ? 'Find a player…' : 'Find a team, event or player…')} value={q} onChange={(e) => setQ(e.target.value)} /></label>

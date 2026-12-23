@@ -15,7 +15,7 @@ const SOUND_MAX = 2;
 /** How to add a video: the menu of the toolbar's button. */
 export function VideoMenu({ done }: { done?: () => void }) {
   const r = useRecording(), file = useRef<HTMLInputElement>(null), [dir, setDir] = useState(folder);
-  const { rec, status, note } = r.state;
+  const { rec, state } = r;
   const pickFile = async () => {
     if (WEB) { file.current?.click(); return; }
     const p = await open({ multiple: false, filters: [{ name: t('Video'), extensions: ['mp4', 'mov', 'm4v', 'mkv', 'webm'] }] });
@@ -29,8 +29,8 @@ export function VideoMenu({ done }: { done?: () => void }) {
   return <div className="rv-video-menu">
     <p>{t('Watch your own recording (OBS, ShadowPlay and the like) next to the map, in step with it. Your shots in its sound line it up.')}</p>
     {rec && <p className="small"><b>{rec.video.name}</b><br /><span className="muted">{t(HOW[rec.by])}</span></p>}
-    {status === 'looking' && <p className="muted small">{t('Looking for this round in your videos…')}</p>}
-    {note && <p className="warn small">{t(note)}</p>}
+    {state.kind === 'looking' && <p className="muted small">{t('Looking for this round in your videos…')}</p>}
+    {state.kind === 'none' && state.note && <p className="warn small">{t(state.note)}</p>}
     <div className="actions">
       <button className={rec ? 'ghost' : 'primary'} onClick={() => void pickFile()}>{t('Choose a video…')}</button>
       {!WEB && <button className="ghost" onClick={() => void pickFolder()}>{t(dir ? 'Change folder…' : 'Choose your recordings folder…')}</button>}
@@ -46,16 +46,16 @@ const HOW = {
 };
 
 export function VideoPane() {
-  const r = useRecording(), video = useRef<HTMLVideoElement>(null), [bad, setBad] = useState(false);
-  const { rec, status } = r.state;
-  useEffect(() => { setBad(false); }, [rec?.url]);
+  const r = useRecording(), video = useRef<HTMLVideoElement>(null), [unplayable, setUnplayable] = useState(''); // the address of the video the browser cannot play
+  const { rec } = r;
 
   // while it plays, the video's clock leads, so its sound never stutters; a jump of the viewer moves the video
   useEffect(() => {
     if (!rec) return;
     const el = () => video.current;
-    const inside = (v: HTMLVideoElement) => { const w = viewer.t + rec.offset; return w >= 0 && w <= (v.duration || Infinity) && r.state.status === 'ready'; };
-    let from = -1;
+    const inside = (v: HTMLVideoElement) => { const w = viewer.t + rec.offset; return w >= 0 && w <= (v.duration || Infinity) && r.state.kind === 'ready'; };
+    // after a jump or a start the picture still stands at `from`, until it moves
+    let picture: { kind: 'running' } | { kind: 'starting'; from: number } = { kind: 'running' };
     const follow = () => {
       const v = el();
       if (!v || v.readyState < 1) return;
@@ -63,8 +63,8 @@ export function VideoPane() {
       v.volume = r.volume;
       v.muted = r.volume === 0 || viewer.speed > SOUND_MAX;
       if (v.playbackRate !== viewer.speed) v.playbackRate = viewer.speed;
-      if (ok && !v.seeking && Math.abs(want - v.currentTime) > (playing ? 0.25 * Math.max(1, viewer.speed) : 0.012)) { v.currentTime = want; from = want; }
-      if (playing && v.paused) { from = v.currentTime; void v.play().catch(() => { /* the browser wants a click first */ }); }
+      if (ok && !v.seeking && Math.abs(want - v.currentTime) > (playing ? 0.25 * Math.max(1, viewer.speed) : 0.012)) { v.currentTime = want; picture = { kind: 'starting', from: want }; }
+      if (playing && v.paused) { picture = { kind: 'starting', from: v.currentTime }; void v.play().catch(() => { /* the browser wants a click first */ }); }
       else if (!playing && !v.paused) v.pause();
     };
     const lead = () => {
@@ -72,8 +72,8 @@ export function VideoPane() {
       if (!v || v.error || !inside(v)) return null;
       follow();
       // pressed play or jumped: the round waits until the picture moves
-      if (v.seeking || v.readyState < 3 || v.currentTime === from) return 'wait' as const;
-      from = -1;
+      if (v.seeking || v.readyState < 3 || (picture.kind === 'starting' && v.currentTime === picture.from)) return 'wait' as const;
+      picture = { kind: 'running' };
       return v.currentTime - rec.offset;
     };
     viewer.lead = lead;
@@ -87,11 +87,11 @@ export function VideoPane() {
 
   if (!rec) return null;
   const at = viewer.t + rec.offset;
-  const cover = bad ? t('This video’s format cannot be played here. MP4 with H.264 works everywhere.')
-    : status === 'looking' ? t('Looking for this round in your videos…')
+  const cover = unplayable === rec.url ? t('This video’s format cannot be played here. MP4 with H.264 works everywhere.')
+    : r.state.kind === 'looking' ? t('Looking for this round in your videos…')
     : at < 0 ? t('Your recording had not started yet.') : rec.duration && at > rec.duration ? t('Your recording had ended by now.') : '';
   return <section className="rv-video" aria-label={t('Your recording')}>
-    <video ref={video} src={rec.url} preload="auto" playsInline onClick={() => viewer.togglePlay()} onError={() => setBad(true)} />
+    <video ref={video} src={rec.url} preload="auto" playsInline onClick={() => viewer.togglePlay()} onError={() => setUnplayable(rec.url)} />
     {cover && <div className="rv-video-cover"><span>{cover}</span></div>}
     <div className="rv-video-bar">
       <span className="rv-video-name" title={`${rec.video.name}. ${t(HOW[rec.by])}`}>{rec.by === 'clock' ? t('May be a second off') : rec.video.name}</span>

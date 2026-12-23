@@ -4,6 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { drawMap, fitView, hitAt, type Hit } from './draw2d';
 import { RichText } from './panels';
 import { useViewer, viewer } from './session';
+import { drag, POINTER, press, type PointerState } from '../states';
+import { useMachine } from '../useMachine';
 
 export function Map2D() {
   const version = useViewer();
@@ -11,8 +13,7 @@ export function Map2D() {
   const hits = useRef<Hit[]>([]);
   const [size, setSize] = useState({ w: 0, h: 0, dpr: 1 });
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
-  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const pointer = useMachine<PointerState>('2D map pointer', POINTER, { kind: 'up' }), dragging = pointer.state.kind === 'dragging';
 
   useEffect(() => {
     const c = canvas.current;
@@ -36,11 +37,11 @@ export function Map2D() {
     const ctx = c.getContext('2d')!;
     if (!S) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); hits.current = []; return; }
     const resized = fitted.current.w !== size.w || fitted.current.h !== size.h;
-    if (viewer.view.fit || (viewer.autoFit && resized)) {
-      viewer.autoFit = true;
+    const framing = viewer.framing.state.kind;
+    if (framing === 'fit' || (framing === 'fitted' && resized)) {
       fitted.current = { w: size.w, h: size.h };
       const v = fitView(S.floors[viewer.floor], size.w, size.h, S);
-      if (v) Object.assign(viewer.view, v, { fit: false });
+      if (v) { Object.assign(viewer.view, v); viewer.framing.to({ kind: 'fitted' }); }
     }
     hits.current = drawMap(ctx, size.dpr, size.w, size.h, { S, t: viewer.t, floor: viewer.floor, follow: viewer.follow, layers: viewer.layers, view: viewer.view });
   }, [version, size, S]);
@@ -57,7 +58,7 @@ export function Map2D() {
     v.x = mx - (mx - v.x) * k;
     v.y = my - (my - v.y) * k;
     v.scale *= k;
-    viewer.autoFit = false;
+    viewer.framing.to({ kind: 'moved' });
     viewer.emit();
   }, []);
   useEffect(() => {
@@ -67,31 +68,33 @@ export function Map2D() {
     return () => c.removeEventListener('wheel', onWheel);
   }, [onWheel]);
 
-  const tip = hover && !drag.current ? hitAt(hits.current, viewer.view, hover.x, hover.y) : null;
+  const tip = hover && pointer.state.kind === 'up' ? hitAt(hits.current, viewer.view, hover.x, hover.y) : null;
   return <>
     <canvas ref={canvas} className={`rv-map ${dragging ? 'dragging' : ''} ${tip ? 'pointing' : ''}`}
-      onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, vx: viewer.view.x, vy: viewer.view.y, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerDown={(e) => { pointer.to(press(e.clientX, e.clientY)); e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerMove={(e) => {
         setHover(pos(e));
-        const d = drag.current;
-        if (!d) return;
-        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) { d.moved = true; viewer.autoFit = false; setDragging(true); }
-        viewer.view.x = d.vx + e.clientX - d.x;
-        viewer.view.y = d.vy + e.clientY - d.y;
+        const p = pointer.state;
+        if (p.kind === 'up') return;
+        viewer.view.x += e.clientX - p.last.x;
+        viewer.view.y += e.clientY - p.last.y;
+        const next = drag(p, e.clientX, e.clientY);
+        pointer.to(next);
+        if (next.kind === 'dragging') viewer.framing.to({ kind: 'moved' });
         viewer.emit();
       }}
       onPointerUp={(e) => {
-        const d = drag.current;
-        drag.current = null;
-        setDragging(false);
-        if (d && !d.moved) { // a click: follow the player under the pointer
+        const was = pointer.state.kind;
+        if (was !== 'up') pointer.to({ kind: 'up' });
+        if (was === 'pressed') { // a click: follow the player under the pointer
           const p = pos(e);
           const h = hitAt(hits.current, viewer.view, p.x, p.y);
           if (h?.player) viewer.toggleFollow(h.player);
         }
       }}
+      onPointerCancel={() => { if (pointer.state.kind !== 'up') pointer.to({ kind: 'up' }); }}
       onPointerLeave={() => setHover(null)}
-      onDoubleClick={() => { viewer.view.fit = true; viewer.emit(); }} />
+      onDoubleClick={() => { viewer.fit(); viewer.emit(); }} />
     {tip && S && hover && <Tip x={hover.x} y={hover.y} w={size.w} h={size.h}><RichText S={S} lines={tip.tip} /></Tip>}
   </>;
 }

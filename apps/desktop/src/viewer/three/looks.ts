@@ -1,6 +1,8 @@
 // The lines around shapes in the 3D level, drawn over the finished frame (its surfaces are flat colours: skins.ts), and
 // how sharp the frame is drawn: fewer pixels while a graphics card cannot keep up.
 import * as THREE from 'three';
+import { Machine } from '../../machine';
+import { PACE, type PaceState } from '../../states';
 
 const LINE = { strength: 0.45, wide: 1 };
 export const BACKDROP = 0x12202a;
@@ -82,21 +84,21 @@ void main() {
   private step = 0;
   private last = 0;
   private times: number[] = [];
-  private before: number | null = null; // the usual frame time before the last step down
-  private settled = false;
+  private readonly found = new Machine<PaceState>('sharpness', PACE, { kind: 'watching' }); // `before`: the usual frame time before the last step down
   /** Steps the sharpness down while frames come too slowly. A step that does not help is taken back, and that is it: the
    * time goes elsewhere (or the screen itself is that slow). */
   private pace(now: number) {
     const dt = now - this.last;
     this.last = now;
-    if (this.settled || dt <= 0 || dt > 250) return; // (the first frame after a rest)
+    const pace = this.found.state;
+    if (pace.kind === 'settled' || dt <= 0 || dt > 250) return; // (the first frame after a rest)
     this.times.push(dt);
     if (this.times.length < FRAMES) return;
     const usual = this.times.sort((a, b) => a - b)[FRAMES >> 1];
     this.times = [];
-    if (this.before !== null && usual > this.before * 0.93) { this.step--; this.settled = true; return; }
-    this.before = null;
-    if (usual > SLOW && this.step < STEPS.length - 1) { this.before = usual; this.step++; }
+    if (pace.kind === 'trying' && usual > pace.before * 0.93) { this.step--; this.found.to({ kind: 'settled' }); }
+    else if (usual > SLOW && this.step < STEPS.length - 1) { this.step++; this.found.to({ kind: 'trying', before: usual }); }
+    else if (pace.kind === 'trying') this.found.to({ kind: 'watching' });
   }
   private drop() { this.target?.depthTexture?.dispose(); this.target?.dispose(); this.target = null; }
   dispose() { this.drop(); this.mat.dispose(); }

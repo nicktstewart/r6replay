@@ -8,6 +8,8 @@ import { autostartOn, setAutostart, setPrefs, usePrefs } from '../store/backgrou
 import { removeReplayFolder, storeInfo } from '../store/io';
 import { FolderButtons } from '../FolderButtons';
 import { scanNow, useWatch } from '../store/watcher';
+import { SWITCH, type SwitchState } from '../states';
+import { useMachine } from '../useMachine';
 import { saveTheme, storedTheme, type Theme } from '../theme';
 import { DOWNLOAD_URL, WEB } from '../platform';
 import { MapsBuild } from '../MapsBuild';
@@ -25,11 +27,12 @@ export function WebNote() {
 
 export function BackgroundOptions() {
   const p = usePrefs();
-  const [auto, setAuto] = useState<boolean | null>(null);
-  useEffect(() => { void autostartOn().then(setAuto); }, []);
+  const auto = useMachine<SwitchState>('start with Windows', SWITCH, { kind: 'reading' }), start = auto.state;
+  useEffect(() => { void autostartOn().then((on) => { if (auto.state.kind === 'reading') auto.to({ kind: 'set', on }); }); }, [auto]);
+  const change = (on: boolean) => { if (auto.to({ kind: 'changing', on })) void setAutostart(on).then(() => auto.to({ kind: 'set', on }), () => auto.to({ kind: 'set', on: !on })); };
   return <div className="opts">
     <Switch on={p.tray} onChange={(tray) => setPrefs({ tray })} title={t('Keep running when the window is closed')}>{t('The app stays in the tray and reads each match as it ends. Quit from the tray icon.')}</Switch>
-    <Switch on={!!auto} disabled={auto === null} onChange={(on) => { setAuto(on); void setAutostart(on).catch(() => setAuto(!on)); }} title={t('Start with Windows')}>{t('Starts in the tray, without opening the window.')}</Switch>
+    <Switch on={start.kind !== 'reading' && start.on} disabled={start.kind !== 'set'} onChange={change} title={t('Start with Windows')}>{t('Starts in the tray, without opening the window.')}</Switch>
     <Switch on={p.notify} onChange={(notify) => setPrefs({ notify })} title={t('Tell me after each match')}>{t('A notification with what stood out, a few minutes after the match ends.')}</Switch>
   </div>;
 }

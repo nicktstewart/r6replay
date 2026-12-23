@@ -13,6 +13,8 @@ import {
   type At, type Floor, type Gadget, type Player, type RoundState, type View,
 } from '../model';
 import type { Layers } from '../session';
+import { Machine } from '../../machine';
+import { drag, LEVEL, POINTER, press, rigOf, SCENE, type LevelState, type PointerState, type Rig, type SceneState } from '../../states';
 
 import { CAMERAS, type Camera, type DroneInfo, type DroneMode, type Host, type Ui3D } from './api';
 import { boardHit, buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
@@ -81,18 +83,17 @@ export class View3D {
   private mapGroup = new THREE.Group(); // the level
   private U: CutUniforms = makeCutUniforms();
   private dirty = true;
-  private waiting = 0; // for a round's shaders: nothing is drawn (0: not waiting)
   private raf = 0;
   private lastTick = performance.now();
-  private disposed = false;
+  private readonly show = new Machine<SceneState>('3D view', SCENE, { kind: 'empty' });
+  private get closed() { return this.show.state.kind === 'closed'; }
+  /** The round the scene was made for. */
+  private get round(): RoundState | null { const s = this.show.state; return s.kind === 'preparing' || s.kind === 'ready' ? s.S : null; }
 
   camKind: Camera = 'orbit';
   droneMode: DroneMode = stored(DRONE_MODE_KEY, 'over') === 'pov' ? 'pov' : 'over';
   xray = stored(XRAY_KEY, '1') !== '0';
   planUnder = stored(PLAN_UNDER_KEY, '0') === '1';
-  private built = false;
-  private builtRound: RoundState | null = null;
-  private builtRev = -1;
   private floorZ: number[] = []; // floor surface height per floor
   private levelFloorZ: number[] | null = null;
   private floorMeshes: FloorMesh[] = [];
@@ -103,9 +104,12 @@ export class View3D {
   private shots: THREE.LineSegments | null = null;
   private shotMax = 512;
   private effects: { mesh: THREE.Mesh; e: RoundState['effects'][number] }[] = [];
-  private mapName = '';
-  private model: { name: string; scene: THREE.Object3D } | null = null;
-  private framed = false;
+  private readonly level = new Machine<LevelState<Level>>('3D level', LEVEL, { kind: 'none' });
+  /** The level on show, with everything read from its file. */
+  private get model(): Level | null { return this.level.state.kind === 'shown' ? this.level.state.level : null; }
+  private get grid() { return this.model?.grid ?? null; } // for rays against the level
+  private get panels() { return this.model?.panels ?? NO_PANELS; }
+  private framedMap = ''; // the map the free camera was last put over
   private followInfo: Info | null = null;
   /** The camera or drone the followed player looks through, in the follow and eyes cameras: they go there. */
   private through: View | null = null;
@@ -113,14 +117,10 @@ export class View3D {
   private chaseO = { yaw: 0, pitch: 0, dist: 4.5 }; // follow camera: the user's swing around the aim, and distance
   private camPos = new THREE.Vector3(); // follow, eyes and drone cameras, eased
   private camTarget = new THREE.Vector3();
-  private camInit = false;
+  private camCut = true; // the next frame jumps to its place instead of easing there
   private aimHit: { dist: number; point: THREE.Vector3 } | null = null; // where the followed player's aim meets the level
   private aimedAlong: number | null = null;
   private focus: { target: THREE.Vector3; pos: THREE.Vector3 } | null = null; // double-click: the free camera glides there
-  private panels: Panel[] = []; // the level's breakable wall and floor panels (r6-maps)
-  private objects = new Set<string>(); // ids of the level's breakable furniture and decor (r6-maps)
-  private sheets = new Map<string, number[]>(); // the way each surface the game makes faces, by its id (r6-maps format 16)
-  private inputs: Record<string, Input> = {}; // the game's destruction inputs by id (r6-maps)
   private clipZ = 1e6;
   /** What players set down that is not cover, and the defuser once planted. */
   private placed: { obj: THREE.Object3D; g: Gadget; full?: number }[] = []; // full: how far one of Gridlock's pads opens
@@ -128,8 +128,6 @@ export class View3D {
   private trax: { pad: Model; canister: Model } | null = null;
   /** The game's own models of gadgets (Gadgets.glb); null until loaded, or when there are none. */
   private models: GadgetModels | null = null;
-  /** Where the map's bombs stand, two for each site: position and heading (r6-maps format 17). */
-  private bombs: number[][] = [];
   private bombObjects: THREE.Object3D[] = [];
   private uPixel = { value: new THREE.Vector2(0.001, 0.001) };
   private drones: { g: Gadget; group: THREE.Group }[] = [];
@@ -140,15 +138,10 @@ export class View3D {
   private droneSight: { pos: THREE.Vector3; dir: THREE.Vector3 } | null = null;
   private followName: string | null = null;
   private lastFloor = -1;
-  /** For rays against the level. */
-  private grid: Grid | null = null;
-  private parts: Part[] | null = null;
-  private flats: Flats | null = null;
-  private cutsFor: RoundState | null = null; // the round whose cuts are ready for the level about to be shown
   private rayCache = new Map<string, { at: number; o: THREE.Vector3; d: THREE.Vector3; dist: number | null }>();
   private look = { yaw: 0, pitch: -0.3 }; // the free camera's heading and pitch (radians)
   private held = new Set<string>();
-  private downAt: { x: number; y: number; lx: number; ly: number } | null = null;
+  private readonly pointer = new Machine<PointerState>('3D pointer', POINTER, { kind: 'up' });
   private ray = new THREE.Raycaster();
   private droneRing: THREE.Mesh;
   private hitMarker: THREE.Mesh;
@@ -157,7 +150,6 @@ export class View3D {
   private lastSeen: string[] | null = null;
   private lastUi = '';
   private resizeObs: ResizeObserver;
-  private levelToken = 0;
 
   constructor(private canvas: HTMLCanvasElement, private labels: HTMLDivElement, private host: Host) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, // (LookPass smooths the edges)
@@ -212,14 +204,15 @@ export class View3D {
     const buf = await this.host.gadgets().catch(() => null);
     const models = buf ? await GadgetModels.load(buf).catch(() => null) : null;
     const S = this.host.state().S;
-    if (!models || !(await spread((function* () { for (const g of S?.gadgets ?? []) { models.of(g.asset); yield; } return true; })(), () => this.disposed))) return;
+    if (!models || !(await spread((function* () { for (const g of S?.gadgets ?? []) { models.of(g.asset); yield; } return true; })(), () => this.closed)) || this.closed) return;
     this.models = models;
-    this.builtRev = -1; // the round again, with them
+    const H = this.host.state();
+    if (H.S && this.round) this.buildRound(H.S, H.rev); // the round again, with them
     this.frame();
   }
 
   dispose() {
-    this.disposed = true;
+    this.show.to({ kind: 'closed' });
     cancelAnimationFrame(this.raf);
     this.resizeObs.disconnect();
     const c = this.canvas;
@@ -286,17 +279,17 @@ export class View3D {
       this.chaseO.yaw = 0; this.chaseO.pitch = 0;
       this.droneLook.yaw = 0; this.droneLook.pitch = 0;
       Object.assign(this.droneOrbit, { yaw: 0, pitch: 0.5 });
-      this.camInit = false;
+      this.camCut = true;
     }
     this.frame();
   }
 
-  /** The camera sits just over a drone, or in it; `through` counts as the drone camera while it lasts. */
-  private overDrone() {
-    return this.camKind === 'drone' ? this.droneMode === 'over' : this.camKind === 'follow' && !!this.through?.gadget?.drone;
-  }
+  /** What the camera does now: every rule about cameras asks this (states.ts). */
+  private get rig(): Rig { return rigOf(this.camKind, this.droneMode, !this.through ? null : this.through.gadget?.drone ? 'drone' : 'camera', !!this.drone); }
+  /** The camera sits just over a drone, or in it. */
+  private overDrone() { const r = this.rig; return r === 'over drone' || r === 'over their drone'; }
   /** Looking out of the followed player's own eyes (not through a camera they are on). */
-  private inEyes() { return this.camKind === 'eyes' && !this.through; }
+  private inEyes() { return this.rig === 'eyes'; }
   private fitFov() {
     const fov = this.camKind !== 'drone' && !this.through ? VIEW_FOV : this.overDrone() ? OVER_FOV : DRONE_FOV;
     if (this.camera.fov === fov) return;
@@ -309,7 +302,7 @@ export class View3D {
     const p = follow && (this.camKind === 'follow' || this.camKind === 'eyes') ? S.byName.get(follow) : null;
     const v = p ? viewAt(p, t) : null;
     if (v?.tool !== this.through?.tool || !v !== !this.through) { // a cut, as in the game
-      this.camInit = false;
+      this.camCut = true;
       this.droneLook.yaw = 0; this.droneLook.pitch = 0;
     }
     if (v !== this.through && v) this.mount = this.outOfWall(v);
@@ -414,9 +407,9 @@ export class View3D {
 
   // ---------- a round ----------
 
-  private buildRound(S: RoundState) {
-    this.built = true;
-    this.builtRound = S;
+  private buildRound(S: RoundState, rev: number) {
+    this.show.to({ kind: 'preparing', S, rev });
+    const mine = this.show.state;
     clear(this.roundGroup);
     clear(this.dynGroup);
     this.labels.innerHTML = '';
@@ -514,23 +507,17 @@ export class View3D {
     }
 
     // a new map: frame it and load its level
-    if (this.mapName !== S.mapName) {
-      this.mapName = S.mapName;
-      this.framed = false;
-      this.setModel(null);
-      void this.loadLevel(S.mapName);
-    } else if (this.model && this.flats) {
-      this.levelFloorZ = levelFloors(S, this.flats, this.floorZ);
-    }
-    if (!this.framed) this.frameRound();
+    const lv = this.level.state;
+    if (lv.kind === 'none' || lv.map !== S.mapName) void this.loadLevel(S.mapName);
+    else if (lv.kind === 'shown') this.levelFloorZ = levelFloors(S, lv.level.flats, this.floorZ);
+    if (this.framedMap !== S.mapName) this.frameRound();
     this.applyFloors();
     this.fitFortify();
     if (this.grid) this.fitBarricades(); // (else once the level's rays are ready)
     this.rebuildCuts();
     // its shaders get ready while the screen goes on; the picture before stays up until then
-    const wait = ++this.waiting;
     void Promise.all([this.roundGroup, this.dynGroup].map((g) => this.lookPass.compile(this.renderer, g, this.camera, this.scene))).catch(() => {})
-      .then(() => { if (this.waiting === wait) this.waiting = 0; this.dirty = true; });
+      .then(() => { if (this.show.state === mine) this.show.to({ kind: 'ready', S, rev }); this.dirty = true; });
   }
 
   private floorMesh(f: Floor, i: number): FloorMesh {
@@ -635,9 +622,9 @@ export class View3D {
   /** The two bombs of the site being played: of the map's, the ones nearest to where the defenders start. */
   private placeBombs() {
     for (const o of this.bombObjects.splice(0)) o.removeFromParent();
-    const S = this.builtRound, model = this.models?.of(BOMB);
+    const S = this.round, model = this.models?.of(BOMB);
     if (!S || !model || !/bomb/iu.test(`${S.round.gamemode?.name ?? ''}`)) return;
-    for (const [x, y, z, yaw] of siteBombs(S, this.bombs)) {
+    for (const [x, y, z, yaw] of siteBombs(S, (this.model?.bombs ?? []))) {
       const obj = gadgetObject(model, new THREE.Color(DEFUSER), this.clipPlanes, this.uPixel);
       obj.position.set(x, y, z);
       obj.rotation.z = yaw;
@@ -737,7 +724,7 @@ export class View3D {
   /** Breaks each barricade and hatch cover plank by plank where the round's cuts hit it. One put up again in the same
    * doorway is another object, so it starts whole. */
   private breakBoards() {
-    const S = this.builtRound;
+    const S = this.round;
     if (!S) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const byObject = new Map<string, any[]>();
@@ -749,7 +736,7 @@ export class View3D {
       turn.copy(f.mesh.quaternion).invert();
       const hits: BoardHit[] = [];
       for (const c of byObject.get(f.g.entity ?? '') || []) {
-        const hit = boardHit(c, this.inputs[c.source]);
+        const hit = boardHit(c, this.model?.inputs[c.source]);
         if (!hit) continue;
         at.set(c.position.x, c.position.y, c.position.z).sub(f.mesh.position).applyQuaternion(turn);
         if (c.direction) way.set(c.direction.x, c.direction.y, c.direction.z).applyQuaternion(turn); else way.set(0, 0, -1);
@@ -809,7 +796,7 @@ export class View3D {
     this.camera.position.set(c.x - r * 0.35, c.y - r * 0.75, c.z + r * 0.8);
     if (this.camKind === 'orbit') this.lookAlong(c.clone().sub(this.camera.position));
     else this.controls.update();
-    this.framed = true;
+    this.framedMap = S.mapName;
     this.dirty = true;
   }
 
@@ -929,7 +916,7 @@ export class View3D {
     this.drone = pool[i < 0 ? (dir > 0 ? 0 : pool.length - 1) : (i + dir + pool.length) % pool.length];
     this.droneLook.yaw = 0; this.droneLook.pitch = 0;
     Object.assign(this.droneOrbit, { yaw: 0, pitch: 0.5 });
-    this.camInit = false;
+    this.camCut = true;
     if (this.camKind !== 'drone') this.setCamera('drone');
     else this.frame();
   }
@@ -960,7 +947,7 @@ export class View3D {
   /** Where the followed player's camera or drone looks from, and its direction. */
   private throughEye(v: View, t: number) {
     const p = viewPose(v, t), rad = Math.PI / 180;
-    const follow = this.camKind === 'follow' && !this.overDrone(); // dragging looks around, as it swings around a player
+    const follow = this.rig === 'their camera'; // dragging looks around, as it swings around a player
     const yaw = p.yaw * rad + (follow ? this.droneLook.yaw : 0), pitch = p.pitch * rad + (follow ? this.droneLook.pitch : 0);
     const dir = new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch));
     const pos = new THREE.Vector3(p.x, p.y, p.z);
@@ -985,15 +972,15 @@ export class View3D {
 
   /** Puts the camera on the chosen drone, looking where it faces; or on what the followed player looks through. */
   private droneCam(dt: number) {
-    const g = this.drone, v = this.through;
+    const rig = this.rig, t = this.host.state().t;
     const U = this.U;
     U.uPeekOn.value = 0;
-    if (v ? false : this.camKind !== 'drone' || !g) return false;
-    if (v && !this.overDrone()) return this.throughLens(v);
-    const sight = v ? this.throughEye(v, this.host.state().t) : this.droneEye(g!, this.host.state().t);
+    if (rig === 'their lens' || rig === 'their camera') return this.throughLens(this.through!);
+    if (rig !== 'over their drone' && rig !== 'over drone' && rig !== 'drone lens') return false;
+    const sight = rig === 'over their drone' ? this.throughEye(this.through!, t) : this.droneEye(this.drone!, t);
     this.droneSight = sight;
     let pos = sight.pos, target = sight.pos.clone().addScaledVector(sight.dir, 6);
-    const over = this.overDrone();
+    const over = rig !== 'drone lens';
     if (over) {
       // behind and above the drone at the user's swing, looking past it the way it faces. The camera goes through
       // furniture and walls freely: the peek leaves out whatever lies between it and the drone
@@ -1004,7 +991,7 @@ export class View3D {
       pos = pivot.clone().addScaledVector(back, dist);
       target = pivot.clone().addScaledVector(new THREE.Vector3(Math.cos(yaw), Math.sin(yaw), 0), Math.min(0.6, dist * 0.3)).setZ(pivot.z - dist * 0.12); // the drone a little over the middle, clear of the panel
     }
-    if (!this.camInit) { this.camPos.copy(pos); this.camTarget.copy(target); this.camInit = true; }
+    if (this.camCut) { this.camPos.copy(pos); this.camTarget.copy(target); this.camCut = false; }
     const k = 1 - Math.exp(-dt * 30);
     this.camPos.lerp(pos, k);
     this.camTarget.lerp(target, k);
@@ -1074,11 +1061,12 @@ export class View3D {
 
   /** Brings the scene to the session's round, time, floor and layers. Called on every change of the session. */
   frame() {
-    if (this.disposed) return;
+    const now = this.show.state;
+    if (now.kind === 'closed') return;
     const H = this.host.state();
     const S = H.S;
     if (!S) return;
-    if (!this.built || this.builtRound !== S || this.builtRev !== H.rev) { this.builtRev = H.rev; this.buildRound(S); }
+    if (now.kind === 'empty' || now.S !== S || now.rev !== H.rev) this.buildRound(S, H.rev);
     // each round, and the 3D view when it opens, starts behind the player who recorded the round
     if (this.lastShows !== H.shows) {
       this.lastShows = H.shows;
@@ -1158,9 +1146,10 @@ export class View3D {
       }
     }
 
+    const rig = this.rig;
     for (const d of this.drones) {
       const g = d.g;
-      const inside = !this.overDrone() && (this.through ? this.through.gadget : this.camKind === 'drone' ? this.drone : null) === g;
+      const inside = rig === 'drone lens' ? this.drone === g : (rig === 'their lens' || rig === 'their camera') && this.through?.gadget === g;
       const on = !inside && t >= g.start && t <= g.end && (o.gadgets || this.camKind === 'drone');
       d.group.visible = on;
       if (!on) continue;
@@ -1169,13 +1158,13 @@ export class View3D {
       d.group.rotation.z = ((p.yaw ?? 0) * Math.PI) / 180;
     }
     // the chosen drone, ringed so it is easy to find from over it
-    const ringed = this.overDrone() ? this.through?.gadget ?? this.drone : null;
+    const ringed = rig === 'over drone' ? this.drone : rig === 'over their drone' ? this.through!.gadget : null;
     const chosen = ringed && this.drones.find((d) => d.g === ringed);
     this.droneRing.visible = !!chosen && chosen.group.visible;
     if (chosen && this.droneRing.visible) this.droneRing.position.copy(chosen.group.position).setZ(chosen.group.position.z + 0.01);
     this.emitUi(this.droneInfo(null));
 
-    if (this.followName !== H.follow && this.camKind !== 'drone') { this.followName = H.follow; this.camInit = false; }
+    if (this.followName !== H.follow && this.camKind !== 'drone') { this.followName = H.follow; this.camCut = true; }
     this.dirty = true; // tick() draws it, and moves the follow camera
   }
 
@@ -1208,10 +1197,11 @@ export class View3D {
    * their aim at a point between them and what they aim at (follow), or at their eyes (eyes). */
   private chase(dt: number) {
     const f = this.followInfo;
-    if (!f || this.through || (this.camKind !== 'follow' && this.camKind !== 'eyes')) return false;
+    const rig = this.rig;
+    if (!f || (rig !== 'chase' && rig !== 'eyes')) return false;
     const d = aimDir(f.s);
     const pos = new THREE.Vector3(), target = new THREE.Vector3();
-    const eyes = this.camKind === 'eyes';
+    const eyes = rig === 'eyes';
     if (eyes) {
       pos.copy(f.eye);
       target.copy(f.eye).addScaledVector(d, 10);
@@ -1231,7 +1221,7 @@ export class View3D {
       target.copy(f.eye).addScaledVector(d, Math.max(2.5, ahead * (this.aimedAlong ? 0.5 : 0.55)));
     }
     // eyes: exactly where they look; easing would trail a fast turn by several degrees
-    if (!this.camInit || eyes) { this.camPos.copy(pos); this.camTarget.copy(target); this.camInit = true; }
+    if (this.camCut || eyes) { this.camPos.copy(pos); this.camTarget.copy(target); this.camCut = false; }
     this.camPos.lerp(pos, 1 - Math.exp(-dt * 7));
     this.camTarget.lerp(target, 1 - Math.exp(-dt * 9));
     this.camera.position.copy(this.camPos);
@@ -1259,11 +1249,11 @@ export class View3D {
 
   // Frames are drawn only when something changed or the camera is moving.
   private tick = (now: number) => {
-    if (this.disposed) return;
+    if (this.closed) return;
     this.raf = requestAnimationFrame(this.tick);
     const dt = Math.min(0.1, Math.max(0, (now - this.lastTick) / 1000));
     this.lastTick = now;
-    if (!this.built || this.waiting) return;
+    if (this.show.state.kind !== 'ready') return; // while a round's shaders are made, the picture before stays
     let moving = this.fly(dt);
     moving = this.focusStep(dt) || moving;
     moving = this.chase(dt) || moving;
@@ -1285,7 +1275,7 @@ export class View3D {
     if (!S) return null;
     const o = H.layers;
     const r = this.canvas.getBoundingClientRect();
-    const drone = this.camKind === 'drone' && !!this.drone;
+    const rig = this.rig, drone = rig === 'over drone' || rig === 'drone lens';
     const seen: string[] | null = drone ? [] : null;
     const tmp = new THREE.Vector3();
     for (const fig of this.players.values()) {
@@ -1334,27 +1324,27 @@ export class View3D {
     const r = this.canvas.getBoundingClientRect();
     return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   }
-  private onDown = (e: PointerEvent) => { this.downAt = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY }; };
+  private onDown = (e: PointerEvent) => { this.pointer.to(press(e.clientX, e.clientY)); };
   private onMove = (e: PointerEvent) => {
-    const D = this.downAt;
-    if (!D || !e.buttons) return;
-    const dx = e.clientX - D.lx, dy = e.clientY - D.ly;
-    D.lx = e.clientX; D.ly = e.clientY;
-    if (this.camKind === 'orbit') { // look around, as in the game
+    const D = this.pointer.state, rig = this.rig;
+    if (D.kind === 'up') return;
+    if (!e.buttons) { this.pointer.to({ kind: 'up' }); return; } // let go outside the window
+    const dx = e.clientX - D.last.x, dy = e.clientY - D.last.y;
+    this.pointer.to(drag(D, e.clientX, e.clientY));
+    if (rig === 'free') { // look around, as in the game
       this.look.yaw -= dx * 0.004;
       this.look.pitch = THREE.MathUtils.clamp(this.look.pitch - dy * 0.004, -1.55, 1.55);
       this.focus = null;
       this.aimFree();
-    } else if (this.camKind === 'drone' || (this.camKind === 'follow' && this.through)) {
-      if (this.overDrone()) {
-        this.droneOrbit.yaw -= dx * 0.006;
-        this.droneOrbit.pitch = THREE.MathUtils.clamp(this.droneOrbit.pitch + dy * 0.005, -0.15, 1.45);
-      } else {
-        this.droneLook.yaw -= dx * 0.004;
-        this.droneLook.pitch = THREE.MathUtils.clamp(this.droneLook.pitch - dy * 0.004, -1.2, 1.2);
-      }
+    } else if (rig === 'over drone' || rig === 'over their drone') {
+      this.droneOrbit.yaw -= dx * 0.006;
+      this.droneOrbit.pitch = THREE.MathUtils.clamp(this.droneOrbit.pitch + dy * 0.005, -0.15, 1.45);
       this.dirty = true;
-    } else if (this.camKind === 'follow') {
+    } else if (rig === 'drone lens' || rig === 'their camera') {
+      this.droneLook.yaw -= dx * 0.004;
+      this.droneLook.pitch = THREE.MathUtils.clamp(this.droneLook.pitch - dy * 0.004, -1.2, 1.2);
+      this.dirty = true;
+    } else if (rig === 'chase') {
       this.chaseO.yaw -= dx * 0.006;
       this.chaseO.pitch = THREE.MathUtils.clamp(this.chaseO.pitch + dy * 0.005, -1.2, 1.2);
     }
@@ -1379,9 +1369,9 @@ export class View3D {
     this.chaseO.dist = THREE.MathUtils.clamp(this.chaseO.dist * Math.exp(e.deltaY * 0.0012), 1.2, 40);
   };
   private onUp = (e: PointerEvent) => {
-    const D = this.downAt;
-    this.downAt = null;
-    if (!D || Math.hypot(e.clientX - D.x, e.clientY - D.y) > 4) return;
+    const was = this.pointer.state.kind;
+    if (was !== 'up') this.pointer.to({ kind: 'up' });
+    if (was !== 'pressed') return;
     // a click: follow the player under the pointer
     this.ray.setFromCamera(this.ndc(e), this.camera);
     let best: { d: number; name: string } | null = null;
@@ -1394,9 +1384,10 @@ export class View3D {
     if (best) { const f = this.host.state().follow; this.host.setFollow(f === best.name ? null : best.name); }
   };
   private onDbl = (e: MouseEvent) => {
-    if (this.camKind === 'follow' && !this.through) { this.chaseO.yaw = 0; this.chaseO.pitch = 0; this.chaseO.dist = 4.5; return; }
+    const rig = this.rig;
+    if (rig === 'chase') { this.chaseO.yaw = 0; this.chaseO.pitch = 0; this.chaseO.dist = 4.5; return; }
     if (this.camKind === 'drone' || this.camKind === 'follow') { this.droneLook.yaw = 0; this.droneLook.pitch = 0; Object.assign(this.droneOrbit, { yaw: 0, pitch: 0.5, dist: 1.6 }); this.dirty = true; return; }
-    if (this.camKind === 'eyes') return;
+    if (rig === 'eyes' || rig === 'their lens') return;
     this.ray.setFromCamera(this.ndc(e), this.camera);
     const R = this.ray.ray;
     let dist = this.rayLevel(R.origin, R.direction, 1500, null);
@@ -1414,108 +1405,102 @@ export class View3D {
 
   // ---------- the level ----------
 
-  /** Loads the level of the map (desktop: built from the user's game; else one picked from disk earlier). */
-  private async loadLevel(map: string) {
-    const token = ++this.levelToken;
+  /** Loads the level of the map (desktop: built from the user's game; else one picked from disk earlier). `picked`: a
+   * file the user just chose. */
+  private async loadLevel(map: string, picked?: { buf: ArrayBuffer; name: string }) {
+    this.level.to({ kind: 'loading', map });
+    this.levelChanged();
+    // any later load, and closing the view, make this one out of date
+    const mine = this.level.state, gone = () => this.closed || this.level.state !== mine;
     try {
-      const buf = await this.host.level(map);
-      if (token !== this.levelToken || this.mapName !== map || this.disposed) return;
-      if (buf && buf.byteLength) await this.parseModel(buf, map);
-      else {
-        const stored = await storedModel(map);
-        if (stored && token === this.levelToken && this.mapName === map) await this.parseModel(stored, 'stored');
+      let from = picked ?? null;
+      if (!from) {
+        const built = await this.host.level(map);
+        if (gone()) return;
+        const stored = built?.byteLength ? null : await storedModel(map);
+        if (gone()) return;
+        from = built?.byteLength ? { buf: built, name: map } : stored ? { buf: stored, name: 'stored' } : null;
       }
+      if (!from) { this.level.to({ kind: 'missing', map }); return; }
+      await this.parseModel(from.buf, from.name, map, gone);
     } catch (e) {
+      if (gone()) return;
+      console.error(e);
+      this.level.to({ kind: 'failed', map });
       this.host.status(`${(e as Error).message || e}`);
     }
   }
   /** Loads the level again (after the 3D maps were rebuilt). */
   refreshLevel() {
-    if (!this.mapName) return;
-    this.setModel(null);
-    void this.loadLevel(this.mapName);
+    const lv = this.level.state;
+    if (lv.kind !== 'none') void this.loadLevel(lv.map);
   }
   /** A level picked from disk (.glb): shown now and kept in this window's storage for later rounds on the map. */
   async loadModelFile(file: File) {
-    const map = this.mapName;
-    if (!map) return;
-    const buf = await file.arrayBuffer();
-    await this.parseModel(buf, file.name);
-    try { await storeModel(map, buf); } catch { /* storage full: still shown */ }
+    const lv = this.level.state;
+    if (lv.kind === 'none') return;
+    const { map } = lv, buf = await file.arrayBuffer();
+    await this.loadLevel(map, { buf: buf.slice(0), name: file.name });
+    const now = this.level.state;
+    if (now.kind === 'failed' && now.map === map) { void this.loadLevel(map); return; } // not a model: back to the one before
+    if (now.kind === 'shown' && now.level.name === file.name) try { await storeModel(map, buf); } catch { /* storage full: still shown */ }
   }
 
-  private parseModel(buf: ArrayBuffer, name: string): Promise<void> {
-    // spread over many frames (slices.ts), so the screen does not stand still for a second or more
-    const token = this.levelToken, gone = () => this.disposed || token !== this.levelToken;
-    return new Promise((resolve) => {
-      new GLTFLoader().parse(buf, '', async (gltf) => {
-        if (this.disposed) { resolve(); return; }
-        const root = gltf.scene;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const json = (gltf.parser as any)?.json ?? {};
-        const gen = json.asset?.generator || '';
-        if (/heat3d/iu.test(gen)) {
-          // heat3d-r6-maps writes the replay's (x, y, z) as (x, z, y): swap back
-          root.matrixAutoUpdate = false;
-          root.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
-        } else {
-          // r6-maps writes ordinary glTF (Y up): the replay's (x, y, z) as (x, z, -y)
-          root.rotation.x = Math.PI / 2;
-        }
-        const r6 = json.asset?.extras?.r6maps;
-        const pictures = await picturesOf(gltf.parser, r6?.pictures, this.renderer).catch(() => null);
-        let hatches = false;
-        root.traverse((o) => { if (/breakablehatch/u.test(`${o.name}`.toLowerCase().replace(/[^a-z]/gu, ''))) hatches = true; });
-        const hide: THREE.Object3D[] = [], meshes: LevelMesh[] = [];
-        root.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!m.isMesh) return;
-          const part = partOf(o, hatches);
-          if (part === 'decor') { hide.push(o); return; } // paintings, posters, mirrors: they only hide the walls
-          // Destructible floors are steel joists on an untextured plate; the boards over them, where players stand,
-          // are made by the game like a soft wall's plaster. The plate's top lifted 8 cm stands for them (Kafe 3F:
-          // plate 8.71 m, joist tops 8.75 m, feet 8.80 m). glTF is Y up, so up is +y here.
-          if (part === 'plate' && /ground/u.test(o.name.toLowerCase())) o.position.y += PLATE_LIFT;
-          if (m.geometry.index) meshes.push({ m, part, bursts: /breakableobject(\d{6,})/u.exec(`${o.name} ${o.parent?.name}`)?.[1] ?? '' }); // (names without their colons)
-        });
-        for (const o of hide) o.removeFromParent();
-        const panels: Panel[] = r6?.panels || [];
-        root.updateMatrixWorld(true);
-        const made = await spread(this.prepare(root, meshes, panels, pictures, r6?.format ?? 0), gone);
-        root.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); });
-        if (!made) { pictures?.texture?.dispose(); resolve(); return; }
-        const { level, parts } = made;
-        // the graphics driver gets the shaders ready on its own: meanwhile, what rays and floors need
-        const ready = this.lookPass.compile(this.renderer, level, this.camera, this.scene).catch(() => {});
-        const flats = await spread(flatsOf(parts), gone), grid = await spread(this.gridOf(parts, panels), gone);
-        await ready;
-        const objects = new Set<string>((r6?.objects || []).map(String)), inputs: Record<string, Input> = r6?.inputs || {};
-        const sheets = new Map<string, number[]>((r6?.sheets || []).map((x: { entity: string; normal: number[] }) => [String(x.entity), x.normal]));
-        const of = this.builtRound;
-        if (of) await spread(buildCuts({ S: of, hasModel: true, panels: panels.map(plastered), objects, sheets, inputs, fortify: this.fortify.map((f) => f.g) }, this.U), gone);
-        if (gone() || !flats || !grid) { clear(level); pictures?.texture?.dispose(); resolve(); return; }
-        this.cutsFor = of;
-        this.panels = panels;
-        this.objects = objects;
-        this.sheets = sheets;
-        this.inputs = inputs;
-        this.bombs = r6?.bombs || [];
-        const slabs = panels.filter(isSlab).slice(0, 128);
-        slabs.forEach((pn, i) => { this.U.uSlabs.value[2 * i].set(pn.min[0], pn.min[1], pn.min[2], 0); this.U.uSlabs.value[2 * i + 1].set(pn.max[0], pn.max[1], pn.max[2], 0); });
-        this.U.uSlabCount.value = slabs.length;
-        this.parts = parts;
-        this.flats = flats;
-        this.grid = grid;
-        this.through = null; // found again in the new level
-        const S = this.host.state().S;
-        this.levelFloorZ = S ? levelFloors(S, flats, this.floorZ) : null;
-        if (pictures?.texture) level.userData.pictures = pictures.texture;
-        this.setModel({ name, scene: level });
-        this.frame(); // what stood in for the level goes: the round's holes were dark panels over it until the next change
-        (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200)))(() => { if (this.parts === parts) this.fitBarricades(); }, { timeout: 2000 });
-        resolve();
-      }, (err) => { this.host.status(`${(err as unknown as Error).message || err}`); resolve(); });
+  /** Reads a level and shows it, spread over many frames (slices.ts), so the screen does not stand still for a second
+   * or more. */
+  private async parseModel(buf: ArrayBuffer, name: string, map: string, gone: () => boolean): Promise<void> {
+    const gltf = await new GLTFLoader().parseAsync(buf, '');
+    if (gone()) { drop(gltf.scene); return; }
+    const root = gltf.scene;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const json = (gltf.parser as any)?.json ?? {};
+    const gen = json.asset?.generator || '';
+    if (/heat3d/iu.test(gen)) {
+      // heat3d-r6-maps writes the replay's (x, y, z) as (x, z, y): swap back
+      root.matrixAutoUpdate = false;
+      root.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+    } else {
+      // r6-maps writes ordinary glTF (Y up): the replay's (x, y, z) as (x, z, -y)
+      root.rotation.x = Math.PI / 2;
+    }
+    const r6 = json.asset?.extras?.r6maps;
+    const pictures = await picturesOf(gltf.parser, r6?.pictures, this.renderer).catch(() => null);
+    let hatches = false;
+    root.traverse((o) => { if (/breakablehatch/u.test(`${o.name}`.toLowerCase().replace(/[^a-z]/gu, ''))) hatches = true; });
+    const hide: THREE.Object3D[] = [], meshes: LevelMesh[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const part = partOf(o, hatches);
+      if (part === 'decor') { hide.push(o); return; } // paintings, posters, mirrors: they only hide the walls
+      // Destructible floors are steel joists on an untextured plate; the boards over them, where players stand,
+      // are made by the game like a soft wall's plaster. The plate's top lifted 8 cm stands for them (Kafe 3F:
+      // plate 8.71 m, joist tops 8.75 m, feet 8.80 m). glTF is Y up, so up is +y here.
+      if (part === 'plate' && /ground/u.test(o.name.toLowerCase())) o.position.y += PLATE_LIFT;
+      if (m.geometry.index) meshes.push({ m, part, bursts: /breakableobject(\d{6,})/u.exec(`${o.name} ${o.parent?.name}`)?.[1] ?? '' }); // (names without their colons)
     });
+    for (const o of hide) o.removeFromParent();
+    const panels: Panel[] = r6?.panels || [];
+    root.updateMatrixWorld(true);
+    const made = await spread(this.prepare(root, meshes, panels, pictures, r6?.format ?? 0), gone);
+    drop(root);
+    if (!made) { pictures?.texture?.dispose(); return; }
+    const { level, parts } = made;
+    // the graphics driver gets the shaders ready on its own: meanwhile, what rays and floors need
+    const ready = this.lookPass.compile(this.renderer, level, this.camera, this.scene).catch(() => {});
+    const flats = await spread(flatsOf(parts), gone), grid = await spread(this.gridOf(parts, panels), gone);
+    await ready;
+    const objects = new Set<string>((r6?.objects || []).map(String)), inputs: Record<string, Input> = r6?.inputs || {};
+    const sheets = new Map<string, number[]>((r6?.sheets || []).map((x: { entity: string; normal: number[] }) => [String(x.entity), x.normal]));
+    const of = this.round;
+    if (of) await spread(buildCuts({ S: of, hasModel: true, panels: panels.map(plastered), objects, sheets, inputs, fortify: this.fortify.map((f) => f.g) }, this.U), gone);
+    if (gone() || !flats || !grid) { clear(level); pictures?.texture?.dispose(); return; }
+    if (pictures?.texture) level.userData.pictures = pictures.texture;
+    const shown: Level = { name, scene: level, grid, flats, panels, objects, sheets, inputs, bombs: r6?.bombs || [] };
+    this.level.to({ kind: 'shown', map, level: shown });
+    this.levelChanged(of);
+    this.frame(); // what stood in for the level goes: the round's holes were dark panels over it until the next change
+    (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200)))(() => { if (this.model === shown) this.fitBarricades(); }, { timeout: 2000 });
   }
 
   /** The level to draw, from the file's meshes: flat colours, one material per part (the levels carry no normals). */
@@ -1560,12 +1545,17 @@ export class View3D {
     return { level, parts };
   }
 
-  private setModel(m: { name: string; scene: THREE.Object3D } | null) {
-    (this.model?.scene.userData.pictures as THREE.Texture | undefined)?.dispose();
+  /** Fits the scene to the level now on show, or to none. `cutsOf`: the round whose cuts were worked out with it. */
+  private levelChanged(cutsOf: RoundState | null = null) {
+    const m = this.model, S = this.host.state().S;
+    for (const o of this.mapGroup.children) (o.userData.pictures as THREE.Texture | undefined)?.dispose();
     clear(this.mapGroup);
-    if (!m) { this.grid = null; this.through = null; this.parts = null; this.flats = null; this.levelFloorZ = null; this.panels = []; this.objects = new Set(); this.sheets = new Map(); this.inputs = {}; this.bombs = []; this.U.uSlabCount.value = 0; }
-    this.model = m;
     if (m) this.mapGroup.add(m.scene);
+    this.through = null; // found again in the new level
+    this.levelFloorZ = m && S ? levelFloors(S, m.flats, this.floorZ) : null;
+    const slabs = this.panels.filter(isSlab).slice(0, 128);
+    slabs.forEach((pn, i) => { this.U.uSlabs.value[2 * i].set(pn.min[0], pn.min[1], pn.min[2], 0); this.U.uSlabs.value[2 * i + 1].set(pn.max[0], pn.max[1], pn.max[2], 0); });
+    this.U.uSlabCount.value = slabs.length;
     this.bursts = [];
     m?.scene.traverse((obj) => { if (obj.userData.bursts) this.bursts.push({ obj, id: obj.userData.bursts }); });
     this.applyFloors();
@@ -1573,7 +1563,7 @@ export class View3D {
     this.placeBombs();
     this.fitGates();
     this.fitPads();
-    this.rebuildCuts();
+    this.rebuildCuts(cutsOf);
     this.dirty = true;
     this.emitUi(this.droneInfo(null));
   }
@@ -1584,12 +1574,11 @@ export class View3D {
     return buildGrid(parts, panels.length ? [lo, hi] : null);
   }
 
-  private rebuildCuts() {
-    const S = this.builtRound;
+  private rebuildCuts(ready: RoundState | null = null) {
+    const S = this.round;
     if (!S) return;
-    const ready = this.cutsFor === S && !!this.model; // worked out while the level loaded
-    this.cutsFor = null;
-    if (!ready) atOnce(buildCuts({ S, hasModel: !!this.model, panels: this.panels.map(plastered), objects: this.objects, sheets: this.sheets, inputs: this.inputs, fortify: this.fortify.map((f) => f.g) }, this.U));
+    const m = this.model; // (`ready`: worked out while the level loaded)
+    if (ready !== S) atOnce(buildCuts({ S, hasModel: !!m, panels: this.panels.map(plastered), objects: m?.objects ?? new Set(), sheets: m?.sheets ?? new Map(), inputs: m?.inputs ?? {}, fortify: this.fortify.map((f) => f.g) }, this.U));
     this.breakBoards();
     this.dirty = true;
   }
@@ -1611,6 +1600,18 @@ export class View3D {
 }
 
 // ---------- helpers ----------
+
+/** What is read from a level's file (r6-maps). */
+type Level = {
+  name: string; scene: THREE.Object3D; grid: Grid; flats: Flats;
+  panels: Panel[];                 // breakable wall and floor panels
+  objects: Set<string>;            // ids of breakable furniture and decor
+  sheets: Map<string, number[]>;   // the way each surface the game makes faces, by its id (format 16)
+  inputs: Record<string, Input>;   // the game's destruction inputs by id
+  bombs: number[][];               // where the bombs stand, two for each site: position and heading (format 17)
+};
+const NO_PANELS: Panel[] = [];
+const drop = (root: THREE.Object3D) => root.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); });
 
 function clear(group: THREE.Object3D) {
   for (const o of [...group.children]) {

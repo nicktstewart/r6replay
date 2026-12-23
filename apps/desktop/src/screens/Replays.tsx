@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
 import { t } from '../i18n';
-import { dismissLoading, onOpenRequest, openInViewer, takeRequest, useLoading } from '../store/viewer';
+import { dismissFailed, onHandover, openInViewer, takeReady, useHandover } from '../store/viewer';
 import { useViewer, viewer } from '../viewer/session';
 import { Viewer } from '../viewer/Viewer';
 import { useIndex } from '../store/library';
@@ -27,20 +27,22 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
   useViewer();
   useEffect(() => {
     const take = () => {
-      const req = takeRequest();
+      const req = takeReady();
       if (!req) return;
       setPicking(false);
       viewer.open(req.rounds.map((r) => ({ name: r.name, read: async () => r.json })), { select: req.select, at: req.at, follow: req.follow, eyes: req.eyes });
       opened = { title: req.title, at: viewer.opens };
     };
     take();
-    return onOpenRequest(take);
+    return onHandover(take);
   }, []);
-  const loading = useLoading();
+  const coming = useHandover();
   const title = opened && opened.at === viewer.opens ? opened.title : null;
   // the cover stays up from the click until the match's first round is on show: reading its rounds, then (the first
   // time a map opens) drawing its floor plans
-  const cover = loading ?? (viewer.opening ? { title: title ?? t('Opening…'), done: 0, total: 0, error: undefined } : null);
+  const cover = coming.kind !== 'none' ? coming : viewer.stage.state.kind === 'opening' ? { kind: 'opening' as const, title: title ?? t('Opening…') } : null;
+  const doing = !cover || cover.kind === 'failed' ? '' : cover.kind === 'opening' ? viewer.status || t('Opening…')
+    : cover.kind === 'reading' && cover.total ? t('Reading round {d} of {n}…', { d: Math.min(cover.done + 1, cover.total), n: cover.total }) : t('Opening…');
 
   return <div className="report-wrap">
     {WEB ? <p className="maps-note"><span className="muted">{t('The web app shows rounds in 2D.')}</span> <a href={DOWNLOAD_URL} target="_blank" rel="noopener">{t('The desktop app adds 3D, built from your own game install.')}</a></p>
@@ -49,10 +51,10 @@ export function ReplaysScreen({ ctx }: { ctx: Ctx }) {
       <Viewer title={title} />
       {picking && !viewer.S && !cover && <Pick onPick={(space, key, title) => { setPicking(false); void openInViewer(space, key, title, () => ctx.go('replays')); }} onClose={() => setPicking(false)} />}
       {cover && <div className="frame-loading">
-        {cover.error
-          ? <div className="box"><b>{cover.title}</b><span className="warn">{cover.error}</span><button className="ghost" onClick={dismissLoading}>{t('Close')}</button></div>
+        {cover.kind === 'failed'
+          ? <div className="box"><b>{cover.title}</b><span className="warn">{cover.error}</span><button className="ghost" onClick={dismissFailed}>{t('Close')}</button></div>
           : <div className="box"><span className="spinner" /><b>{cover.title}</b>
-            <span className="muted">{loading ? (loading.total ? t('Reading round {d} of {n}…', { d: Math.min(loading.done + 1, loading.total), n: loading.total }) : t('Opening…')) : viewer.status || t('Opening…')}</span></div>}
+            <span className="muted">{doing}</span></div>}
       </div>}
     </div>
   </div>;

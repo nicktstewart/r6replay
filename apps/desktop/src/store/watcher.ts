@@ -12,6 +12,8 @@ import { replayRoots, scanReplays, type RecFile, type ReplayFolder, type Root } 
 import { PARALLEL } from './parser';
 import { addRec, isSkipped, knownRecs, loadIndex, refreshSight, refreshStale, saveIndex } from './library';
 import { watching } from './watching';
+import { Machine } from '../machine';
+import { PLAYED, SCAN, UPKEEP, type PlayedState, type ScanState, type UpkeepState } from '../states';
 
 export const IDLE_MS = 15 * 60_000;
 export const LIVE_MS = 60_000;
@@ -19,57 +21,58 @@ const SETTLE_S = 20;        // a round file untouched this long (and the same si
 const QUIET_S = 25 * 60;    // a match with no new round for this long is over
 
 export type WatchState = {
-  status: 'starting' | 'scanning' | 'adding' | 'waiting' | 'off';
-  live: boolean;            // a match is being played: scanning every minute
-  liveMatch?: string;       // its key, once a round of it is in
-  lastScan?: number; nextScan?: number;
+  scan: ScanState;
+  played: PlayedState;      // while a match is played: scanning every minute
+  upkeep: UpkeepState;
+  lastScan?: number;
   roots: Root[];
-  adding?: { done: number; total: number; name: string };
   added: number;            // rounds added since the app started
   newMatches: string[];     // keys of matches added since the app started
-  error?: string;
-  updating?: { done: number };
 };
 
-let state: WatchState = { status: 'starting', live: false, roots: [], added: 0, newMatches: [] };
+const scan = new Machine<ScanState>('watcher', SCAN, { kind: 'starting' });
+const played = new Machine<PlayedState>('match being played', PLAYED, { kind: 'none' });
+const upkeep = new Machine<UpkeepState>('older rounds', UPKEEP, { kind: 'idle' });
+let state: WatchState = { scan: scan.state, played: played.state, upkeep: upkeep.state, roots: [], added: 0, newMatches: [] };
 const subs = new Set<() => void>();
 const set = (p: Partial<WatchState>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
+scan.subscribe(() => set({ scan: scan.state }));
+played.subscribe(() => set({ played: played.state }));
+upkeep.subscribe(() => set({ upkeep: upkeep.state }));
+/** The folders are being looked through, or are about to be for the first time. */
+export const checking = (w: WatchState) => w.scan.kind !== 'waiting';
 export const useWatch = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state);
 
 const lastSize = new Map<string, number>();
 const overSubs = new Set<(keys: string[]) => void>();
 /** Called with the keys of this computer's matches that finished during this run (for the after-match notification). */
 export function onMatchesOver(f: (keys: string[]) => void) { overSubs.add(f); return () => { overSubs.delete(f); }; }
-let timer: number | null = null;
-let running: Promise<void> | null = null;
-let started = false;
 const startedAt = Date.now();
 
 /** Starts watching (once per app run). */
 export function startWatching() {
-  if (started) return;
-  started = true;
-  void scanNow();
+  if (scan.state.kind === 'starting') void scanNow();
 }
 
 /** Scans now (the Refresh button), then on the schedule. */
 export function scanNow(): Promise<void> {
-  if (running) return running;
-  if (timer !== null) { clearTimeout(timer); timer = null; }
-  running = scan().catch((e) => { console.error(e); set({ error: String((e as Error).message ?? e) }); })
-    .finally(() => {
-      running = null;
-      const wait = state.live ? LIVE_MS : IDLE_MS;
-      set({ status: 'waiting', nextScan: Date.now() + wait, adding: undefined });
-      timer = window.setTimeout(() => { timer = null; void scanNow(); }, wait);
+  const now = scan.state;
+  if (now.kind === 'scanning' || now.kind === 'adding') return now.job;
+  if (now.kind === 'waiting') clearTimeout(now.timer);
+  const job: Promise<void> = Promise.resolve().then(() => lookThrough((done, total) => scan.to({ kind: 'adding', job, done, total })))
+    .then(() => undefined, (e) => { console.error(e); return String((e as Error).message ?? e); })
+    .then((error) => {
+      const timer = window.setTimeout(() => void scanNow(), played.state.kind === 'live' ? LIVE_MS : IDLE_MS);
+      scan.to({ kind: 'waiting', timer, error });
+      void keepUp(); // on its own: it can take minutes, and the next scan must not wait for it
     });
-  return running;
+  scan.to({ kind: 'scanning', job });
+  return job;
 }
 
 const norm = (p: string) => p.toLowerCase().replace(/\//g, '\\');
 
-async function scan() {
-  set({ status: 'scanning', error: undefined });
+async function lookThrough(adding: (done: number, total: number) => void) {
   const roots = await replayRoots();
   set({ roots });
   const folders = await scanReplays();
@@ -94,7 +97,7 @@ async function scan() {
   await pool(todo, async ({ rec, folder }) => {
     const r = await addRec('mine', rec, { fromThisPC: folder.source !== 'added' && folder.source !== 'chosen', save: false });
     done++;
-    set({ status: 'adding', adding: { done, total: todo.length, name: rec.name } });
+    adding(done, todo.length);
     if (r.match) {
       if (!state.newMatches.includes(r.match.key)) set({ newMatches: [...state.newMatches, r.match.key] });
       set({ added: state.added + 1 });
@@ -118,27 +121,26 @@ async function scan() {
   }
   await saveIndex('mine');
   if (finished.length) overSubs.forEach((f) => f(finished));
-  const live = writing || !!liveMatch;
-  set({ live, liveMatch, lastScan: Date.now(), adding: undefined });
-  void upkeep(); // on its own: it can take minutes, and the next scan must not wait for it
+  if (writing || liveMatch) played.to({ kind: 'live', key: liveMatch });
+  else if (played.state.kind === 'live') played.to({ kind: 'none' });
+  set({ lastScan: Date.now() });
 }
 
-let keeping = false;
 /** Between matches, rounds parsed by an older parser, or whose facts are older, are brought up to date. Each takes the
  * screen for about a tenth of a second, which shows as a stutter in a replay: while one is being watched, or a match is
  * played, they wait for a later scan. */
-async function upkeep() {
-  const held = () => state.live || state.status === 'adding' || watching();
-  if (keeping || held()) return;
-  keeping = true;
-  const onRound = () => set({ updating: { done: (state.updating?.done ?? 0) + 1 } });
+async function keepUp() {
+  const held = () => played.state.kind === 'live' || scan.state.kind === 'adding' || watching();
+  if (upkeep.state.kind === 'running' || held()) return;
+  let done = 0;
+  upkeep.to({ kind: 'running', done });
+  const onRound = () => upkeep.to({ kind: 'running', done: ++done });
   try {
     await refreshStale('mine', { max: 150, shouldStop: held, onRound });
     // line of sight and space from the 3D maps, when they are built (about 1.5 s a round)
     await refreshSight('mine', { max: 150, shouldStop: held, onRound });
   } catch (e) { console.warn('bringing rounds up to date failed', e); }
-  keeping = false;
-  set({ updating: undefined });
+  upkeep.to({ kind: 'idle' });
 }
 
 /** Runs `f` on every item, two at a time (one per parser worker). */

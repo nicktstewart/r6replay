@@ -7,6 +7,8 @@
 - Replays are read locally and never uploaded. Do not add telemetry or network calls without an explicit decision.
 - Every screen ships with its Japanese text in `apps/desktop/src/i18n-ja.json` (keys are the English text).
 - Parsing is r6-dissect's job: format work goes there, not here.
-- Check before committing: `corepack pnpm --dir apps/desktop typecheck`, `vite build`, and `cargo check` in
+- Anything that goes through stages is a state machine in `apps/desktop/src/states.ts` ([STATES.md](docs/STATES.md)),
+  not a set of flags.
+- Check before committing: `corepack pnpm --dir apps/desktop typecheck` and `test`, `vite build`, and `cargo check` in
   `apps/desktop/src-tauri`.
 - Keep `docs/` in step with the code: [PLAYSTYLE.md](docs/PLAYSTYLE.md) and [COACHING.md](docs/COACHING.md).

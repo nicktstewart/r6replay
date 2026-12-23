@@ -16,7 +16,7 @@ import { useActivePlayer } from './store/player';
 import { PlayerSwitch } from './PlayerSwitch';
 import { loadIndex, useIndex, useLibraryRev } from './store/library';
 import { adoptRecorders, loadProfiles, useProfiles } from './store/profiles';
-import { onMatchesOver, startWatching, useWatch } from './store/watcher';
+import { checking, onMatchesOver, startWatching, useWatch } from './store/watcher';
 import { Updates } from './Updates';
 import { Palette, SCREENS } from './Palette';
 import { toast, Toasts } from './Toasts';
@@ -84,7 +84,7 @@ export function App() {
   const mine = useIndex('mine');
   const libRev = useLibraryRev();
   useEffect(() => { if (mine) void adoptRecorders(mine); }, [mine, libRev]);
-  const watch = useWatch();
+  const watch = useWatch(), live = watch.played.kind === 'live';
   const people = useProfiles();
   const me = useActivePlayer(people, mine?.matches);
 
@@ -146,10 +146,10 @@ export function App() {
   const active = screen === 'match' ? 'matches' : screen;
   const nav = (id: Screen, label: string, icon: IconName, i: number) => <button key={id} className="nav" aria-current={active === id} onClick={() => go(id)} title={`${t(label)} (Ctrl ${i + 1})`}>
     <Icon name={icon} size={18} /><span>{t(label)}</span>
-    {id === 'matches' && (watch.live || watch.status === 'adding') && <i className="dot run" title={t('A match is being played')} />}
+    {id === 'matches' && (live || watch.scan.kind === 'adding') && <i className="dot run" title={t('A match is being played')} />}
   </button>;
-  const status = watch.live ? t('Match being played') : watch.status === 'adding' && watch.adding ? t('Adding rounds: {done}/{total}', { done: watch.adding.done, total: watch.adding.total })
-    : watch.status === 'scanning' || watch.status === 'starting' ? t('Looking for new replays…') : watch.updating ? t('Updating older rounds: {n} done', { n: watch.updating.done }) : t('Watching your replays');
+  const status = live ? t('Match being played') : watch.scan.kind === 'adding' ? t('Adding rounds: {done}/{total}', { done: watch.scan.done, total: watch.scan.total })
+    : checking(watch) ? t('Looking for new replays…') : watch.upkeep.kind === 'running' ? t('Updating older rounds: {n} done', { n: watch.upkeep.done }) : t('Watching your replays');
 
   const railLabel = rail ? t('Show the sidebar') : t('Fold the sidebar');
 
@@ -164,7 +164,7 @@ export function App() {
       <div className="nav-list">{SCREENS.slice(0, 5).map(([id, label, icon], i) => nav(id, label, icon, i))}</div>
       <div className="side-foot">
         {WEB ? <WebAccess /> : <Updates busy={false} />}
-        <div className={`side-status ${watch.live ? 'live' : ''}`} title={status}><i className={`dot ${watch.live || watch.status === 'adding' ? 'run' : 'ok'}`} /><span className="grow">{status}</span><CheckNow compact /></div>
+        <div className={`side-status ${live ? 'live' : ''}`} title={status}><i className={`dot ${live || watch.scan.kind === 'adding' ? 'run' : 'ok'}`} /><span className="grow">{status}</span><CheckNow compact /></div>
         {me && <PlayerSwitch people={people} current={me} up className="me-chip"><span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span><span className="grow">{me.name}</span></PlayerSwitch>}
         {nav('settings', 'Settings', 'settings', 5)}
       </div>

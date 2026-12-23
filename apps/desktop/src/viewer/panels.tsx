@@ -13,7 +13,7 @@ import {
   type Ev, type Raw, type RoundState,
 } from './model';
 import { LISTEN_MAX, useListen } from './listen';
-import { FEED_KINDS, groupKeys, groupRounds, LAYER_IDS, matchTitle, resultOf, roundLabel, SPEEDS, viewer, type FeedKind, type LayerId } from './session';
+import { FEED_KINDS, groupKeys, groupRounds, LAYER_IDS, matchTitle, resultOf, roundLabel, SPEEDS, summaryOf, viewer, type FeedKind, type LayerId } from './session';
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? t(one, { n }) : t(many, { n }));
 const roleName = (role: string | undefined) => (role === 'Attack' ? t('Attack') : role === 'Defense' ? t('Defence') : role || '');
@@ -110,20 +110,20 @@ export function RoundsBar({ title, statusText, extra }: { title?: string | null;
     </select>}
     {title && <b className="rv-title" title={title}>{title}</b>}
     {many && <div className="rv-round-list">{order.map((i) => {
-      const r = s.rounds[i];
-      const sm = r.summary;
+      const r = s.rounds[i], load = r.load.state;
+      const sm = summaryOf(r);
       const res = resultOf(s, i, order);
       const bump = (k: number) => (res && res.inferred && sm && !sm.inferred && res.team === k ? 1 : 0); // the result the header missed
-      const score = sm && sm.teams.length === 2 ? `${sm.teams[0].score + bump(0)}–${sm.teams[1].score + bump(1)}` : r.status === 'error' ? t('error') : '…';
+      const score = sm && sm.teams.length === 2 ? `${sm.teams[0].score + bump(0)}–${sm.teams[1].score + bump(1)}` : load.kind === 'failed' ? t('error') : '…';
       const title = sm ? `${roundLabel(r)}: ${sm.site}${res && res.role ? ` · ${t('{side} won', { side: roleName(res.role) })}${res.inferred ? ` ${t("(from the next round's score: the recording ended early)")}` : ''}` : ''}` +
         `${sm.how && WIN_LABELS[sm.how] ? ` (${t(WIN_LABELS[sm.how])})` : ''}${res && res.cut ? ` · ${t('the recording ended before the result')}` : ''}`
-        : r.status === 'error' ? r.error ?? '' : `${r.label}: ${t('reading…')}`;
+        : load.kind === 'failed' ? load.error : `${r.label}: ${t('reading…')}`;
       return <button key={i} className={`rv-round win-${res && res.role ? sideOf(res.role) : 'x'} ${res?.inferred ? 'inferred' : ''} ${res?.cut ? 'cut' : ''}`}
         aria-pressed={i === s.current} title={title} onClick={() => void s.selectRound(i)}>
         <span className="rl">{roundLabel(r)}</span><span className="rs">{res && res.cut ? t('cut') : score}</span>
       </button>;
     })}</div>}
-    <span className="rv-status muted" title={statusText}>{title && !viewer.opening ? '' : statusText}</span>
+    <span className="rv-status muted" title={statusText}>{title && viewer.stage.state.kind !== 'opening' ? '' : statusText}</span>
     {extra}
     {many && <button className={`small ${s.statsOpen ? 'primary' : 'ghost'}`} onClick={() => s.setStats(!s.statsOpen)} title={t('Per-player totals and round results')}>{t('Match stats')}</button>}
   </nav>;
@@ -132,15 +132,15 @@ export function RoundsBar({ title, statusText, extra }: { title?: string | null;
 export function MatchStats() {
   const s = viewer;
   const order = groupRounds(s);
-  const rounds = order.map((i) => s.rounds[i]).filter((r) => r.summary);
+  const rounds = order.map((i) => s.rounds[i]).map(summaryOf).filter((x) => !!x);
   const close = <button className="icon-btn" onClick={() => s.setStats(false)} aria-label={t('Close')}><Icon name="x" size={16} /></button>;
   if (!rounds.length) return <div className="rv-stats"><div className="rv-stats-head"><b>{t('Match stats')}</b><span className="grow" />{close}</div><p className="muted">{t('No round read yet.')}</p></div>;
-  const last = rounds[rounds.length - 1].summary!;
+  const last = rounds[rounds.length - 1];
   const teamNames = last.teams.map((x) => teamName(x.name));
   type Agg = { name: string; team: number; ops: string[]; rounds: number; kills: number; deaths: number; assists: number; hs: number; ek: number; ed: number; kost: number };
   const agg = new Map<string, Agg>();
   for (const r of rounds) {
-    for (const p of r.summary!.players) {
+    for (const p of r.players) {
       const a = agg.get(p.name) || { name: p.name, team: p.team, ops: [], rounds: 0, kills: 0, deaths: 0, assists: 0, hs: 0, ek: 0, ed: 0, kost: 0 };
       a.rounds++; a.kills += p.kills; a.deaths += p.deaths; a.assists += p.assists; a.hs += p.hs;
       a.ek += p.entryKill ? 1 : 0; a.ed += p.entryDeath ? 1 : 0; a.kost += p.kost ? 1 : 0; a.team = p.team;
@@ -181,9 +181,9 @@ export function MatchStats() {
       <thead><tr><th>{t('Round')}</th><th>{t('Winner')}</th><th>{t('How')}</th><th>{t('Site')}</th><th>{t('Opening kill')}</th></tr></thead>
       <tbody>{order.map((i) => {
         const r = s.rounds[i];
-        if (!r.summary) return null;
         const res = resultOf(s, i, order) || { team: -1 };
-        const sm = r.summary;
+        const sm = summaryOf(r);
+        if (!sm) return null;
         return <tr key={i} className="rv-ms-row" onClick={() => { s.setStats(false); void s.selectRound(i); }}>
           <td>{roundLabel(r)}</td>
           <td>{res.team >= 0 ? <><span className={`side-${sideOf(res.role)}`}>{teamName(sm.teams[res.team].name)} ({roleName(res.role)})</span>{res.inferred ? <span className="muted" title={t("The recording ended early; from the next round's score")}> {t('inferred')}</span> : null}</>

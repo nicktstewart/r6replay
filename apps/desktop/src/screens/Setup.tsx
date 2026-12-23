@@ -5,7 +5,7 @@ import type { Ctx } from '../App';
 import { t } from '../i18n';
 import { useIndex } from '../store/library';
 import { mergePeople, savePerson, useProfiles } from '../store/profiles';
-import { useWatch } from '../store/watcher';
+import { checking, useWatch } from '../store/watcher';
 import { BackgroundOptions, WebNote } from './Settings';
 import { WEB } from '../platform';
 import { FolderButtons } from '../FolderButtons';
@@ -38,7 +38,7 @@ export function Setup({ ctx }: { ctx: Ctx }) {
   const found = people.map((p) => ({ p, n: p.accounts.reduce((s, a) => s + (counts.get(a) ?? 0), 0) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
   const chosen = picked ?? found.filter((x) => x.p.me).map((x) => x.p.id);
   const folders = w.roots.filter((r) => r.exists);
-  const scanning = w.status === 'scanning' || w.status === 'adding' || w.status === 'starting';
+  const scanning = checking(w);
 
   async function finish() {
     const [first, ...rest] = chosen;
@@ -62,7 +62,7 @@ export function Setup({ ctx }: { ctx: Ctx }) {
         <h2>{t('Your replay folder')}</h2>
         {folders.length ? <ul className="paths">{folders.map((r) => <li key={r.path}><code>{r.path}</code></li>)}</ul>
           : !WEB && <p>{t('No Siege install found.')}</p>}
-        <p className="muted small">{scanning ? (w.adding ? t('Reading your matches: {done}/{total} rounds', { done: w.adding.done, total: w.adding.total }) : t('Looking for replays…'))
+        <p className="muted small">{scanning ? (w.scan.kind === 'adding' ? t('Reading your matches: {done}/{total} rounds', { done: w.scan.done, total: w.scan.total }) : t('Looking for replays…'))
           : t('{n} matches found.', { n: mine?.matches.length ?? 0 })} {t('Turn on “Match Replay” in Siege’s settings (Options → General) if it is off.')}</p>
         <FolderButtons quiet={folders.length > 0} />
       </li>

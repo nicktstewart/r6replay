@@ -27,9 +27,8 @@ const lowpass = (hz: number, rate: number) => { let y = 0; const k = 1 - Math.ex
 class Listen {
   on = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
   volume = (() => { try { const v = Number(localStorage.getItem(VOL) ?? 0.7); return v >= 0 && v <= 1 ? v : 0.7; } catch { return 0.7; } })();
-  private ctx: AudioContext | null = null;
-  private out: GainNode | null = null;
-  private bank: Record<string, AudioBuffer> = {};
+  /** The sound output, made the first time it is needed. */
+  private audio: { ctx: AudioContext; out: GainNode; bank: Record<string, AudioBuffer> } | null = null;
   private last = NaN;
   private live = 0;
   private subs = new Set<() => void>();
@@ -49,29 +48,30 @@ class Listen {
   }
   setVolume(v: number) {
     this.volume = v;
-    if (this.out) this.out.gain.value = v;
+    if (this.audio) this.audio.out.gain.value = v;
     try { localStorage.setItem(VOL, String(v)); } catch { /* private mode */ }
     this.emit();
   }
 
   private start() {
-    if (this.ctx) { void this.ctx.resume(); return; }
-    const ctx = this.ctx = new AudioContext({ latencyHint: 'interactive' }), r = ctx.sampleRate;
+    if (this.audio) { void this.audio.ctx.resume(); return this.audio; }
+    const ctx = new AudioContext({ latencyHint: 'interactive' }), r = ctx.sampleRate;
     // a burst next to the ear must not clip
     const limit = ctx.createDynamicsCompressor();
     limit.threshold.value = -14; limit.ratio.value = 8; limit.attack.value = 0.002; limit.release.value = 0.12;
-    this.out = ctx.createGain();
-    this.out.gain.value = this.volume;
-    this.out.connect(limit).connect(ctx.destination);
+    const out = ctx.createGain();
+    out.gain.value = this.volume;
+    out.connect(limit).connect(ctx.destination);
     // the head model loads on first use: ask for it now, so the first sound already has a direction
     new PannerNode(ctx, { panningModel: 'HRTF' }).connect(ctx.destination);
     const step = (hz: number, body: number, len: number) => { const a = lowpass(hz, r), b = lowpass(110, r); return make(ctx, len, (t, n) => (a(n) * (1 - body) + b(n) * 4 * body) * Math.exp(-t * (5 / len)) * Math.min(1, t * 700)); };
-    this.bank = {
+    const bank = {
       soft: step(420, 0.6, 0.11), hard: step(1500, 0.4, 0.1), wood: step(800, 0.65, 0.13), metal: step(3200, 0.25, 0.16),
       gun: (() => { const a = lowpass(5200, r), b = lowpass(190, r); return make(ctx, 0.34, (t, n) => a(n) * Math.exp(-t * 34) + b(n) * 3.2 * Math.exp(-t * 15)); })(),
       blast: (() => { const a = lowpass(900, r), b = lowpass(80, r); return make(ctx, 1.4, (t, n) => a(n) * Math.exp(-t * 6) + b(n) * 7 * Math.exp(-t * 3)); })(),
       break: (() => { const a = lowpass(2600, r); return make(ctx, 0.45, (t, n) => a(n) * [0, 0.05, 0.11, 0.2, 0.26].reduce((s, x) => s + (t >= x ? Math.exp(-(t - x) * 55) : 0), 0)); })(),
     };
+    return this.audio = { ctx, out, bank };
   }
 
   /** Called on every change of the viewer: plays what happened since the last one. */
@@ -79,21 +79,21 @@ class Listen {
     const S = viewer.S, t = viewer.t, from = this.last;
     this.last = t;
     // the player's own recording has the real sound
-    if (!this.on || !S || !viewer.playing || viewer.speed > LISTEN_MAX || (recordings.shown && recordings.state.rec && recordings.volume > 0)) return;
+    if (!this.on || !S || !viewer.playing || viewer.speed > LISTEN_MAX || (recordings.shown && recordings.rec && recordings.volume > 0)) return;
     if (!(t > from && t - from < 0.5)) return; // a jump, not playback
-    this.start();
+    const audio = this.start();
     const ear = earOf(S, viewer.follow, t);
-    if (!ear || !this.ctx) return;
+    if (!ear) return;
     for (let i = firstAfter(S.sounds, from + 1e-6); i < S.sounds.length && S.sounds[i].t <= t; i++) {
       const q = S.sounds[i], l = loudness(ear, q);
-      if (l && this.live < 28) this.play(q, l, ear, q.player === viewer.follow && !ear.away);
+      if (l && this.live < 28) this.play(audio, q, l, ear, q.player === viewer.follow && !ear.away);
     }
   };
 
-  private play(q: Sound, l: { near: number; dist: number; other: boolean }, ear: { x: number; y: number; z: number; yaw: number }, own: boolean) {
-    const ctx = this.ctx!, s = ctx.createBufferSource(), g = ctx.createGain();
+  private play({ ctx, out, bank }: { ctx: AudioContext; out: GainNode; bank: Record<string, AudioBuffer> }, q: Sound, l: { near: number; dist: number; other: boolean }, ear: { x: number; y: number; z: number; yaw: number }, own: boolean) {
+    const s = ctx.createBufferSource(), g = ctx.createGain();
     const step = q.kind === 'sprint' || q.kind === 'walk';
-    s.buffer = this.bank[!step ? q.kind : /metal/u.test(q.surface) ? 'metal' : /wood/u.test(q.surface) ? 'wood' : /carpet|grass|dirt|gravel|sand|snow/u.test(q.surface) ? 'soft' : 'hard'];
+    s.buffer = bank[!step ? q.kind : /metal/u.test(q.surface) ? 'metal' : /wood/u.test(q.surface) ? 'wood' : /carpet|grass|dirt|gravel|sand|snow/u.test(q.surface) ? 'soft' : 'hard'];
     // guns differ a little by name, and no two steps are quite the same
     let h = 0;
     for (const c of q.weapon) h = (h * 31 + c.charCodeAt(0)) % 997;
@@ -109,7 +109,7 @@ class Listen {
       const p = new PannerNode(ctx, { panningModel: 'HRTF', rolloffFactor: 0, positionX: right, positionY: q.pos.z - ear.z, positionZ: -ahead });
       node = node.connect(p);
     }
-    node.connect(this.out!);
+    node.connect(out);
     this.live++;
     s.onended = () => { this.live--; node.disconnect(); };
     s.start();

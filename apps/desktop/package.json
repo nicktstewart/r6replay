@@ -1,12 +1,13 @@
 {
   "name": "@r6replay/desktop",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node scripts/copy-parser.mjs && vite",
     "build": "node scripts/copy-parser.mjs && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "test": "node --test scripts/states.test.mjs",
     "tauri": "tauri",
     "tier1-pack": "node scripts/build-tier1-pack.mjs",
     "msix": "node scripts/build-msix.mjs"

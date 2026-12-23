@@ -4,6 +4,8 @@
 // Ported from r6-dissect's viewer/viewer.js (MIT, nicktstewart; see NOTICE.md).
 import { useSyncExternalStore } from 'react';
 import { t as tr } from '../i18n';
+import { Machine } from '../machine';
+import { FRAMING, LOAD, PLAY, STAGE, type FramingState, type LoadState, type PlayState, type StageState } from '../states';
 import { parseRec } from '../store/parser';
 import { mapName } from '../mapNames';
 import { WEB } from '../platform';
@@ -14,8 +16,10 @@ import { buildRound, cleanName, recorderName, sampleAt, summarize, type RoundSta
 export type Source = { name: string; read: () => Promise<string> };
 type RoundFile = {
   name: string; number: number | null; prefix: string; label: string; read: () => Promise<string>;
-  status: 'queued' | 'parsing' | 'done' | 'error'; json: string | null; summary: Summary | null; error?: string; promise?: Promise<void>;
+  load: Machine<LoadState>;
 };
+/** What a round's file says about it, once it was read. */
+export const summaryOf = (r: RoundFile): Summary | null => (r.load.state.kind === 'done' ? r.load.state.summary : null);
 
 export const LAYER_IDS = ['trails', 'aim', 'names', 'others', 'killLines', 'shots', 'effects', 'sounds', 'pings', 'gadgets', 'outlines', 'fortify', 'bullets', 'blood', 'heatmap'] as const;
 export type LayerId = typeof LAYER_IDS[number];
@@ -47,12 +51,14 @@ const LEAD_S = 3;
 class Session {
   rounds: RoundFile[] = [];
   current = -1;
-  private token = 0;
   group: string | null = null;
+  /** What is on show; the Replays screen keeps its loading cover up while it is `opening`. */
+  readonly stage = new Machine<StageState>('viewer', STAGE, { kind: 'empty' });
   /** The round shown, with its floors. */
-  S: RoundState | null = null;
+  get S(): RoundState | null { const s = this.stage.state; return s.kind === 'shown' || s.kind === 'switching' ? s.S : null; }
   t = 0;
-  playing = false;
+  private readonly play = new Machine<PlayState>('playback', PLAY, { kind: 'paused' });
+  get playing() { return this.play.state.kind === 'playing'; }
   speed = (() => { try { const v = Number(localStorage.getItem(SPEED_KEY)); return SPEEDS.includes(v) ? v : 4; } catch { return 4; } })();
   follow: string | null = null;
   /** The player the first round of the match being opened should follow, and whether through their eyes. */
@@ -62,16 +68,14 @@ class Session {
   /** The player whose game recorded the round shown (followed by default in 3D). */
   recorder: string | null = null;
   floor = 0;
-  /** True from open() until its first round is on show: the Replays screen keeps its loading cover up. */
-  opening = false;
   /** Counts rounds put on show: the 3D view starts each one following the recording player. */
   shows = 0;
-  /** 2D pan and zoom: image px to CSS px. fit asks the map to fit the floor on its next draw. */
-  view = { scale: 1, x: 0, y: 0, fit: true };
-  /** The player has not panned or zoomed: the map keeps fitting when its box changes size. */
-  autoFit = true;
+  /** 2D pan and zoom: image px to CSS px. */
+  view = { scale: 1, x: 0, y: 0 };
+  readonly framing = new Machine<FramingState>('2D map', FRAMING, { kind: 'fit' });
+  /** Fits the floor in the 2D map at its next draw. */
+  fit() { this.framing.to({ kind: 'fit' }); }
   status = '';
-  error = '';
   layers: Layers = (() => {
     const l = stored(LAYER_KEY, LAYER_DEFAULTS);
     // reinforcements were grey squares, off at first; drawn as walls they are part of the setup, so they come on once
@@ -98,77 +102,83 @@ class Session {
   open(sources: Source[], opts: { select?: string; at?: number; follow?: string; eyes?: boolean } = {}) {
     const rounds: RoundFile[] = sources
       .filter((f) => /\.(rec|json)$/iu.test(f.name))
-      .map((f) => ({ name: f.name, read: f.read, number: roundNumberOf(f.name), prefix: f.name.replace(/-R\d+\.(rec|json)$/iu, ''), label: '', status: 'queued' as const, json: null, summary: null }))
+      .map((f) => ({ name: f.name, read: f.read, number: roundNumberOf(f.name), prefix: f.name.replace(/-R\d+\.(rec|json)$/iu, ''), label: '', load: new Machine<LoadState>(f.name, LOAD, { kind: 'queued' }) }))
       .sort((a, b) => a.prefix.localeCompare(b.prefix) || (a.number ?? 1e9) - (b.number ?? 1e9) || a.name.localeCompare(b.name));
     if (!rounds.length) {
       this.setStatus(tr('No .rec or .json files there. Open a round replay, several rounds, or a match folder.'));
       return;
     }
     rounds.forEach((r, i) => { r.label = r.number != null ? `R${r.number}` : `#${i + 1}`; });
-    const token = ++this.token;
     this.opens++;
     this.rounds = rounds;
     this.current = -1;
     // the match shown before goes at once, so it is never mistaken for the one opening
     this.pause();
-    this.S = null;
+    this.stage.to({ kind: 'opening' });
     this.follow = null;
     this.recorder = null;
     this.want = opts.follow ? { name: opts.follow, eyes: !!opts.eyes } : null;
-    this.opening = true;
     this.group = groupKey(this, rounds[0]);
     this.statsOpen = false;
-    this.error = '';
     this.setStatus(rounds.length > 1 ? tr('Reading {n} rounds…', { n: rounds.length }) : tr('Reading {name}…', { name: rounds[0].name }));
     // rounds queue in order, so the first one is ready first; the rest fill the round strip as they finish
-    for (const r of rounds) void this.loadRound(r, token);
+    for (const r of rounds) void this.loadRound(r);
     const want = opts.select ? Math.max(0, rounds.findIndex((r) => r.name === opts.select)) : 0;
     void this.selectRound(want).then(() => {
-      if (token === this.token && opts.at !== undefined && Number.isFinite(opts.at) && this.S) this.seek(opts.at - LEAD_S);
+      if (rounds === this.rounds && opts.at !== undefined && Number.isFinite(opts.at) && this.S) this.seek(opts.at - LEAD_S);
     });
   }
 
-  private loadRound(r: RoundFile, token: number): Promise<void> {
-    if (r.promise) return r.promise;
-    r.promise = (async () => {
+  private loadRound(r: RoundFile): Promise<void> {
+    const now = r.load.state, rounds = this.rounds;
+    if (now.kind === 'reading') return now.job;
+    if (now.kind !== 'queued') return Promise.resolve();
+    const job = Promise.resolve().then(async () => {
+      let next: LoadState;
       try {
-        if (/\.rec$/iu.test(r.name)) { r.status = 'parsing'; this.emit(); }
-        r.json = await r.read();
-        if (token !== this.token) return;
-        r.summary = summarize(JSON.parse(r.json));
-        r.status = 'done';
+        const json = await r.read();
+        if (rounds !== this.rounds) return; // another match was opened
+        next = { kind: 'done', json, summary: summarize(JSON.parse(json)) };
       } catch (err) {
-        if (token !== this.token) return;
         console.error(err);
-        r.status = 'error';
-        r.error = (err as Error).message || String(err);
+        next = { kind: 'failed', error: (err as Error).message || String(err) };
       }
+      if (rounds !== this.rounds) return;
+      r.load.to(next);
       this.updateMatchStatus();
       this.emit();
-    })();
-    return r.promise;
+    });
+    r.load.to({ kind: 'reading', job });
+    return job;
   }
 
   async selectRound(i: number) {
     const r = this.rounds[i];
     if (!r) return;
+    const before = this.rounds.findIndex((x) => x.name === this.S?.name);
     this.current = i;
     this.group = groupKey(this, r);
-    this.playing = false;
+    this.pause();
+    this.stage.to(this.S ? { kind: 'switching', S: this.S } : { kind: 'opening' });
+    // later calls (another round, another match) put a state of their own there: this one is then out of date
+    const mine = this.stage.state, stale = () => this.stage.state !== mine;
+    const failed = (error: string) => {
+      this.stage.to(mine.kind === 'switching' ? { kind: 'shown', S: mine.S } : { kind: 'failed' });
+      if (mine.kind === 'switching' && before >= 0) this.current = before; // the round that is still on show
+      this.setStatus(tr('Could not open {name}: {error}', { name: r.name, error }));
+    };
     this.emit();
-    const token = this.token;
-    if (r.status !== 'done') this.setStatus(tr('Reading {name}…', { name: r.name }));
-    await this.loadRound(r, token);
-    if (token !== this.token || this.current !== i) return;
-    if (r.status === 'error') { this.opening = false; this.setStatus(tr('Could not open {name}: {error}', { name: r.name, error: r.error ?? '' })); return; }
+    if (r.load.state.kind !== 'done') this.setStatus(tr('Reading {name}…', { name: r.name }));
+    await this.loadRound(r);
+    if (stale()) return;
+    const load = r.load.state;
+    if (load.kind !== 'done') { failed(load.kind === 'failed' ? load.error : ''); return; }
     try {
-      await this.show(JSON.parse(r.json!), r.name, token);
+      await this.show(JSON.parse(load.json), r.name, stale);
       this.updateMatchStatus();
     } catch (err) {
       console.error(err);
-      if (token !== this.token) return;
-      this.opening = false;
-      this.setStatus(tr('Could not open {name}: {error}', { name: r.name, error: (err as Error).message || String(err) }));
+      if (!stale()) failed((err as Error).message || String(err));
     }
   }
 
@@ -180,16 +190,15 @@ class Session {
 
   /** Puts a round on show. Each round starts at the action phase: in 3D following the player who recorded it, in 2D
    * on the objective's floor. */
-  private async show(raw: unknown, name: string, token = this.token) {
+  private async show(raw: unknown, name: string, stale: () => boolean) {
     const S = buildRound(raw, name);
     const prev = this.S;
     // a map's floor plans are drawn from its 3D level the first time it opens (a few seconds)
     if (!WEB && !hasPlans(S.mapName)) this.setStatus(tr('Drawing the floor plans: the first time this map opens…'));
     await loadFloors(S, prev);
-    if (token !== this.token) return;
+    if (stale()) return;
     const sameMap = !!prev && prev.mapName === S.mapName;
-    this.S = S;
-    this.opening = false;
+    this.stage.to({ kind: 'shown', S });
     this.t = Math.max(S.tMin, Math.min(0, S.tMax)); // the start of the action phase
     this.recorder = recorderName(S);
     const want = this.want && S.byName.has(this.want.name) ? this.want : null;
@@ -199,7 +208,7 @@ class Session {
     const at = this.follow ? sampleAt(S.byName.get(this.follow)!, this.t) : null;
     this.floor = at && !at.dead ? floorOf(S, at.z) : objectiveFloor(S, this.t);
     this.shows++;
-    if (!sameMap) this.view.fit = true; // keep the zoom between rounds of one match
+    if (!sameMap) this.fit(); // keep the zoom between rounds of one match
     this.roundRev++;
     const round = S.round;
     const tdm = round.matchType && round.matchType.name === 'TeamDeathmatch';
@@ -215,14 +224,13 @@ class Session {
     const S = this.S;
     if (!S || S.planSource === 'grid') return;
     setPlanPick(NEXT_PLAN[S.planSource]);
-    const [at, floor, follow] = [this.t, this.floor, this.follow];
     const S2 = buildRound(S.round, S.name);
     await loadFloors(S2, null);
-    this.S = S2;
-    this.floor = floor < S2.floors.length ? floor : busiestFloor(S2, at);
-    this.follow = follow;
-    this.t = at;
-    this.view.fit = true;
+    const now = this.stage.state;
+    if (now.kind !== 'shown' || now.S !== S) return; // another round by now: it gets the new kind when it opens
+    this.stage.to({ kind: 'shown', S: S2 });
+    if (this.floor >= S2.floors.length) this.floor = busiestFloor(S2, this.t);
+    this.fit();
     this.roundRev++;
     this.emit();
   }
@@ -230,10 +238,10 @@ class Session {
   async reloadFloors() {
     const S = this.S;
     if (!S) return;
-    const floor = this.floor;
     S.heat = null;
     await loadFloors(S, null);
-    this.floor = Math.min(floor, S.floors.length - 1);
+    if (this.S !== S) return;
+    this.floor = Math.min(this.floor, S.floors.length - 1);
     this.roundRev++;
     this.emit();
   }
@@ -241,7 +249,7 @@ class Session {
   private updateMatchStatus() {
     const S = this.S;
     if (this.rounds.length < 2 || !S) return;
-    const done = this.rounds.filter((r) => r.status === 'done' || r.status === 'error').length;
+    const done = this.rounds.filter((r) => r.load.state.kind === 'done' || r.load.state.kind === 'failed').length;
     const r = this.rounds[this.current];
     if (!r) return;
     const order = groupRounds(this);
@@ -265,34 +273,34 @@ class Session {
   /** Another clock to play by: the video beside the map. Gives the round time it is at, 'wait' while it is getting there,
    * or null when it has nothing to show. */
   lead: (() => number | 'wait' | null) | null = null;
-  private waited = 0;
-  private last = 0;
-  private raf = 0;
   private tick = (now: number) => {
-    this.raf = 0;
-    if (!this.playing || !this.S) return;
-    const dt = this.last ? Math.min(1, (now - this.last) / 1000) : 0;
-    this.last = now;
+    const p = this.play.state, S = this.S;
+    if (p.kind !== 'playing') return;
+    if (!S) { this.pause(); return; }
+    const dt = p.last === null ? 0 : Math.min(1, (now - p.last) / 1000);
+    p.last = now;
+    p.raf = requestAnimationFrame(this.tick);
     const lead = this.lead?.() ?? null;
-    if (lead === 'wait' && (this.waited += dt) < 2) { this.raf = requestAnimationFrame(this.tick); return; }
-    if (lead !== 'wait') this.waited = 0;
+    if (lead === 'wait' && (p.waited += dt) < 2) return;
+    if (lead !== 'wait') p.waited = 0;
     // a video's clock can stand still for a frame, never go back
     this.seek(typeof lead === 'number' && Math.abs(lead - this.t) < 1 ? Math.max(this.t, lead) : this.t + dt * this.speed);
-    if (this.t >= this.S.tMax) { this.togglePlay(false); return; }
-    this.raf = requestAnimationFrame(this.tick);
+    if (this.t >= S.tMax) this.pause();
   };
   togglePlay(on = !this.playing) {
-    const S = this.S;
-    if (!S) return;
-    if (on && this.t >= S.tMax) this.t = S.tMin;
-    this.playing = on;
-    this.last = 0;
-    if (on && !this.raf) this.raf = requestAnimationFrame(this.tick);
+    const S = this.S, p = this.play.state;
+    if (!on) {
+      if (p.kind === 'playing') { cancelAnimationFrame(p.raf); this.play.to({ kind: 'paused' }); this.emit(); }
+      return;
+    }
+    if (!S || p.kind === 'playing') return;
+    if (this.t >= S.tMax) this.t = S.tMin;
+    this.play.to({ kind: 'playing', raf: requestAnimationFrame(this.tick), last: null, waited: 0 });
     this.emit();
   }
   setSpeed(v: number, once = false) { this.speed = v; if (!once) keep(SPEED_KEY, String(v)); this.emit(); }
   /** Stops playback when the viewer is not on screen. */
-  pause() { if (this.playing) this.togglePlay(false); }
+  pause() { this.togglePlay(false); }
 
   setFloor(i: number) {
     if (!this.S || i < 0 || i >= this.S.floors.length || i === this.floor) return;
@@ -337,15 +345,16 @@ function roundNumberOf(name: string): number | null {
 // Rounds group into matches by the header's match ID: a client that reconnects saves the rest of a match in new
 // folders, so one match can span several Match-… prefixes (r6-dissect docs/format/header.md).
 export function groupKey(s: Session, r: RoundFile): string {
-  if (r.summary && r.summary.matchID) return r.summary.matchID;
-  const sib = s.rounds.find((o) => o.prefix === r.prefix && o.summary && o.summary.matchID);
-  return sib ? sib.summary!.matchID : r.prefix;
+  const own = summaryOf(r)?.matchID;
+  if (own) return own;
+  const sib = s.rounds.find((o) => o.prefix === r.prefix && summaryOf(o)?.matchID);
+  return (sib && summaryOf(sib)?.matchID) || r.prefix;
 }
 
 /** The indexes of a match's rounds in round order. */
 export function groupRounds(s: Session, key = s.group): number[] {
   const idx = s.rounds.map((_, i) => i).filter((i) => groupKey(s, s.rounds[i]) === key);
-  const num = (i: number) => { const r = s.rounds[i]; return r.summary && r.summary.number != null ? r.summary.number : (r.number ?? 1) - 1; };
+  const num = (i: number) => { const r = s.rounds[i]; return summaryOf(r)?.number ?? (r.number ?? 1) - 1; };
   return idx.sort((a, b) => num(a) - num(b) || a - b);
 }
 
@@ -358,12 +367,12 @@ export function groupKeys(s: Session): string[] {
 export type Result = { team: number; role?: string; inferred?: boolean; how?: string | null; cut?: boolean };
 /** A round's winner, inferred from the next round's starting scores when the recording ended before the result. */
 export function resultOf(s: Session, i: number, order: number[]): Result | null {
-  const sm = s.rounds[i].summary;
+  const sm = summaryOf(s.rounds[i]);
   if (!sm) return null;
   const w = sm.teams.findIndex((t) => t.won);
   if (w >= 0) return { team: w, role: sm.teams[w].role, inferred: sm.inferred, how: sm.how };
   const next = s.rounds[order[order.indexOf(i) + 1]];
-  const n = next && next.summary;
+  const n = next && summaryOf(next);
   if (n && n.teams.length === 2 && sm.teams.length === 2) {
     for (let k = 0; k < 2; k++) {
       if (n.teams[k].start === sm.teams[k].score + 1 && n.teams[1 - k].start === sm.teams[1 - k].score) return { team: k, role: sm.teams[k].role, inferred: true };
@@ -373,16 +382,17 @@ export function resultOf(s: Session, i: number, order: number[]): Result | null 
 }
 
 export function roundLabel(r: RoundFile): string {
-  return r.summary && r.summary.number != null ? `R${r.summary.number + 1}` : r.label;
+  const n = summaryOf(r)?.number;
+  return n != null ? `R${n + 1}` : r.label;
 }
 
 export function matchTitle(s: Session, key: string): string {
   const rs = s.rounds.filter((r) => groupKey(s, r) === key);
-  const sm = (rs.find((r) => r.summary) || { summary: null }).summary;
+  const sums = rs.map(summaryOf).filter((x) => !!x), sm = sums[0];
   const when = (rs[0].prefix.match(/(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})/u) || []).slice(1);
   const order = groupRounds(s, key);
-  const last = order.map((i) => s.rounds[i]).reverse().find((r) => r.summary);
-  const score = last && last.summary!.teams.length === 2 ? ` ${last.summary!.teams[0].score}–${last.summary!.teams[1].score}` : '';
+  const last = order.map((i) => summaryOf(s.rounds[i])).filter((x) => !!x).pop();
+  const score = last?.teams.length === 2 ? ` ${last.teams[0].score}–${last.teams[1].score}` : '';
   return `${when.length ? `${when[0]} ${when[1]}:${when[2]}` : rs[0].prefix} · ${sm ? `${sm.map} · ${sm.matchType}` : tr('reading…')}${score} · ${tr('{n} rounds', { n: rs.length })}`;
 }
 

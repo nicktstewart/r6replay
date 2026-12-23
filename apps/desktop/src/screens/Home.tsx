@@ -118,8 +118,8 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
 
 export function WatchLine({ w }: { w: ReturnType<typeof useWatch> }) {
   return <p className="watchline">
-    <span className={`dot ${w.live ? 'run' : 'ok'}`} />
-    {w.live ? t('A match is being played: it is added round by round.') : w.status === 'adding' && w.adding ? t('Adding rounds: {done}/{total}', { done: w.adding.done, total: w.adding.total }) : t('Watching your replay folders')}
+    <span className={`dot ${w.played.kind === 'live' ? 'run' : 'ok'}`} />
+    {w.played.kind === 'live' ? t('A match is being played: it is added round by round.') : w.scan.kind === 'adding' ? t('Adding rounds: {done}/{total}', { done: w.scan.done, total: w.scan.total }) : t('Watching your replay folders')}
     <CheckNow />
   </p>;
 }

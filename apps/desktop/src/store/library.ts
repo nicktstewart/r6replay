@@ -4,6 +4,8 @@
 // Each space has a gzipped index (<space>/index.json.gz) of its matches and rounds with every round's facts, and one
 // gzipped round export per stored round (<space>/<match key>/R<nn>.json.gz). Opening a match reads those exports;
 // the .rec is parsed again only when the round was parsed by an older parser and its .rec is still there.
+import { Machine } from '../machine';
+import { SIGHT, STORED, type IndexState, type SightState } from '../states';
 import { useSyncExternalStore } from 'react';
 import { FACTS_VERSION, isRound, matchOver, roundFacts, withSight, type RoundFacts } from './facts';
 import { gunzip, gzip, readJsonGz, readRec, sightRound, sightVersion, storeRead, storeRemove, storeWrite, writeJsonGz, type RecFile } from './io';
@@ -32,28 +34,22 @@ const empty = (): Index => ({ v: 1, matches: [], skipped: {} });
 
 // ------------------------------------------------------------------ the indexes, shared by every screen
 
-const state: { indexes: Record<Space, Index | null>; loading: Partial<Record<Space, Promise<Index>>>; rev: number } = {
-  indexes: { mine: null, tier1: null }, loading: {}, rev: 0,
+const indexes: Record<Space, Machine<IndexState>> = {
+  mine: new Machine<IndexState>('my matches', STORED, { kind: 'unread' }), tier1: new Machine<IndexState>('pro matches', STORED, { kind: 'unread' }),
 };
+const indexOf = (s: Space): Index | null => { const x = indexes[s].state; return x.kind === 'ready' ? x.data : null; };
+let rev = 0;
 const subs = new Set<() => void>();
-const notify = () => { state.rev++; subs.forEach((f) => f()); };
+const notify = () => { rev++; subs.forEach((f) => f()); };
 
 export function loadIndex(space: Space): Promise<Index> {
-  if (state.indexes[space]) return Promise.resolve(state.indexes[space]!);
-  state.loading[space] ??= readJsonGz<Index>(indexPath(space)).then((ix) => {
-    const v = ix && ix.v === 1 ? { ...empty(), ...ix } : empty();
-    state.indexes[space] = v;
-    notify();
-    return v;
-  }).catch((e) => { console.error(e); state.indexes[space] = empty(); notify(); return state.indexes[space]!; });
-  return state.loading[space]!;
-}
-
-/** Reloads a space's index from disk (after the Tier 1 pack was rebuilt). */
-export function reloadIndex(space: Space) {
-  state.indexes[space] = null;
-  delete state.loading[space];
-  return loadIndex(space);
+  const m = indexes[space], now = m.state;
+  if (now.kind === 'ready') return Promise.resolve(now.data);
+  if (now.kind === 'reading') return now.job;
+  const job = readJsonGz<Index>(indexPath(space)).then((ix) => (ix && ix.v === 1 ? { ...empty(), ...ix } : empty()), (e) => { console.error(e); return empty(); })
+    .then((data) => { m.to({ kind: 'ready', data }); notify(); return data; });
+  m.to({ kind: 'reading', job });
+  return job;
 }
 
 const saving: Partial<Record<Space, Promise<void>>> = {};
@@ -65,7 +61,7 @@ function save(space: Space): Promise<void> {
   const run = async () => {
     while (dirty.has(space)) {
       dirty.delete(space);
-      await writeJsonGz(indexPath(space), state.indexes[space]);
+      await writeJsonGz(indexPath(space), indexOf(space));
     }
   };
   saving[space] = (saving[space] ?? Promise.resolve()).then(run, run);
@@ -74,14 +70,14 @@ function save(space: Space): Promise<void> {
 
 /** The current index of a space (loading it if needed); rerenders when any index changes. */
 export function useIndex(space: Space): Index | null {
-  useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state.rev);
-  if (!state.indexes[space]) void loadIndex(space);
-  return state.indexes[space];
+  useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => rev);
+  if (indexes[space].state.kind === 'unread') void loadIndex(space);
+  return indexOf(space);
 }
 /** Bumped whenever any index changes: caches of computed results key on it. */
-export const libraryRev = () => state.rev;
+export const libraryRev = () => rev;
 export function useLibraryRev(): number {
-  return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state.rev);
+  return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => rev);
 }
 
 // ------------------------------------------------------------------ adding rounds
@@ -284,16 +280,17 @@ export async function refreshStale(space: Space, opts: { max?: number; shouldSto
  * Adds line of sight and space facts (r6-sight, from the map's 3D level) to stored rounds that lack them, a few at a
  * time. Rounds on maps without a built level are left as they are and tried again once one is built.
  */
-let sightRun: Promise<number> | null = null;
+const sight = new Machine<SightState>('line of sight', SIGHT, { kind: 'idle' });
 /** True while a sight pass runs (the watcher's or one the player started). */
-export const sightRunning = () => sightRun !== null;
+export const sightRunning = () => sight.state.kind === 'running';
 
 export async function refreshSight(space: Space, opts: { max?: number; shouldStop?: () => boolean; onRound?: () => void } = {}): Promise<number> {
   // one pass at a time: a second caller waits for the running one instead of doing the same rounds twice
-  if (sightRun) return sightRun;
-  sightRun = sightPass(space, opts).finally(() => { sightRun = null; notify(); });
+  if (sight.state.kind === 'running') return sight.state.job;
+  const job = sightPass(space, opts).finally(() => { sight.to({ kind: 'idle' }); notify(); });
+  sight.to({ kind: 'running', job });
   notify();
-  return sightRun;
+  return job;
 }
 
 async function sightPass(space: Space, opts: { max?: number; shouldStop?: () => boolean; onRound?: () => void }): Promise<number> {

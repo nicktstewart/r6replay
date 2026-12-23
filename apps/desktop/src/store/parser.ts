@@ -6,12 +6,16 @@
 // The desktop app runs r6-dissect's own program instead (src-tauri/src/parser.rs): about six times faster, several
 // rounds at once. It falls back to the WebAssembly build when the program is missing (a build without it).
 import { invoke } from '@tauri-apps/api/core';
+import { Machine } from '../machine';
 import { WEB } from '../platform';
+import { ENGINE, type EngineState } from '../states';
 
 /** How many rounds are parsed at once: every processor core but one (at most 8, for memory). */
 export const PARALLEL = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
 const WORKERS = PARALLEL;
-let native = !WEB && import.meta.env.MODE !== 'preview';
+const engine = new Machine<EngineState>('parser', ENGINE, { kind: WEB || import.meta.env.MODE === 'preview' ? 'wasm' : 'program' });
+// several rounds at once can find the program missing: the first one switches
+const useWasm = () => { if (engine.state.kind === 'program') engine.to({ kind: 'wasm' }); };
 type Job = { id: number; buffer: ArrayBuffer; resolve: (json: string) => void; reject: (e: Error) => void };
 const pool = { workers: [] as Worker[], idle: [] as Worker[], queue: [] as Job[], pending: new Map<number, Job>(), next: 1 };
 
@@ -25,12 +29,12 @@ function pump() {
 
 /** Parses one .rec into its round export (JSON text, with movement). */
 export async function parseRec(bytes: Uint8Array): Promise<string> {
-  if (native) {
+  if (engine.state.kind === 'program') {
     try {
       return new TextDecoder().decode(await invoke<ArrayBuffer>('replay_parse', bytes));
     } catch (e) {
       if (!/parser program is missing/.test(String(e))) throw new Error(String(e));
-      native = false;
+      useWasm();
     }
   }
   return parseWasm(bytes);
@@ -59,10 +63,10 @@ let version: Promise<string> | null = null;
 /** The parser's version: the first 12 hex digits of the SHA-256 of r6-dissect.wasm ('' when it is missing). */
 export function parserVersion(): Promise<string> {
   version ??= (async () => {
-    if (native) {
+    if (engine.state.kind === 'program') {
       const v = await invoke<string>('parser_version').catch(() => '');
       if (v) return v;
-      native = false;
+      useWasm();
     }
     try {
       const res = await fetch('r6-dissect/r6-dissect.wasm', { cache: 'no-store' });

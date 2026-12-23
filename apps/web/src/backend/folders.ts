@@ -17,9 +17,6 @@ type Session = { name: string; files: Map<string, File>; watched: boolean };
 export type RecFile = { name: string; path: string; size: number; mtime: number };
 export type ReplayFolder = { root: string; source: string; path: string; name: string; newest: number; recs: RecFile[] };
 
-const picker = (window as unknown as { showDirectoryPicker?: (o: object) => Promise<DirHandle> }).showDirectoryPicker;
-/** Whether this browser can keep a folder and read it again (Chrome, Edge, Opera). */
-export const canKeep = typeof picker === 'function';
 
 const saved = new Map<string, Saved>(); // by name, which is also the root of every path under it
 const session = new Map<string, Session>();
