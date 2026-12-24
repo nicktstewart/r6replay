@@ -33,7 +33,8 @@ To build it locally the same way: `bash apps/web/scripts/cf-build.sh`, then `npx
 The app's updater reads `https://github.com/nicktstewart/r6replay/releases/latest/download/latest.json`, so a
 release needs the installer, its `.sig` and `latest.json`, signed with the updater key whose public half is in
 `apps/desktop/src-tauri/tauri.conf.json`. `.github/workflows/release.yml` builds all of it on GitHub's Windows
-runners when a tag `v*` is pushed, into a draft release to check and publish. It needs two repository secrets:
+runners when a tag `v*` is pushed, into a draft release to check and publish. The release page and the update banner in
+the app show `apps/desktop/RELEASE_NOTES.md`, so keep it short. It needs two repository secrets:
 `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ## Microsoft Store

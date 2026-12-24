@@ -39,6 +39,12 @@ jobs:
         run: |
           corepack enable
           corepack pnpm install --frozen-lockfile
+      # the release page and the update banner in the app both show RELEASE_NOTES.md
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          { echo "body<<END_OF_NOTES"; cat apps/desktop/RELEASE_NOTES.md; echo "END_OF_NOTES"; } >> "$GITHUB_OUTPUT"
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -50,6 +56,6 @@ jobs:
           args: --bundles nsis
           tagName: ${{ github.ref_name }}
           releaseName: R6 Replay ${{ github.ref_name }}
-          releaseBody: See the commits since the last release. Free and open source (AGPL-3.0-or-later).
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           includeUpdaterJson: true
