@@ -26,7 +26,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "process", "io-util", "sync", "time"] }
 # Builds 3D levels from the user's own Siege install: github.com/nicktstewart/r6-maps
-r6-maps = { git = "https://github.com/nicktstewart/r6-maps", rev = "080c0bf2d5972af707fe9cf0b1f03298e220b3b7" }
+r6-maps = { git = "https://github.com/nicktstewart/r6-maps", rev = "9796b5a4d2e6e00d242cc20f0c9bfb9437f166ab" }
 # Line of sight and walkable space on those levels (this repository, apps/desktop/sight)
 r6-sight = { path = "../sight" }
 
