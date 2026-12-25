@@ -41,6 +41,7 @@ const dataDir = process.env.R6REPLAY_DATA_DIR || (process.platform === 'win32'
 const out = resolve(opt('--out', join(dataDir, 'matches', 'tier1')));
 
 const { roundFacts, withSight, FACTS_VERSION } = await import(pathToFileURL(join(app, 'src', 'store', 'facts.ts')).href);
+const { readRound } = await import(pathToFileURL(join(app, 'src', 'store', 'roundCheck.ts')).href);
 
 // ------------------------------------------------------------------ the parser
 const dissect = [process.env.R6_DISSECT_DIR, join(projects, 'r6-dissect-full'), join(projects, 'r6-dissect')]
@@ -163,8 +164,7 @@ async function worker(w) {
     const { m, rec } = todo[next++];
     try {
       const json = await parse(rec);
-      const r = JSON.parse(json);
-      if (!Array.isArray(r.players) || !r.players.length) throw new Error('not a round of a match');
+      const r = readRound(json).round;
       let f = roundFacts(r);
       if (sight && wantSight(rec)) {
         writeFileSync(tmp, json);
@@ -174,7 +174,7 @@ async function worker(w) {
       file(m, f, rec, json);
     } catch (e) {
       failed++;
-      index.skipped[recKey(rec)] = { size: statSync(rec).size, error: String(e.message ?? e) };
+      index.skipped[recKey(rec)] = { why: 'unreadable', size: statSync(rec).size, error: String(e.message ?? e) };
     }
     done++;
     if (done % 50 === 0 || done === todo.length) {

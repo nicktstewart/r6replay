@@ -15,6 +15,10 @@ export const storeInfo = () => invoke<{ dir: string; spaces: { space: string; by
 export const storeRemove = (path: string) => invoke<void>('store_remove', { path });
 
 export async function storeRead(path: string): Promise<Uint8Array | null> {
+  if (path.startsWith('sample/')) { // the sample match comes with the app (sample.ts)
+    const res = await fetch(path);
+    return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+  }
   const b = new Uint8Array(await invoke<ArrayBuffer>('store_read', { path }));
   return b.byteLength ? b : null;
 }

@@ -36,7 +36,7 @@ export const TYPE_LABEL: Record<TypeGroup, string> = {
 };
 export function typeGroup(m: { type: string; mode: string }, space?: Space): TypeGroup {
   const t = m.type.toLowerCase(), g = m.mode.toLowerCase();
-  if (space === 'tier1') return 'pro';
+  if (space === 'tier1' || space === 'sample') return 'pro';
   // match type 13 is Team Deathmatch (respawns), which the parser names only by number: MatchType(13)
   if (g.includes('deathmatch') || t.includes('deathmatch') || t === 'matchtype(13)') return 'deathmatch';
   if (t.includes('solo')) return 'soloduo';

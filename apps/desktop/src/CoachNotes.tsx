@@ -20,13 +20,13 @@ function LessonMoments({ l, onWatch, max }: { l: MatchLesson; onWatch: Open; max
 }
 
 /** The one thing to take from a match: what came back most, why it costs rounds, and what to do about it. */
-export function LessonCard({ l, rounds, focus, onWatch, onFocus, short }: { l: MatchLesson; rounds: number; focus?: AreaId; onWatch: Open; onFocus: () => void; short?: boolean }) {
+export function LessonCard({ l, rounds, focus, onWatch, onFocus, short }: { l: MatchLesson; rounds: number; focus?: AreaId; onWatch: Open; onFocus?: () => void; short?: boolean }) {
   const count = l.rounds > 1 ? t('In {n} of your {of} rounds', { n: l.rounds, of: rounds }) : t('Once, but it cost you');
   const head = <><p className="lesson-count">{count}{focus === l.area ? `, ${t('your focus')}` : ''}</p><h3 className="lesson-title">{t(l.title)}</h3></>;
   if (short) return <>{head}<p>{t(l.measure.advice ?? AREA.get(l.area)!.todo)}</p><LessonMoments l={l} onWatch={onWatch} max={2} /></>;
   return <section className="card lesson">
     <div className="card-head"><h2>{t('Take this into your next match')}</h2>
-      <button className="link" onClick={onFocus}>{t(AREA.get(l.area)!.label)}<Icon name="right" size={14} /></button></div>
+      {onFocus ? <button className="link" onClick={onFocus}>{t(AREA.get(l.area)!.label)}<Icon name="right" size={14} /></button> : <span className="muted small">{t(AREA.get(l.area)!.label)}</span>}</div>
     <div className="lesson-body">
       <div>{head}<p className="muted">{t(l.why)}</p></div>
       <div className="lesson-do">

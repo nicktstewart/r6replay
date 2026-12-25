@@ -15,6 +15,7 @@ replay folders while it is open, and it turns the user's own replays into indivi
 - Spaces are kept apart:
   - `mine`: the user's replays, found in the watched folders or imported.
   - `tier1`: the pro matches of the Tier 1 pack.
+  - `sample`: the one match that comes with the app ([HOSTING.md](HOSTING.md)). It is only read and counts in no numbers.
   - Analytics read the spaces the user picks; pro numbers appear only as their own comparison column.
 - Each round records its parser: the first 12 hex digits of the SHA-256 of `r6-dissect/r6-dissect.wasm`.
   - A round from an older parser is parsed again from its `.rec`, if that file is still there: at once when opened,
@@ -27,6 +28,10 @@ replay folders while it is open, and it turns the user's own replays into indivi
 
 - A replay that cannot be read is listed with its error on Home, in Setup and in My matches (`Unreadable.tsx`). It is tried
   again when the file or the parser changes, or with **Try again**.
+- r6-dissect's output is checked where it comes in (`store/roundCheck.ts`). A field of another type than the app counts on makes
+  the round unreadable, with the field's name. A played round without its health, shots, movement, timeline, scoreboard or actions
+  is kept and listed as having data missing (`gaps`), but never replaces a more complete one from an older parser.
+  `node apps/desktop/scripts/round-check.mjs` runs the check over every stored round: do so after changing it or the parser.
 - A file that cannot be opened at that moment is not marked: the next scan tries it again.
 - A stored round a new parser cannot read keeps what the older one read (`missed` names that parser).
 - Each start copies a good index to `index-backup.json.gz`. An index that cannot be read, or that another version of the

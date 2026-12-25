@@ -36,18 +36,20 @@ export function MatchScreen({ ctx }: { ctx: Ctx }) {
 }
 
 export function MatchView({ ctx, space, matchKey, compact }: { ctx: Ctx; space: Space; matchKey: string; compact?: boolean }) {
-  const mine = useIndex('mine'), tier1 = useIndex('tier1');
+  const mine = useIndex('mine'), tier1 = useIndex('tier1'), sample = useIndex('sample');
+  const isSample = space === 'sample', pro = space !== 'mine';
   const rev = useLibraryRev();
   const people = useProfiles();
-  const ix = space === 'mine' ? mine : tier1;
+  const ix = { mine, tier1, sample }[space];
   const match = useMemo(() => ix?.matches.find((m) => m.key === matchKey) ?? null, [ix, matchKey, rev]);
   // the player every screen is about, when they were in this match; else whoever of this computer played it
   const active: Person | undefined = useActivePlayer(people, mine?.matches);
   const there = !!active && !!match?.rounds.some((r) => r.facts.players.some((x) => active.accounts.includes(x.p)));
-  const me: Person | undefined = space !== 'mine' ? undefined : there ? active : playerOf(people, match);
-  useEffect(() => { if (!compact) choosePlayer(me?.id); }, [me?.id, compact]);
+  const guest = useMemo((): Person | undefined => (isSample && match ? { id: 'sample', name: match.recName, accounts: [match.rec] } : undefined), [isSample, match]);
+  const me: Person | undefined = isSample ? guest : pro ? undefined : there ? active : playerOf(people, match);
+  useEffect(() => { if (!compact && !isSample) choosePlayer(me?.id); }, [me?.id, compact, isSample]);
 
-  const sel = useMemo(() => (me && mine && space === 'mine' ? select({ mine, tier1 }, new Set(me.accounts), { ...DEFAULT_FILTER, spaces: ['mine'] }) : null), [mine, tier1, me, rev, space]);
+  const sel = useMemo(() => (me && ix && space !== 'tier1' ? select({ [space]: ix }, new Set(me.accounts), { ...DEFAULT_FILTER, spaces: [space] }) : null), [ix, me, rev, space]);
   const report = useMemo(() => (sel && match ? matchReport(sel.subject, sel.matches, match.key) : null), [sel, match]);
   const account = report?.rows[0]?.pf.p;
   const board = useMemo(() => (match ? scoreboard(match) : null), [match, rev]);
@@ -86,25 +88,26 @@ export function MatchView({ ctx, space, matchKey, compact }: { ctx: Ctx; space: 
     ? t('After five matches this compares each one with your usual and picks out what stood out.')
     : t('Nothing stood out from your usual numbers. Keep going with your focus.');
   return <div className="mview">
+    {isSample && <p className="note">{t('A sample match: this is what you get after each match you play. You see it as {name}, so “you” means them. It is not part of your numbers.', { name: match.recName })}</p>}
     <section className="mtop">
       {plan && <img className="mplan" src={plan} alt="" />}
       <header className="mhead">
         <div>
           <div className="mline">
-            <h1>{space === 'tier1' && match.title ? match.title : mapName(match.map)}</h1>
+            <h1>{pro && match.title ? match.title : mapName(match.map)}</h1>
             <span className="mscore">{won}<i>–</i>{lost}</span>
             <span className={`pill res-${result}`}>{t(RESULT[result])}</span>
           </div>
           <p className="mmeta">
             {report && <span><b>{t(report.kills === 1 ? '{n} kill' : '{n} kills', { n: report.kills })}</b>, <b>{t(report.deaths === 1 ? '{n} death' : '{n} deaths', { n: report.deaths })}</b></span>}
-            {space === 'tier1' && <span>{board.names[0]} {t('vs')} {board.names[1]}</span>}
-            <span>{space === 'tier1' ? (match.event ?? t('Pro match')) : t(typeLabel(match, space))}</span><span>{when(match.time)}</span>
+            {pro && <span>{board.names[0]} {t('vs')} {board.names[1]}</span>}
+            <span>{pro ? (match.event ?? t('Pro match')) : t(typeLabel(match, space))}</span><span>{when(match.time)}</span>
           </p>
           <div className="mactions">
             <button className="primary" onClick={() => watch()}><Icon name="play" size={15} />{t('Watch the match')}</button>
             {compact && <button className="ghost" onClick={() => ctx.go('match', { match: { space, key: match.key } })}>{t('Scoreboard')}</button>}
-            <button className="ghost" onClick={() => ctx.go('coach', { match: { space, key: match.key } })}>{t('Every number')}</button>
-            {!compact && <ExportButton space={space} matches={[match]} what={`${mapName(match.map)} ${match.time.slice(0, 10)}`} />}
+            {!isSample && <button className="ghost" onClick={() => ctx.go('coach', { match: { space, key: match.key } })}>{t('Every number')}</button>}
+            {!compact && !isSample && <ExportButton space={space} matches={[match]} what={`${mapName(match.map)} ${match.time.slice(0, 10)}`} />}
           </div>
         </div>
         {report && rated(match) && <div className="mrating" title={t('One number for the match: kills, survival, rounds with impact, opening duels, trades, objective play and clutches. About 1.0 is average.')}>
@@ -120,7 +123,7 @@ export function MatchView({ ctx, space, matchKey, compact }: { ctx: Ctx; space: 
     </section>
 
     {report && !compact && <>
-      {lesson && <LessonCard l={lesson} rounds={report.rows.length} focus={me?.focus?.area} onWatch={watchAt} onFocus={() => ctx.go('improve')} />}
+      {lesson && <LessonCard l={lesson} rounds={report.rows.length} focus={me?.focus?.area} onWatch={watchAt} onFocus={isSample ? undefined : () => ctx.go('improve')} />}
       <section className="card">
         <div className="card-head"><h2>{t('Your deaths')}</h2><span className="muted small">{t('Most avoidable first')}</span></div>
         {deaths ? deaths.length ? <DeathList deaths={deaths} onWatch={watchDeath} /> : <p className="muted">{t('You did not die to an enemy in this match.')}</p>

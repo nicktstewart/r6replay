@@ -28,6 +28,25 @@ caching and a few security headers.
 
 To build it locally the same way: `bash apps/web/scripts/cf-build.sh`, then `npx wrangler deploy --dry-run`.
 
+## The sample match
+
+New users can open one pro match before they have played (`store/sample.ts`). Its files are not in Git. Every build takes
+them from `apps/desktop/public/sample` when they were made on this computer, else from the GitHub release `sample-match`;
+without either, the app shows no sample button. It adds about 9 MB to the installer.
+
+```bash
+npm --prefix apps/desktop run tier1-pack -- --esports <folder with the match> --full --out <pack>
+node apps/desktop/scripts/build-sample.mjs --pack <pack> --player "<name in the match>"
+```
+
+Account IDs are replaced by made-up ones; player names stay. Only a match whose replays the organiser published. Make it
+again when `FACTS_VERSION` goes up, or its page misses the new numbers. To publish it, before the website and the app are
+built (a prerelease, so that the updater never takes it for the latest version of the app):
+
+```bash
+gh release create sample-match apps/desktop/public/sample/index.bin apps/desktop/public/sample/R*.bin --prerelease --latest=false --title "Sample match" --notes "Data for the sample match in the app."
+```
+
 ## Desktop releases (GitHub Releases)
 
 The app's updater reads `https://github.com/nicktstewart/r6replay/releases/latest/download/latest.json`, so a

@@ -98,6 +98,7 @@ Japanese in `i18n-ja.json` shows in English, which is fine in a personal copy (p
 | --- | --- |
 | A column on the match scoreboard | `scoreboard` in `store/match.ts` (the value, and the `Line` type), then the header and the row in `screens/Match.tsx` |
 | A stat in the Excel and CSV export | Add a line to `ADVANCED` in `store/stats.ts`, raise `STATS_VERSION` there and in `scripts/stats.test.mjs`, describe it in `docs/STATS.md` |
+| The text for ChatGPT and other AI chats | `store/aiExport.ts`: `intro` is what the chat is told to do, each other function is one part |
 | A coaching measure or area | `AREAS` in `store/focus.ts` (a new area also needs its ID in `AreaId` and a lesson in `store/lessons.ts`). How measures are judged: [COACHING.md](COACHING.md) |
 | The wording of advice | `cue`, `todo` and `practice` in `store/focus.ts`; steps in `store/lessons.ts`; change the same key in `i18n-ja.json` |
 | A new number from the replay | `store/facts.ts`: add a field to `PlayerFacts` or `RoundFacts`, fill it in `roundFacts`, raise `FACTS_VERSION` so stored rounds get it |

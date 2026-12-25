@@ -14,6 +14,18 @@ Code: `apps/desktop/src/store/stats.ts` (the columns and their definitions), `st
 the CSV files), `store/sheets.ts` (the `.xlsx`, `.zip` and CSV writers, no library), `src/ExportStats.tsx` (the
 dialog).
 
+## A text for an AI chat
+
+**My focus** → **Ask your AI** makes one text to paste into ChatGPT, Claude or Gemini (`store/aiExport.ts`, `src/AskAi.tsx`):
+the habits by area with a verdict, how the player dies, the basics, maps, operators and the last matches, each against the
+lobby and the pros, with how to read them and what the chat should do.
+
+- **Length:** under 20,000 characters (`LIMIT`), so that it fits the free ChatGPT: about 12 pages of input in a window of
+  27,000 tokens ([pricing](https://chatgpt.com/pricing), 2026-12). When it is too long, older matches and deaths go first, then
+  the meaning of habits that are level with the lobby.
+- **Privacy:** no names or account IDs, not even the player's. The app sends nothing; the player pastes it.
+- **Language:** always English, which takes fewer tokens; the chat is asked to answer in the app's language.
+
 ## Files
 
 | Excel sheet | CSV file | One row per | What |

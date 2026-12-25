@@ -5,6 +5,8 @@
 - This repository is public. Never commit replays (`.rec`), round exports of other people's matches, built 3D levels,
   anything extracted from the game's files, tokens, or personal data. Floor-plan images stay out too: the viewer
   loads them from siegemaps.
+- The sample match is one of those exports: it goes out with the builds, never into Git ([HOSTING.md](docs/HOSTING.md)).
+- r6-dissect's output comes in through `readRound` (`store/roundCheck.ts`) only. A new field the numbers need is added there too.
 - 3D levels and anything computed from them stay on the user's computer; only numbers may be stored or shipped.
 - Replays are read locally and never uploaded. Do not add telemetry or network calls without an explicit decision.
 - Every screen ships with its Japanese text in `apps/desktop/src/i18n-ja.json` (keys are the English text).

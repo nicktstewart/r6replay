@@ -1,3 +1,5 @@
 dist/
 # r6-dissect's WebAssembly parser and calibration, copied by `pnpm viewer` (apps/desktop/scripts/copy-parser.mjs)
 /public/app/r6-dissect/
+# the sample match, copied by apps/desktop/scripts/copy-sample.mjs
+/public/app/sample/

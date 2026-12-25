@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/copy-parser.mjs && vite",
-    "build": "node scripts/copy-parser.mjs && tsc --noEmit && vite build",
+    "dev": "node scripts/copy-parser.mjs && node scripts/copy-sample.mjs && vite",
+    "build": "node scripts/copy-parser.mjs && node scripts/copy-sample.mjs && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --import ./scripts/app-modules.mjs --test scripts/*.test.mjs",
     "tauri": "tauri",

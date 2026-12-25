@@ -11,7 +11,10 @@ import { isOver, QUIET_S } from '../src/store/life.ts';
 import { scoreboard } from '../src/store/match.ts';
 import { ADVANCED, buildTables, CORE, STATS_VERSION } from '../src/store/stats.ts';
 import { buildExport } from '../src/store/export.ts';
-import { round } from './round.fixture.mjs';
+import { aiText, LIMIT } from '../src/store/aiExport.ts';
+import { evaluate } from '../src/store/focus.ts';
+import { readRound } from '../src/store/roundCheck.ts';
+import { exported, round } from './round.fixture.mjs';
 
 const f = roundFacts(round()), who = Object.fromEntries(f.players.map((p) => [p.u, p]));
 const match = (...facts) => ({
@@ -100,4 +103,31 @@ test('Japanese texts keep the placeholders of the English ones', () => {
   const ja = JSON.parse(readFileSync(new URL('../src/i18n-ja.json', import.meta.url), 'utf8')), names = (s) => [...new Set(s.match(/\{\w+\}/g) ?? [])].sort().join();
   const wrong = Object.entries(ja).filter(([en, x]) => names(x).split(',').some((n) => n && !names(en).includes(n)));
   assert.deepEqual(wrong.map(([en]) => en), []);
+});
+
+test('the parser output is checked where it comes in', () => {
+  const read = (r) => readRound(JSON.stringify(r));
+  assert.deepEqual(read(exported()).gaps, []);
+  assert.deepEqual(read(exported({ health: null, shots: [] })).gaps, ['health', 'shots']);
+  // left in prep: there is nothing to miss
+  assert.deepEqual(read(exported({ matchFeedback: null, movement: null, timeline: null })).gaps, []);
+  assert.throws(() => read({ error: 'x' }), /not a round/);
+  assert.throws(() => read(exported({ roundNumber: '1' })), /roundNumber is string, not number/);
+  assert.throws(() => read(exported({ deaths: [{ username: 'Ann', tick: 1 }, { user: 'Cat', tick: 2 }] })), /deaths\[1\]\.username is missing/);
+  const moved = exported();
+  delete moved.movement[0].samples[1].x;
+  assert.throws(() => read(moved), /movement\[0\]\.samples\[1\]\.x is missing/);
+});
+
+test('the text for an AI chat is short, says whose numbers it has, and names no one', () => {
+  const many = Array.from({ length: 40 }, (_, k) => match(...[0, 1, 2, 3, 4, 5].map((n) => roundFacts(round({ roundNumber: n })))));
+  many.forEach((m, k) => { m.key = `m${k}`; });
+  const rows = (mine) => many.flatMap((m) => m.rounds.flatMap((r) => r.facts.players.filter((p) => (p.u === 'Ann') === mine).map((pf) => ({ pf, rf: r.facts, m, r, space: 'mine', party: 'solo' }))));
+  const subject = rows(true), lobby = rows(false);
+  const text = aiText({ sel: { subject, lobby, matches: many, mates: new Map() }, areas: evaluate(subject, lobby, []), pros: [], what: 'ranked matches', language: 'Japanese' });
+  assert.ok(text.length < LIMIT, `${text.length} characters`);
+  assert.match(text, /from 40 ranked matches \(240 rounds/);
+  assert.match(text, /Answer in Japanese/);
+  assert.match(text, /\| Kills per round \| 1\.00 \| 0\.67 \|/);
+  assert.doesNotMatch(text, /Ann|Bob|Cat|Dan|id-|undefined|NaN|\{\w+\}/);
 });

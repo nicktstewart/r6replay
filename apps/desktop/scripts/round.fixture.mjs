@@ -14,3 +14,16 @@ export const round = (over = {}) => ({
   defuserActions: [{ kind: 'plant', completed: true, start: { tick: at(13), phase: 'action', clock: 160 }, end: { tick: at(20) } }],
   ...over,
 });
+
+/** The same round with every part a real export has, for the check of the parser's output (src/store/roundCheck.ts). */
+export const exported = (over = {}) => {
+  const names = ['Ann', 'Bob', 'Cat', 'Dan'], pos = (s) => ({ tick: at(s), time: s, x: 1, y: 2, z: 0, yaw: 0, aimYaw: 0 });
+  return round({
+    movement: names.map((username) => ({ username, samples: [pos(0), pos(40)] })),
+    scoreboard: names.map((username) => ({ username, start: {}, end: {} })),
+    health: names.map((username) => ({ username, spawn: 100, damageTaken: 0, timeline: [] })),
+    deaths: [{ username: 'Cat', tick: at(10) }], shots: [{ username: 'Ann', tick: at(10) }],
+    actions: [{ username: 'Ann', action: 'throw', start: { tick: at(5), time: 5 } }],
+    ...over,
+  });
+};

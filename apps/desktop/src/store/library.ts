@@ -1,5 +1,6 @@
-// The library of parsed matches, in two spaces kept apart: "mine" (the user's own replays: found in the game's
+// The library of parsed matches, in spaces kept apart: "mine" (the user's own replays: found in the game's
 // replay folders or opened by hand) and "tier1" (the pro matches of the Tier 1 pack, scripts/build-tier1-pack.mjs).
+// A third, "sample", holds the one match that comes with the app (sample.ts) and is only read.
 //
 // Each space has a gzipped index (<space>/index.json.gz) of its matches and rounds with every round's facts, and one
 // gzipped round export per stored round (<space>/<match key>/R<nn>.json.gz). Opening a match reads those exports;
@@ -7,18 +8,21 @@
 import { Machine } from '../machine';
 import { SIGHT, STORED, type IndexState, type SightState } from '../states';
 import { useSyncExternalStore } from 'react';
-import { FACTS_VERSION, isRound, roundFacts, withSight, type RoundFacts } from './facts';
+import { FACTS_VERSION, roundFacts, withSight, type RoundFacts } from './facts';
 import { gunzip, gzip, readRec, sightRound, sightVersion, storeRead, storeRemove, storeWrite, writeJsonGz, type RecFile } from './io';
 import { indexPath, needs, openIndex, stillSkipped, unreadable, type Skipped } from './indexFile';
 import { isOver } from './life';
 import { parseRec, parserVersion } from './parser';
+import { readRound } from './roundCheck';
+import { readSample } from './sample';
 
-export type Space = 'mine' | 'tier1';
-export const SPACES: Space[] = ['mine', 'tier1'];
+export type Space = 'mine' | 'tier1' | 'sample';
 export type RecRef = { path: string; name: string; size: number; mtime: number };
 export type RoundEntry = { n: number; file: string | null; rec: RecRef | null; parser: string; facts: RoundFacts;
   /** the parser that could not read the replay again: the round keeps what `parser` read (indexFile.ts, needs) */
-  missed?: string };
+  missed?: string;
+  /** parts a played round has and this one's export does not (roundCheck.ts): some of its numbers are missing */
+  gaps?: string[] };
 export type MatchEntry = {
   key: string; matchID: string; time: string; map: string; type: string; mode: string;
   rec: string; recName: string;          // the recording account
@@ -38,6 +42,7 @@ export type Index = { v: 1; matches: MatchEntry[]; skipped: Record<string, Skipp
 
 const indexes: Record<Space, Machine<IndexState>> = {
   mine: new Machine<IndexState>('my matches', STORED, { kind: 'unread' }), tier1: new Machine<IndexState>('pro matches', STORED, { kind: 'unread' }),
+  sample: new Machine<IndexState>('sample match', STORED, { kind: 'unread' }),
 };
 const indexOf = (s: Space): Index | null => { const x = indexes[s].state; return x.kind === 'ready' ? x.data : null; };
 let rev = 0;
@@ -48,7 +53,7 @@ export function loadIndex(space: Space): Promise<Index> {
   const m = indexes[space], now = m.state;
   if (now.kind === 'ready') return Promise.resolve(now.data);
   if (now.kind === 'reading') return now.job;
-  const job = openIndex({ read: storeRead, write: storeWrite, unpack: gunzip }, space)
+  const job = (space === 'sample' ? readSample() : openIndex({ read: storeRead, write: storeWrite, unpack: gunzip }, space))
     .then((data) => { m.to({ kind: 'ready', data }); notify(); return data; }, (e) => { m.to({ kind: 'unread' }); throw e; });
   m.to({ kind: 'reading', job });
   return job;
@@ -58,6 +63,7 @@ const saving: Partial<Record<Space, Promise<void>>> = {};
 const dirty = new Set<Space>();
 /** Saves an index, one write at a time per space (the last state wins). */
 function save(space: Space): Promise<void> {
+  if (space === 'sample') return Promise.resolve();
   dirty.add(space);
   notify();
   const run = async () => {
@@ -137,14 +143,14 @@ export type AddResult = { status: 'added' | 'skipped' | 'error'; match?: MatchEn
 export async function addRec(space: Space, rec: RecFile, opts: { fromThisPC?: boolean; save?: boolean } = {}): Promise<AddResult> {
   const ix = await loadIndex(space);
   const parser = await parserVersion();
-  let bytes: Uint8Array, json: string, f: RoundFacts;
+  let bytes: Uint8Array, json: string, f: RoundFacts, gaps: string[];
   // a file that cannot be opened now (the game or a virus scanner holds it) says nothing about the replay in it
   try { bytes = await readRec(rec.path); } catch (e) { return { status: 'error', error: String((e as Error).message ?? e) }; }
   try {
     json = await parseRec(bytes);
-    const r = JSON.parse(json);
-    if (!isRound(r) || !(r.players ?? []).length) throw new Error('not a round of a match');
-    f = roundFacts(r);
+    const r = readRound(json);
+    gaps = r.gaps;
+    f = roundFacts(r.round);
   } catch (e) {
     ix.skipped[recKey(rec.path)] = { why: 'unreadable', size: rec.size, error: String((e as Error).message ?? e), parser };
     if (opts.save !== false) await save(space);
@@ -154,7 +160,7 @@ export async function addRec(space: Space, rec: RecFile, opts: { fromThisPC?: bo
   const key = matchKey(f.matchID, folderName(rec.path));
   const file = `${space}/${key}/R${pad(f.n)}.json.gz`;
   await storeWrite(file, await gzip(json));
-  const m = upsert(ix, key, f, { n: f.n, file, rec: { path: rec.path, name: rec.name, size: rec.size, mtime: rec.mtime }, parser, facts: f }, folderOf(rec.path), !!opts.fromThisPC);
+  const m = upsert(ix, key, f, { n: f.n, file, rec: { path: rec.path, name: rec.name, size: rec.size, mtime: rec.mtime }, parser, facts: f, ...(gaps.length ? { gaps } : {}) }, folderOf(rec.path), !!opts.fromThisPC);
   // the quiet time ends old matches at once when a folder is read for the first time
   if (isOver(m.rounds[m.rounds.length - 1].facts, Date.now() / 1000 - rec.mtime, true)) m.over = true;
   if (opts.save !== false) await save(space);
@@ -243,16 +249,19 @@ async function refreshRounds(space: Space, key: string, rounds: RoundEntry[], pa
 async function parseAgain(space: Space, key: string, r: RoundEntry, parser: string): Promise<string> {
   let bytes: Uint8Array;
   try { bytes = await readRec(r.rec!.path); } catch (e) { r.rec = null; throw e; }
-  let json: string, facts: RoundFacts;
+  let json: string, facts: RoundFacts, gaps: string[];
   try {
     json = await parseRec(bytes);
-    const round = JSON.parse(json);
-    if (!isRound(round) || !round.players.length) throw new Error('not a round of a match');
-    facts = roundFacts(round);
+    const x = readRound(json);
+    gaps = x.gaps;
+    // a new parser that reads less of a round than the one before does not replace what is there
+    if (r.file && gaps.some((g) => !r.gaps?.includes(g))) throw new Error(`read without ${gaps.join(', ')}`);
+    facts = roundFacts(x.round);
   } catch (e) { r.missed = parser; throw e; }
   const file = r.file ?? `${space}/${key}/R${pad(r.n)}.json.gz`;
   await storeWrite(file, await gzip(json));
-  Object.assign(r, { file, parser, facts });
+  Object.assign(r, { file, parser, facts, gaps });
+  if (!gaps.length) delete r.gaps;
   delete r.missed;
   return json;
 }

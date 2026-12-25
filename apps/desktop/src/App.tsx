@@ -15,7 +15,7 @@ import { lastMatch } from './store/home';
 import { playerOf } from './store/match';
 import { useActivePlayer } from './store/player';
 import { PlayerSwitch } from './PlayerSwitch';
-import { loadIndex, useIndex, useLibraryRev } from './store/library';
+import { loadIndex, useIndex, useLibraryRev, type Space } from './store/library';
 import { adoptRecorders, loadProfiles, useProfiles } from './store/profiles';
 import { checking, onMatchesOver, startWatching, useWatch } from './store/watcher';
 import { Updates } from './Updates';
@@ -30,7 +30,7 @@ import { CheckNow } from './CheckNow';
 import { Crash } from './Crash';
 
 export type Screen = 'home' | 'improve' | 'matches' | 'match' | 'coach' | 'replays' | 'settings';
-type MatchRef = { space: 'mine' | 'tier1'; key: string };
+type MatchRef = { space: Space; key: string };
 export type Ctx = {
   go: (s: Screen, opts?: { match?: MatchRef }) => void;
   /** the previous screen (Alt+Left, the mouse's back button) */

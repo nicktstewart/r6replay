@@ -9,6 +9,7 @@ import { checking, useWatch } from '../store/watcher';
 import { BackgroundOptions, WebNote } from './Settings';
 import { WEB } from '../platform';
 import { FolderButtons } from '../FolderButtons';
+import { SampleButton } from '../SampleButton';
 import { Unreadable } from '../Unreadable';
 
 const KEY = 'r6replay.setup';
@@ -58,6 +59,7 @@ export function Setup({ ctx }: { ctx: Ctx }) {
       <p className="muted">{t(WEB ? 'R6 Replay reads the replays Siege saves after each match, in this browser only, and tells you what to work on. Nothing is uploaded.' : 'R6 Replay reads the replays Siege saves after each match, on this computer only, and tells you what to work on. It never touches the running game.')}</p>
     </div></header>
 
+    <SampleButton ctx={ctx} />
     <ol className="setup-steps">
       <li className={folders.length && mine?.matches.length ? 'done' : ''}>
         <h2>{t('Your replay folder')}</h2>

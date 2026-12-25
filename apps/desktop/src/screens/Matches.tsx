@@ -20,6 +20,7 @@ import { RoundPips } from '../RoundTape';
 import { CheckNow } from '../CheckNow';
 import { band, Empty, Icon, Seg } from '../ui';
 import { ExportButton } from '../ExportStats';
+import { SampleButton } from '../SampleButton';
 import { Unreadable } from '../Unreadable';
 import { mapName } from '../mapNames';
 
@@ -184,6 +185,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
 
     {!ix ? <p className="muted">{t('Loading…')}</p> : !matches.length ? <Empty icon="list" title={ix.matches.length ? t('No match fits these filters') : t('No matches yet')}>
       {space === 'mine' && !ix.matches.length && <p className="muted">{t('Play one, or import a folder of replays: new matches in your replay folders are added by themselves.')}</p>}
+      {space === 'mine' && !ix.matches.length && <SampleButton ctx={ctx} />}
     </Empty>
       : <div className="days">
         <div className="mrow acts cols" aria-hidden><span>{t('Time')}</span><span>{t('Map')}</span><span>{t('Rounds')}</span><span /><span>{t('Score')}</span><span>{space === 'mine' ? t('K–D') : ''}</span><span>{space === 'mine' ? t('Rating') : ''}</span><span /></div>

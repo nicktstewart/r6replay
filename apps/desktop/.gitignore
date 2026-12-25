@@ -8,3 +8,5 @@ src-tauri/gen/
 dist-preview/
 # r6-dissect's parser program, built by scripts/build-parser.mjs
 src-tauri/binaries/
+# the sample match (scripts/build-sample.mjs, copy-sample.mjs): never in Git
+/public/sample/

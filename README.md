@@ -12,6 +12,7 @@ Free, open-source tools for Rainbow Six Siege match replays (`.rec`). Website: [
   matches stay in the browser.
 - **Stats export** in both apps: the stats of any set of matches as an Excel workbook or CSV files, core stats (the
   ones SiegeGG shows) and advanced stats apart, ready to combine in Excel or Google Sheets ([STATS.md](docs/STATS.md)).
+- **Ask your AI**: your habits as one short text to paste into ChatGPT (the free version is enough), Claude or Gemini.
 
 Replays are read on your computer and never sent anywhere. The parser is
 [r6-dissect](https://github.com/nicktstewart/r6-dissect) (MIT); 3D levels come from
