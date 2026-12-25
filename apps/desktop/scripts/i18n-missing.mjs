@@ -2,6 +2,7 @@
 // model), and drops Japanese entries no screen uses any more.
 //   node scripts/i18n-missing.mjs            print the prompt
 //   node scripts/i18n-missing.mjs --prune    also remove unused entries from src/i18n-ja.json
+//   node scripts/i18n-missing.mjs --check    also fail when a string has no Japanese (the checks workflow)
 // Paste the answer (a JSON object) into src/i18n-ja.json.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -42,3 +43,4 @@ Rules:
 
 Strings (${missing.length}):
 ${JSON.stringify(missing, null, 2)}`);
+if (process.argv.includes('--check')) process.exitCode = 1;

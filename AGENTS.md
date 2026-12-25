@@ -11,6 +11,9 @@
 - Parsing is r6-dissect's job: format work goes there, not here.
 - Anything that goes through stages is a state machine in `apps/desktop/src/states.ts` ([STATES.md](docs/STATES.md)),
   not a set of flags.
-- Check before committing: `npm run typecheck`, `npm test`, `npm --prefix apps/web run build`, and `cargo check` in
+- A file the app cannot rebuild is opened with `openSafely` (`store/safeFile.ts`) and written with `replace_file` (`lib.rs`):
+  never start empty over a file that could not be read.
+- A number shown or exported has a test in `scripts/stats.test.mjs`, from the made-up round there.
+- Check before committing: `npm run typecheck`, `npm test`, `npm --prefix apps/web run build`, and `cargo test --lib` in
   `apps/desktop/src-tauri` when Rust changed. The `checks` workflow runs them on every push and pull request.
 - Keep `docs/` in step with the code: [PLAYSTYLE.md](docs/PLAYSTYLE.md) and [COACHING.md](docs/COACHING.md).

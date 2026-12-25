@@ -18,6 +18,7 @@ jobs:
       - run: npm run setup
       - run: npm run typecheck
       - run: npm test
+      - run: node apps/desktop/scripts/i18n-missing.mjs --check
       - run: npm --prefix apps/web run build
   desktop:
     runs-on: windows-latest
@@ -43,5 +44,5 @@ jobs:
       # the app's Rust code compiles only with its sidecar and a built frontend folder there
       - run: node apps/desktop/scripts/build-parser.mjs
       - run: mkdir apps/desktop/dist
-      - run: cargo check --locked
+      - run: cargo test --locked --lib
         working-directory: apps/desktop/src-tauri

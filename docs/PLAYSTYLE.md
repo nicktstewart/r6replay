@@ -27,8 +27,12 @@ replay folders while it is open, and it turns the user's own replays into indivi
 
 - A replay that cannot be read is listed with its error on Home, in Setup and in My matches (`Unreadable.tsx`). It is tried
   again when the file or the parser changes, or with **Try again**.
+- A file that cannot be opened at that moment is not marked: the next scan tries it again.
+- A stored round a new parser cannot read keeps what the older one read (`missed` names that parser).
 - Each start copies a good index to `index-backup.json.gz`. An index that cannot be read, or that another version of the
-  app wrote, is kept as `index-unreadable-<time>.json.gz` and the backup is used (`store/indexFile.ts`).
+  app wrote, is kept as `index-unreadable-<time>.json.gz` and the backup is used (`store/safeFile.ts`). The players
+  and their focus (`profiles.json`) are kept the same way: nothing else could bring them back.
+- The app's files are written beside the old one, put on the disk and then renamed over it (`replace_file` in `lib.rs`).
 
 ## The round line
 

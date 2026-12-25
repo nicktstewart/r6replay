@@ -83,7 +83,11 @@ npm run typecheck
 npm test
 ```
 
-For a change in `apps/desktop/src-tauri` or `apps/desktop/sight`, also `cargo check` in `apps/desktop/src-tauri`.
+`npm test` works out a small made-up round (`scripts/round.fixture.mjs`) and compares every number with one checked by
+hand. When a number changes on purpose, change the test with it; when it changes by accident, the test has found a mistake.
+For a new number, add a line there first.
+
+For a change in `apps/desktop/src-tauri` or `apps/desktop/sight`, also `cargo test --lib` in `apps/desktop/src-tauri`.
 
 ## Recipes
 
@@ -93,7 +97,7 @@ Japanese in `i18n-ja.json` shows in English, which is fine in a personal copy (p
 | To change | Where |
 | --- | --- |
 | A column on the match scoreboard | `scoreboard` in `store/match.ts` (the value, and the `Line` type), then the header and the row in `screens/Match.tsx` |
-| A stat in the Excel and CSV export | Add a line to `ADVANCED` in `store/stats.ts`, raise `STATS_VERSION` there, describe it in `docs/STATS.md` |
+| A stat in the Excel and CSV export | Add a line to `ADVANCED` in `store/stats.ts`, raise `STATS_VERSION` there and in `scripts/stats.test.mjs`, describe it in `docs/STATS.md` |
 | A coaching measure or area | `AREAS` in `store/focus.ts` (a new area also needs its ID in `AreaId` and a lesson in `store/lessons.ts`). How measures are judged: [COACHING.md](COACHING.md) |
 | The wording of advice | `cue`, `todo` and `practice` in `store/focus.ts`; steps in `store/lessons.ts`; change the same key in `i18n-ja.json` |
 | A new number from the replay | `store/facts.ts`: add a field to `PlayerFacts` or `RoundFacts`, fill it in `roundFacts`, raise `FACTS_VERSION` so stored rounds get it |
