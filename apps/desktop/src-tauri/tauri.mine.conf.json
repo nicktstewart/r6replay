@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "R6 Replay (my version)",
+  "mainBinaryName": "r6replay-mine",
+  "identifier": "com.r6replay.mine",
+  "app": {
+    "windows": [
+      {
+        "title": "R6 Replay (my version)",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 900,
+        "minHeight": 600,
+        "dragDropEnabled": false
+      }
+    ]
+  },
+  "bundle": {
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "my version",
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "nsis": {
+        "installerHooks": null
+      }
+    }
+  }
+}

@@ -5,8 +5,8 @@
 // 1.4 MB per round, several GB in all), so every pro round opens in the viewer from the store; without it a pro
 // round opens from its .rec when that is on this computer.
 //
-//   corepack pnpm --dir apps/desktop tier1-pack -- --esports <folder>   into the app's data folder
-//   corepack pnpm --dir apps/desktop tier1-pack -- --full --limit 20 --out <folder>
+//   npm --prefix apps/desktop run tier1-pack -- --esports <folder>   into the app's data folder
+//   npm --prefix apps/desktop run tier1-pack -- --full --limit 20 --out <folder>
 //
 // Line of sight and space (r6-sight, apps/desktop/sight) are added from the 3D levels the app built from this
 // computer's own Siege install (<data dir>/levels, or --levels): only the numbers go into the pack, never a level.

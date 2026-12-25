@@ -7,8 +7,8 @@ Free, open-source tools for Rainbow Six Siege match replays (`.rec`). Website: [
   compared with the players in your lobbies and with pros. Opens any round in 2D, and in 3D from your own game
   install.
 - **Web app** at [r6replay.com/app](https://r6replay.com/app/): the same app in the browser, built from the same
-  screens (`apps/web`). You add your replay folder yourself (Chrome and Edge keep reading it while the tab is open),
-  and rounds open in 2D only: 3D needs the levels the desktop app builds from your own install. Nothing is uploaded;
+  screens (`apps/web`). You choose your replay folder yourself, again for new matches (browsers do not let a site
+  keep a folder under Program Files), and rounds open in 2D only: 3D needs the levels the desktop app builds from your own install. Nothing is uploaded;
   matches stay in the browser.
 - **Stats export** in both apps: the stats of any set of matches as an Excel workbook or CSV files, core stats (the
   ones SiegeGG shows) and advanced stats apart, ready to combine in Excel or Google Sheets ([STATS.md](docs/STATS.md)).
@@ -27,24 +27,37 @@ Replays are read on your computer and never sent anywhere. The parser is
 | `apps/desktop/sight/` | `r6-sight`: line of sight and walkable space on a 3D level |
 | `apps/desktop/src-tauri/` | the Rust backend: replay folders, the store on disk, 3D level builds, r6-dissect's parser program as a sidecar |
 | `apps/web/` | r6replay.com: the landing page and the web app (`/app/`), which is `apps/desktop/src` with a browser backend (`src/backend`) in place of Tauri. Hosting: [docs/HOSTING.md](docs/HOSTING.md) |
-| `docs/` | [PLAYSTYLE.md](docs/PLAYSTYLE.md) (store, watcher, metrics, rules), [COACHING.md](docs/COACHING.md) (focus loop, gunfights, line of sight), [STATS.md](docs/STATS.md) (the stats export: columns, core and advanced, combining exports), [VIEWER.md](docs/VIEWER.md) (the round viewer) |
+| `docs/` | [PLAYSTYLE.md](docs/PLAYSTYLE.md) (store, watcher, metrics, rules), [COACHING.md](docs/COACHING.md) (focus loop, gunfights, line of sight), [STATS.md](docs/STATS.md) (the stats export: columns, core and advanced, combining exports), [VIEWER.md](docs/VIEWER.md) (the round viewer), [MODIFY.md](docs/MODIFY.md) (setting up and changing your own version) |
+
+## Make your own version
+
+You do not need to write code: an AI coding tool such as Claude Code or Codex can set this up and change it for you.
+[r6replay.com/modify](https://r6replay.com/modify) has the steps and a prompt to paste. The tool follows
+[docs/MODIFY.md](docs/MODIFY.md).
 
 ## Build
 
-You need Node.js 22, pnpm (through `corepack`), Rust (stable), Go 1.23+ and, on Windows, the WebView2 runtime.
+**The web version** needs Node.js 22 or newer and nothing else. It shows the same screens as the desktop app, without 3D:
 
-1. Check out [r6-dissect](https://github.com/nicktstewart/r6-dissect) next to this repository (or set
-   `R6_DISSECT_DIR`) and build its WebAssembly parser there (`scripts/build-wasm.sh`). Only the parser is used:
-   `apps/desktop/scripts/copy-parser.mjs` copies the WebAssembly build in, and `scripts/build-parser.mjs` builds its
-   command-line program as the desktop app's sidecar (about six times faster; run before `tauri dev` and
-   `tauri build`, and once before `cargo check`).
-2. Install and run:
+```sh
+npm run setup
+npm run web       # http://127.0.0.1:1433 (landing page) and /app/ (web app)
+```
 
-   ```sh
-   corepack pnpm install
-   corepack pnpm desktop   # the desktop app
-   corepack pnpm web       # r6replay.com locally: http://127.0.0.1:1433 (landing) and /app/ (web app)
-   ```
+**The desktop app** also needs Git, Go 1.23+, Rust (stable, MSVC) and, on Windows, the Microsoft C++ Build Tools
+("Desktop development with C++"), with [r6-dissect](https://github.com/nicktstewart/r6-dissect) checked out next to this
+repository (or `R6_DISSECT_DIR` set). Windows 10 and 11 already have the WebView2 runtime.
+
+```sh
+npm run setup
+npm run desktop         # R6 Replay (my version): its own data, beside the installed app
+npm run desktop:build   # its installer
+```
+
+`apps/desktop/scripts/build-parser.mjs` builds r6-dissect's command-line program as the desktop app's sidecar (about six
+times faster than WebAssembly) before `tauri dev` and `tauri build`; run it once before `cargo check`.
+`scripts/copy-parser.mjs` copies the WebAssembly parser from the r6-dissect checkout when it is built there
+(`scripts/build-wasm.sh`), and otherwise downloads the one r6replay.com uses.
 
 `R6REPLAY_DATA_DIR` keeps development data out of the real app data folder.
 
@@ -54,7 +67,7 @@ The "Pros" column comes from a pack of numbers built from pro match replays. Bui
 replays (one subfolder per match):
 
 ```sh
-corepack pnpm --dir apps/desktop tier1-pack -- --esports <folder>
+npm --prefix apps/desktop run tier1-pack -- --esports <folder>
 ```
 
 It stores numbers only (about 3 MB for 5,400 rounds), never replays or map geometry.

@@ -4,8 +4,11 @@
   "license": "AGPL-3.0-or-later",
   "packageManager": "pnpm@10.20.0",
   "scripts": {
-    "desktop": "pnpm --filter @r6replay/desktop tauri dev",
-    "web": "pnpm --filter @r6replay/web dev",
-    "typecheck": "pnpm -r typecheck"
+    "setup": "npx --yes pnpm@10.20.0 install --frozen-lockfile",
+    "web": "npm --prefix apps/web run dev",
+    "desktop": "npm --prefix apps/desktop run tauri -- dev --config src-tauri/tauri.mine.conf.json",
+    "desktop:build": "npm --prefix apps/desktop run tauri -- build --config src-tauri/tauri.mine.conf.json",
+    "typecheck": "npm --prefix apps/desktop run typecheck && npm --prefix apps/web run typecheck",
+    "test": "npm --prefix apps/desktop test"
   }
 }

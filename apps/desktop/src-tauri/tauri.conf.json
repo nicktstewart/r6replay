@@ -4,9 +4,9 @@
   "version": "0.6.2",
   "identifier": "com.r6replay.desktop",
   "build": {
-    "beforeDevCommand": "node scripts/build-parser.mjs && corepack pnpm dev",
+    "beforeDevCommand": "node scripts/build-parser.mjs && npm run dev",
     "devUrl": "http://127.0.0.1:1430",
-    "beforeBuildCommand": "node scripts/build-parser.mjs && corepack pnpm build",
+    "beforeBuildCommand": "node scripts/build-parser.mjs && npm run build",
     "frontendDist": "../dist"
   },
   "app": {

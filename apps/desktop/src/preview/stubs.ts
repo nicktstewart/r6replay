@@ -1,5 +1,6 @@
 // Browser preview stand-ins for the Tauri plugins (see core.ts).
 export const getVersion = async () => '0.4.0-preview';
+export const getIdentifier = async () => 'com.r6replay.preview';
 export const check = async () => null;
 export const relaunch = async () => {};
 export const open = async () => null;

@@ -5,6 +5,7 @@ import { chooseFolder } from './folders';
 
 declare const __APP_VERSION__: string;
 export const getVersion = async () => __APP_VERSION__;
+export const getIdentifier = async () => 'com.r6replay.web';
 
 // @tauri-apps/plugin-dialog
 export async function open(o?: { directory?: boolean; multiple?: boolean; defaultPath?: string }): Promise<string | string[] | null> {

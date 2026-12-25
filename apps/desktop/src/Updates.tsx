@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getVersion } from '@tauri-apps/api/app';
+import { getIdentifier, getVersion } from '@tauri-apps/api/app';
 import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { t } from './i18n';
@@ -8,6 +8,8 @@ import { UPDATE, type UpdateState } from './states';
 import { useMachine } from './useMachine';
 
 const RECHECK_MS = 6 * 3600 * 1000;
+/** Only the official app takes the official updates: they would replace a modified copy (tauri.mine.conf.json). */
+const OFFICIAL = 'com.r6replay.desktop';
 
 /** The app version in the sidebar, and an "Update to vX" button when the releases repository has a newer signed build. */
 export function Updates({ busy }: { busy: boolean }) {
@@ -18,7 +20,7 @@ export function Updates({ busy }: { busy: boolean }) {
     getVersion().then(setVersion, () => {});
     let stop = false;
     // offline or no release yet: stay quiet and try again later; the Store build is updated by the Store
-    const look = () => STORE.then((store) => store ? null : check()).then(u => { if (!stop && u && found.state.kind === 'none') found.to({ kind: 'available', update: u }); }, () => {});
+    const look = () => Promise.all([STORE, getIdentifier()]).then(([store, id]) => store || id !== OFFICIAL ? null : check()).then(u => { if (!stop && u && found.state.kind === 'none') found.to({ kind: 'available', update: u }); }, () => {});
     look();
     const t = setInterval(look, RECHECK_MS);
     return () => { stop = true; clearInterval(t); };
