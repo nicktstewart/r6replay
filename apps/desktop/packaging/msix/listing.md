@@ -4,7 +4,11 @@ What goes into Partner Center, field by field. Keep it in step with the app. The
 
 ## Description (up to 10,000 characters)
 
-R6 Replay reads the match replays Rainbow Six Siege saves on your PC and shows you what to work on next.
+The kill cam shows you how you died. R6 Replay shows you the pattern.
+
+Every death looks different: another map, another gun, another player. R6 Replay reads the match replays Rainbow Six Siege saves on your PC, puts all your deaths side by side, and finds the ones with the same cause.
+
+See how you die. Each cause comes with its share of your deaths, next to the rest of your lobby: pushing when they had to come to you, looking the wrong way, dying where no teammate could trade you, and more. Open the latest one and watch it happen. Causes that depend on what each player could see need the 3D maps, which the app builds once from your own copy of the game.
 
 One thing at a time. After your matches, Home opens with a single focus: a line to remember, your number next to your lobby's, and a moment from your own rounds that shows it. The app picks it for you, and you can change it whenever you like.
 
@@ -22,7 +26,7 @@ R6 Replay is a fan project. It is not affiliated with or endorsed by Ubisoft. Ra
 
 ## Short description
 
-Reads your Rainbow Six Siege replays, shows what to work on next, and lets you watch any round in 2D or 3D.
+See the pattern in how you die in Rainbow Six Siege. R6 Replay reads your match replays, finds what your deaths have in common, and shows you what to work on next.
 
 ## What's new in this version
 
@@ -30,6 +34,7 @@ The first version in the Microsoft Store.
 
 ## Product features (up to 200 characters each)
 
+- The pattern in how you die: what went wrong, counted over all your matches and compared with your lobby
 - Coaching on one thing at a time, picked from your own matches
 - Every death reviewed: what happened, and whether you could have avoided it
 - Watch any round in 2D, or in 3D with maps built from your own game install
