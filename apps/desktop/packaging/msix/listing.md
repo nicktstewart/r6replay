@@ -1,6 +1,6 @@
 # Microsoft Store listing (English)
 
-What goes into Partner Center, field by field. Keep it in step with the app. Japanese text is written separately.
+What goes into Partner Center, field by field. Keep it in step with the app. The Japanese text is written by Gemini from the same facts.
 
 ## Description (up to 10,000 characters)
 
