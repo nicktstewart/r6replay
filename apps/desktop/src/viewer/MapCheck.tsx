@@ -1,5 +1,6 @@
 // The map checker's button on the viewer's toolbar (store/mapCheck.ts): F2 for a numbered picture, and every map's latest match.
 import { useEffect } from 'react';
+import type { Ctx } from '../App';
 import { t } from '../i18n';
 import { mapName } from '../mapNames';
 import { useIndex } from '../store/library';
@@ -48,14 +49,20 @@ export function MapCheck({ v3 }: { v3: View3D | null }) {
   return <Pop label={<><Icon name="check" size={14} />{t('Map check')}</>} title={t('Every map with its latest match. F2 takes a numbered picture')}><MapList /></Pop>;
 }
 
-function MapList() {
+/** The same list as a screen of its own, from the sidebar. */
+export function MapCheckScreen({ ctx }: { ctx: Ctx }) {
+  if (!useMapCheck()) return null;
+  return <div className="rv-check-screen"><header className="page-head"><h1>{t('Map check')}</h1></header><MapList go={() => ctx.go('replays')} /></div>;
+}
+
+function MapList({ go = () => {} }: { go?: () => void }) {
   const check = useMapCheck()!, mine = useIndex('mine'), pros = useIndex('tier1');
   const rows = latestPerMap(mine?.matches ?? [], pros?.matches ?? []), now = viewer.S ? mapName(viewer.S.round.map?.name ?? '') : '';
   return <div className="rv-check">
     <p className="muted small">{t('{d} of {n} checked. F2 takes a numbered picture ({k} so far).', { d: rows.filter((r) => check.done.includes(r.map)).length, n: rows.length, k: check.shots })}</p>
     {rows.map(({ map, space, match }) => <div key={map} className={map === now ? 'now' : undefined}>
       <input type="checkbox" aria-label={t('{map} checked', { map })} checked={check.done.includes(map)} onChange={(e) => void tickMap(map, e.target.checked)} />
-      <button onClick={() => void openInViewer(space, match.key, map, () => {})}>{map}
+      <button onClick={() => { if (viewer.mode !== '3d') viewer.setMode('3d'); void openInViewer(space, match.key, map, go); }}>{map}
         <small className="muted">{match.time.slice(0, 10)}{space === 'tier1' ? ` · ${t('Pro')}` : ''}{check.taken[map] ? ` · ${t('Pictures: {n}', { n: check.taken[map] })}` : ''}</small></button>
     </div>)}
   </div>;

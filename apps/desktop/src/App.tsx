@@ -28,8 +28,10 @@ import { WEB } from './platform';
 import { WebAccess } from './WebAccess';
 import { CheckNow } from './CheckNow';
 import { Crash } from './Crash';
+import { MapCheckScreen } from './viewer/MapCheck';
+import { useMapCheck } from './store/mapCheck';
 
-export type Screen = 'home' | 'improve' | 'matches' | 'match' | 'coach' | 'replays' | 'settings';
+export type Screen = 'home' | 'improve' | 'matches' | 'match' | 'coach' | 'replays' | 'mapcheck' | 'settings';
 type MatchRef = { space: Space; key: string };
 export type Ctx = {
   go: (s: Screen, opts?: { match?: MatchRef }) => void;
@@ -148,9 +150,10 @@ export function App() {
     return () => { removeEventListener('keydown', key); removeEventListener('mouseup', mouse); };
   }, [go, back]);
 
+  const mapCheck = useMapCheck();
   const screen = place.screen;
   const active = screen === 'match' ? 'matches' : screen;
-  const nav = (id: Screen, label: string, icon: IconName, i: number) => <button key={id} className="nav" aria-current={active === id} onClick={() => go(id)} title={`${t(label)} (Ctrl ${i + 1})`}>
+  const nav = (id: Screen, label: string, icon: IconName, i: number) => <button key={id} className="nav" aria-current={active === id} onClick={() => go(id)} title={i < 0 ? t(label) : `${t(label)} (Ctrl ${i + 1})`}>
     <Icon name={icon} size={18} /><span>{t(label)}</span>
     {id === 'matches' && (live || watch.scan.kind === 'adding') && <i className="dot run" title={t('A match is being played')} />}
   </button>;
@@ -167,7 +170,7 @@ export function App() {
         <button className="icon-btn" onClick={toggleRail} title={`${railLabel} (Ctrl B)`} aria-label={railLabel} aria-expanded={!rail}><Icon name="panel" size={17} /></button>
       </div>
       <button className="nav" onClick={() => setPalette(true)} title={`${t('Search')} (Ctrl K)`}><Icon name="search" size={18} /><span>{t('Search')}</span><Kbd>Ctrl K</Kbd></button>
-      <div className="nav-list">{SCREENS.slice(0, 5).map(([id, label, icon], i) => nav(id, label, icon, i))}</div>
+      <div className="nav-list">{SCREENS.slice(0, 5).map(([id, label, icon], i) => nav(id, label, icon, i))}{mapCheck && nav('mapcheck', 'Map check', 'cube', -1)}</div>
       <div className="side-foot">
         {WEB ? <WebAccess /> : <Updates busy={false} />}
         <div className={`side-status ${live ? 'live' : ''}`} title={status}><i className={`dot ${live || watch.scan.kind === 'adding' ? 'run' : 'ok'}`} /><span className="grow">{status}</span><CheckNow compact /></div>
@@ -183,6 +186,7 @@ export function App() {
         {screen === 'match' && <MatchScreen ctx={ctx} />}
         {screen === 'coach' && <CoachScreen ctx={ctx} />}
         {screen === 'replays' && <ReplaysScreen ctx={ctx} />}
+        {screen === 'mapcheck' && <MapCheckScreen ctx={ctx} />}
         {screen === 'settings' && <SettingsScreen />}
       </Crash></div>
     </main>
