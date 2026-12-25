@@ -22,20 +22,23 @@ const ids = new Map();
 for (const r of m.rounds) for (const p of r.facts.players) if (p.p && !ids.has(p.p)) ids.set(p.p, `sample-${ids.size + 1}`);
 const me = m.rounds.flatMap((r) => r.facts.players).find((p) => p.u === player);
 if (!me) throw new Error(`no ${player} in ${m.title}: ${[...new Set(m.rounds.flatMap((r) => r.facts.players.map((p) => p.u)))].join(', ')}`);
-const swap = (text) => { let s = text; for (const [a, b] of ids) s = s.replaceAll(a, b); return s; };
+// the players first, then any other ID in the files: the observer who recorded it, the match
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const swap = (text) => text.replace(UUID, (id) => { if (!ids.has(id)) ids.set(id, `sample-${ids.size + 1}`); return ids.get(id); });
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 let size = 0;
-const put = (name, value) => { writeFileSync(join(out, name), gzipSync(value, { level: 9 })); size += statSync(join(out, name)).size; };
+const put = (name, value) => {
+  if (value.search(UUID) >= 0) throw new Error(`${name} still holds an account ID`);
+  writeFileSync(join(out, name), gzipSync(value, { level: 9 })); size += statSync(join(out, name)).size;
+};
 const rounds = m.rounds.map((r) => {
   const name = `R${String(r.n).padStart(2, '0')}.bin`;
   const json = JSON.stringify(read(join(pack, m.key, `${name.slice(0, 3)}.json.gz`)), (k, v) => (DROP.has(k) ? undefined : typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v));
   put(name, swap(json));
   return { n: r.n, file: `sample/${name}`, rec: null, parser: r.parser, facts: { ...r.facts, rec: me.p, recName: me.u } };
 });
-const left = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
-const index = swap(JSON.stringify({ ...m, key: 'sample', matchID: 'sample', rec: me.p, recName: me.u, folders: [], tags: [], added: 0, over: true, rounds })).replaceAll(m.matchID, 'sample');
+const index = swap(JSON.stringify({ ...m, key: 'sample', matchID: 'sample', rec: me.p, recName: me.u, folders: [], tags: [], added: 0, over: true, rounds }));
 put('index.bin', index);
 console.log(`${m.title}, ${m.map}, ${rounds.length} rounds, from the side of ${me.u}: ${(size / 1e6).toFixed(1)} MB -> ${out}`);
-console.log(`IDs of that form still in the index: ${(index.match(left) ?? []).length}`);

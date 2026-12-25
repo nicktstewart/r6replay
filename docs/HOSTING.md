@@ -39,13 +39,15 @@ npm --prefix apps/desktop run tier1-pack -- --esports <folder with the match> --
 node apps/desktop/scripts/build-sample.mjs --pack <pack> --player "<name in the match>"
 ```
 
-Account IDs are replaced by made-up ones; player names stay. Only a match whose replays the organiser published. Make it
-again when `FACTS_VERSION` goes up, or its page misses the new numbers. To publish it, before the website and the app are
-built (a prerelease, so that the updater never takes it for the latest version of the app):
+The match is Team Falcons vs G2 Esports, Chalet, 2026-10-12, seen as Shaiiko. Ubisoft links its replays on the public
+[match page](https://www.ubisoft.com/en-us/esports/rainbow-six/siege/match/8371); use only matches with such a link. Every
+account and match ID is replaced by a made-up one (the script stops when one is left); player names stay. Make it again when
+`FACTS_VERSION` goes up, or its page misses the new numbers.
 
-```bash
-gh release create sample-match apps/desktop/public/sample/index.bin apps/desktop/public/sample/R*.bin --prerelease --latest=false --title "Sample match" --notes "Data for the sample match in the app."
-```
+To publish it, before the website and the app are built: open the
+[new release form](https://github.com/nicktstewart/r6replay/releases/new?tag=sample-match&title=Sample+match&prerelease=1), attach
+every file of `apps/desktop/public/sample`, keep "Set as a pre-release" on and publish. As a prerelease the updater never takes
+it for the latest version of the app.
 
 ## Desktop releases (GitHub Releases)
 
