@@ -11,7 +11,7 @@ use crate::geom::{Aabb, Tri, V3};
 use crate::level::Level;
 
 /// Bumped when plans are drawn differently: cached plans of an older version are drawn again.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// Pixels per metre.
 pub const PPM: f32 = 20.0;
@@ -417,7 +417,9 @@ fn draw_split(level: &Level, s: &Storey, alt: f32) -> Plan {
 }
 
 fn draw_at(level: &Level, s: &Storey, b: f32) -> (Plan, Vec<f32>) {
-    let area = level.building.expand(MARGIN);
+    // wide enough for the 8 m frame and what the map's bounds add to it
+    let grow = bounds(&level.map).map_or(0.0, |b| b.grow.into_iter().fold(0.0, f32::max));
+    let area = level.building.expand(MARGIN.max(9.0 + grow));
     let g = Grid { w: ((area.max.x - area.min.x) * PPM).ceil() as usize, h: ((area.max.y - area.min.y) * PPM).ceil() as usize, x0: area.min.x, y0: area.max.y, ppm: PPM };
     let n = g.w * g.h;
     let (cut_z, low_z) = (b + CUT, b + CUT_LOW);

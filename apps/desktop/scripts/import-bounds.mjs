@@ -14,7 +14,7 @@ const drawn = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 // the plans the bounds were drawn on (the editor's), for the frame's old north edge
 const plans = JSON.parse(readFileSync(join(dirname(process.argv[2]), '..', 'detailed', 'plans.json'), 'utf8')).maps;
 // more of the map than the usual frame shows, by hand
-const GROW = { Oregon: [6, 0, 0, 0], Lair: [6, 0, 0, 0] };
+const GROW = { Oregon: [6, 0, 0, 5], Lair: [6, 0, 0, 0], 'Calypso-Casino': [0, 9, 0, 0] };
 
 function simplify(pts, tol) {
   if (pts.length < 3) return pts;
