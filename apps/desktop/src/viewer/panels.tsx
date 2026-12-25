@@ -307,7 +307,7 @@ export function LayersMenu({ S, is3d }: { S: RoundState; is3d: boolean }) {
     {!is3d && <><h3>{t('What the marks mean')}</h3><Legend S={S} /></>}
     <h3>{t('Keys')}</h3>
     <p className="muted small">{t('Space play · ← → 1 s · , . 0.1 s · [ ] round · 1–9 floor · click a player to follow · double-click to fit')}</p>
-    {is3d && <p className="muted small">{t('3D: V cameras · F frame the round · W A S D move · Q E or wheel down and up · Shift Ctrl a floor up and down · Alt slower · drone camera: C switches, ↑ ↓ drones')}</p>}
+    {is3d && <p className="muted small">{t('3D: V cameras · F frame the round · W A S D move · Q E or wheel down and up · Shift Ctrl a floor up and down · - = speed · Alt slower · drone camera: C switches, ↑ ↓ drones')}</p>}
   </div>;
 }
 

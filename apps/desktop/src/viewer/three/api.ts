@@ -4,6 +4,8 @@ import type { Layers } from '../session';
 
 export const CAMERAS = ['orbit', 'follow', 'eyes', 'drone', 'top'] as const;
 export type Camera = typeof CAMERAS[number];
+/** How fast the free camera flies (m/s). */
+export const FLY_SPEEDS = [1.5, 3, 6, 12, 24, 48];
 export type DroneMode = 'over' | 'pov';
 
 /** What the 3D view needs from the viewer session. */
@@ -26,4 +28,4 @@ export type DroneInfo = {
   index: number; count: number; out: boolean; owner: string; type: string; floor: string;
   when: 'before' | 'after' | 'out'; start: number; end: number; removed: boolean; sees: string[] | null;
 };
-export type Ui3D = { camera: Camera; droneMode: DroneMode; xray: boolean; planUnder: boolean; hasModel: boolean; drone: DroneInfo | null; prep: boolean };
+export type Ui3D = { camera: Camera; droneMode: DroneMode; xray: boolean; planUnder: boolean; hasModel: boolean; flySpeed: number; drone: DroneInfo | null; prep: boolean };

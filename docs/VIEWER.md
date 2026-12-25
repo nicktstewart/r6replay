@@ -145,7 +145,9 @@ finds 94 % of the open points and wrongly opens 14 % of the closed ones; the old
 65 % and 11 %. Known difference: thin strips the game sometimes drops between bullet holes stay.
 
 - **Free**, like the game's replay camera: drag to look, `W` `A` `S` `D` to move, wheel or `Q` `E` down and up, `Alt`
-  slower, `Shift` and `Ctrl` a floor up and down, double-click a spot to glide there, `F` to frame the round.
+  slower, `-` and `=` change the speed (a quarter to eight times), `Shift` and `Ctrl` a floor up and down, double-click a spot to glide there, `F` to frame the round.
+  To check maps, put a file `map-check.json` holding `{}` in the data folder: a **Map check** button lists every map with
+  its latest match and a tick, and `F2` saves a numbered picture and where it was taken (`matches/check/`).
 - **Follow**: behind the followed player's shoulder, looking along their aim; drag to swing, wheel for distance.
 - **Eyes**: the followed player's own view, exactly along their aim (no easing, which trailed fast turns).
 

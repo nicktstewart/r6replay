@@ -75,6 +75,13 @@
 .rv-menu button:hover:not(:disabled) { background: var(--plate); border-color: transparent; }
 .rv-menu p { margin: 6px 10px 2px; }
 .rv-chk { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 13px; background: var(--card); min-height: 34px; border-radius: var(--r-sm); cursor: pointer; }
+.rv-chk select { padding: 1px 4px; font-size: 13px; }
+.rv-bar:has(.rv-pop.open) { z-index: 6; }
+.rv-check { display: grid; gap: 2px; width: 300px; max-height: min(520px, 50vh); overflow: hidden auto; }
+.rv-check > div { display: flex; align-items: center; gap: 8px; padding-left: 8px; border-radius: var(--r-sm); }
+.rv-check > div.now { background: var(--plate); }
+.rv-check button { flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 0; padding: 5px 8px; background: transparent; border-color: transparent; }
+.rv-check button:hover { background: var(--plate); }
 .rv-chk input, .rv-layers input { accent-color: var(--brand); margin: 0; }
 .rv-layers h3 { font: 640 13px var(--display); margin: 14px 0 6px; }
 .rv-layers h3:first-child { margin-top: 0; }

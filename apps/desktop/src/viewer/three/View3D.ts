@@ -16,7 +16,7 @@ import type { Layers } from '../session';
 import { Machine } from '../../machine';
 import { drag, LEVEL, POINTER, press, rigOf, SCENE, type LevelState, type PointerState, type Rig, type SceneState } from '../../states';
 
-import { CAMERAS, type Camera, type DroneInfo, type DroneMode, type Host, type Ui3D } from './api';
+import { CAMERAS, FLY_SPEEDS, type Camera, type DroneInfo, type DroneMode, type Host, type Ui3D } from './api';
 import { boardHit, buildCuts, cutMaterial, makeCutUniforms, type CutUniforms, type Input } from './cuts';
 import {
   BREAKS, buildGrid, flatsOf, half, isHatch, isSlab, levelFloors, levelMaterial, levelParts, liftColors, markRaised, panelSurfaces, partOf, pieces, PLATE_LIFT, playerFloorZ, walkGrid,
@@ -51,9 +51,10 @@ const COVER_SIZE = { deployable: [1.05, 0.95], talon: [1.0, 1.3] } as const;
 const CARRIED = { up: [0.62, 1.0], extended: [0.8, 1.85] } as const;
 const DEFUSER = 0xffc83d; // the defuser's outline
 const Z = new THREE.Vector3(0, 0, 1);
-const DRONE_MODE_KEY = 'r6replay.viewer.droneMode', XRAY_KEY = 'r6replay.viewer.xray', PLAN_UNDER_KEY = 'r6replay.viewer.planUnder';
+const DRONE_MODE_KEY = 'r6replay.viewer.droneMode', XRAY_KEY = 'r6replay.viewer.xray', PLAN_UNDER_KEY = 'r6replay.viewer.planUnder', FLY_KEY = 'r6replay.viewer.flySpeed';
 const HEAD = 1.6;
-const FLY_SPEED = 6, FLY_SLOW = 1.5; // m/s
+const FLY_SLOW = 1 / 4; // with Alt held
+const FASTER: Record<string, number> = { Minus: -1, NumpadSubtract: -1, Equal: 1, NumpadAdd: 1 };
 const FLY = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']);
 const WALL_CELL = 0.12; // metres
 
@@ -142,6 +143,7 @@ export class View3D {
   private rayCache = new Map<string, { at: number; o: THREE.Vector3; d: THREE.Vector3; dist: number | null }>();
   private look = { yaw: 0, pitch: -0.3 }; // the free camera's heading and pitch (radians)
   private held = new Set<string>();
+  private flySpeed = (() => { const v = Number(stored(FLY_KEY, '6')); return FLY_SPEEDS.includes(v) ? v : 6; })();
   private readonly pointer = new Machine<PointerState>('3D pointer', POINTER, { kind: 'up' });
   private ray = new THREE.Raycaster();
   private droneRing: THREE.Mesh;
@@ -239,9 +241,20 @@ export class View3D {
 
   private emitUi(drone: DroneInfo | null) {
     const S = this.host.state().S;
-    const u: Ui3D = { camera: this.camKind, droneMode: this.droneMode, xray: this.xray, planUnder: this.planUnder, hasModel: !!this.model, drone, prep: !!S && S.tMin < 0 };
+    const u: Ui3D = { camera: this.camKind, droneMode: this.droneMode, xray: this.xray, planUnder: this.planUnder, hasModel: !!this.model, flySpeed: this.flySpeed, drone, prep: !!S && S.tMin < 0 };
     const key = JSON.stringify(u);
     if (key !== this.lastUi) { this.lastUi = key; this.host.ui(u); }
+  }
+
+  setFlySpeed(v: number) { this.flySpeed = v; keep(FLY_KEY, String(v)); this.dirty = true; }
+  /** What is on show now, and where it is seen from (metres, degrees); `at`: the level in the middle of the picture. */
+  picture() {
+    this.lookPass.render(this.renderer, this.scene, this.camera, performance.now()); // the canvas holds a picture only until the browser has shown it
+    const image = createImageBitmap(this.canvas);
+    this.dirty = true;
+    const d = this.camera.getWorldDirection(new THREE.Vector3()), o = this.camera.position, far = this.rayLevel(o, d, 120, null);
+    const r = (v: THREE.Vector3) => v.toArray().map((x) => Math.round(x * 100) / 100), deg = (x: number) => Math.round(THREE.MathUtils.radToDeg(x) * 10) / 10;
+    return { image, place: { camera: this.camKind, eye: r(o), yaw: deg(Math.atan2(d.y, d.x)), pitch: deg(Math.asin(d.z)), fov: Math.round(this.camera.fov), at: far === null ? null : r(o.clone().addScaledVector(d, far)) } };
   }
 
   setXray(on: boolean) { this.xray = on; keep(XRAY_KEY, on ? '1' : '0'); this.frame(); }
@@ -326,7 +339,7 @@ export class View3D {
   // ---------- keys ----------
 
   // V cycles cameras, F frames the round. The free camera moves as the game's replay camera does: W A S D across the
-  // ground where it faces, Q and E (or the wheel) down and up, Alt slower, Shift and Ctrl a floor up and down.
+  // ground where it faces, Q and E (or the wheel) down and up, - and = change the speed, Alt slower, Shift and Ctrl a floor up and down.
   private onKey = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement | null;
     if (el?.closest?.('input, select, textarea') || e.metaKey) return;
@@ -335,6 +348,7 @@ export class View3D {
     if (e.ctrlKey || e.altKey) return;
     if (e.code === 'KeyV') this.setCamera(CAMERAS[(CAMERAS.indexOf(this.camKind) + 1) % CAMERAS.length]);
     if (e.code === 'KeyF') this.frameAll();
+    if (this.camKind === 'orbit' && FASTER[e.code]) this.setFlySpeed(FLY_SPEEDS[THREE.MathUtils.clamp(FLY_SPEEDS.indexOf(this.flySpeed) + FASTER[e.code], 0, FLY_SPEEDS.length - 1)]);
     if (this.camKind === 'drone' && e.code === 'KeyC') this.setDroneMode(this.droneMode === 'pov' ? 'over' : 'pov');
     if (this.camKind === 'drone' && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) { this.stepDrone(e.code === 'ArrowDown' ? 1 : -1); e.preventDefault(); }
     if (FLY.has(e.code)) {
@@ -387,7 +401,7 @@ export class View3D {
     if (held.has('KeyE')) m.z += 1;
     if (held.has('KeyQ')) m.z -= 1;
     if (!m.lengthSq()) return false;
-    m.normalize().multiplyScalar((held.has('Alt') ? FLY_SLOW : FLY_SPEED) * dt);
+    m.normalize().multiplyScalar(this.flySpeed * (held.has('Alt') ? FLY_SLOW : 1) * dt);
     this.camera.position.add(m);
     this.aimFree();
     this.focus = null;

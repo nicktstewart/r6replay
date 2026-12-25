@@ -7,6 +7,7 @@ import { WEB } from '../platform';
 import { Icon } from '../ui';
 import { fmtT } from './model';
 import { Map2D } from './Map2D';
+import { MapCheck } from './MapCheck';
 import { Feed, Hud, LayersMenu, MatchStats, Name, PlayerCard, Pop, RoundInfo, RoundsBar, Timeline } from './panels';
 import { droppedFiles, fileSources, useViewer, viewer } from './session';
 import { SoundCompass } from './SoundCompass';
@@ -14,14 +15,14 @@ import { Stage3D } from './Stage3D';
 import { VideoMenu, VideoPane } from './VideoPane';
 import { addFile, folder as videoFolder, VIDEO } from './recording/files';
 import { useRecording } from './recording/recording';
-import { CAMERAS, type Camera, type Ui3D } from './three/api';
+import { CAMERAS, FLY_SPEEDS, type Camera, type Ui3D } from './three/api';
 import type { View3D } from './three/View3D';
 import './viewer.css';
 import { setWatching } from '../store/watching';
 
 const CAMERA_LABELS: Record<Camera, string> = { orbit: 'Free', follow: 'Follow', eyes: 'Eyes', drone: 'Drone', top: 'Top' };
 const CAMERA_TITLES: Record<Camera, string> = {
-  orbit: "As in the game's replay: drag to look around, W A S D to move, wheel (or Q and E) down and up, Alt slower, Shift and Ctrl a floor up and down. Double-click a spot to go to it, F to frame the round. V cycles cameras",
+  orbit: "As in the game's replay: drag to look around, W A S D to move, wheel (or Q and E) down and up, - and = for the speed, Alt slower, Shift and Ctrl a floor up and down. Double-click a spot to go to it, F to frame the round. V cycles cameras",
   follow: 'Behind the followed player, looking where they aim (click a player to follow). While they are on a camera or drone, it goes there with them. Drag to swing around, wheel for distance, double-click to reset',
   eyes: "The followed player's own view: along their aim, or through the camera or drone they are on",
   drone: "A drone: from just behind it, or through its own camera (C switches). Up and Down (or the arrows in the panel) flip through the drones out at this moment. Drag to look around, wheel for distance, double-click to reset",
@@ -101,6 +102,7 @@ export function Viewer({ title }: { title?: string | null }) {
           <button key={i} aria-pressed={i === viewer.floor} title={t('Floor {n} (key {k})', { n: f.name, k: i + 1 })} onClick={() => { viewer.setFollow(null); viewer.setFloor(i); }}>{f.name === 'All floors' ? t('All floors') : f.name}</button>)}</div>
         <Pop label={t('Round')}><RoundInfo S={S} /></Pop>
         <Pop label={t('Layers')}><LayersMenu S={S} is3d={is3d} /></Pop>
+        <MapCheck v3={v3} />
       </div>}
       {S && <div className="rv-bar rv-bar-right">
         {!rec.rec && !videoFolder() ? null : rec.rec && !rec.shown ? <button className="rv-btn" title={t('Your recording of this round, next to the map')} onClick={() => rec.show(true)}><Icon name="video" size={15} />{t('Your video')}</button>
@@ -112,6 +114,8 @@ export function Viewer({ title }: { title?: string | null }) {
         {is3d && v3 && ui && <>
           <div className="seg" role="group" aria-label={t('Camera')}>{CAMERAS.map((c) =>
             <button key={c} aria-pressed={ui.camera === c} title={t(CAMERA_TITLES[c])} onClick={() => v3.setCamera(c)}>{t(CAMERA_LABELS[c])}</button>)}</div>
+          {ui.camera === 'orbit' && <label className="rv-chk" title={t('How fast the free camera moves (keys - and =)')}>{t('Move')}
+            <select value={ui.flySpeed} onChange={(e) => { v3.setFlySpeed(Number(e.target.value)); e.target.blur(); }}>{FLY_SPEEDS.map((v) => <option key={v} value={v}>{v / 6}×</option>)}</select></label>}
           {ui.hasModel && <label className="rv-chk"><input type="checkbox" checked={ui.planUnder} onChange={(e) => v3.setPlanUnder(e.target.checked)} />{t('Floor plan')}</label>}
           <label className="rv-chk" title={t('Players behind walls or on other floors show as outlines')}><input type="checkbox" checked={ui.xray} onChange={(e) => v3.setXray(e.target.checked)} />{t('See through')}</label>
           <button className="rv-btn" title={t('A map model you built from your own game files (.glb). It stays on this computer.')} onClick={() => model.current?.click()}>{t('Map model…')}</button>
