@@ -1,0 +1,66 @@
+# Microsoft Store listing (English)
+
+What goes into Partner Center, field by field. Keep it in step with the app. Japanese text is written separately.
+
+## Description (up to 10,000 characters)
+
+R6 Replay reads the match replays Rainbow Six Siege saves on your PC and shows you what to work on next.
+
+One thing at a time. After your matches, Home opens with a single focus: a line to remember, your number next to your lobby's, and a moment from your own rounds that shows it. The app picks it for you, and you can change it whenever you like.
+
+Learn from every match. See how each round went, which deaths could have been avoided and why, and watch them from your side or your killer's.
+
+Watch any round. Every player, shot, drone and gadget on the map in 2D. Build the 3D maps once from your own copy of the game to follow a player or look through their eyes.
+
+Your stats, in full. Rating, KOST, opening duels, trades, gunfights, operators and maps, for you and everyone in your lobbies. Export them to Excel or CSV.
+
+Private by design. Replays are read on your computer and are never uploaded. No account, no ads, no analytics. The code is open source.
+
+You need Rainbow Six Siege on this PC with Match Replay turned on in the game's settings.
+
+R6 Replay is a fan project. It is not affiliated with or endorsed by Ubisoft. Rainbow Six Siege is a trademark of Ubisoft Entertainment.
+
+## Short description
+
+Reads your Rainbow Six Siege replays, shows what to work on next, and lets you watch any round in 2D or 3D.
+
+## What's new in this version
+
+The first version in the Microsoft Store.
+
+## Product features (up to 200 characters each)
+
+- Coaching on one thing at a time, picked from your own matches
+- Every death reviewed: what happened, and whether you could have avoided it
+- Watch any round in 2D, or in 3D with maps built from your own game install
+- Stats for every match, next to the players in your lobbies
+- Export to Excel and CSV
+- New matches are read in the background by themselves
+- English and Japanese
+- Nothing is uploaded: no account, no ads, no analytics
+
+## Search terms (up to 7, 30 characters each)
+
+- rainbow six siege
+- r6 replay
+- siege stats
+- siege coach
+- match replay
+- r6 stats
+- replay viewer
+
+## Properties
+
+- Category: Utilities & tools
+- Privacy policy: https://r6replay.com/privacy
+- Website: https://r6replay.com
+- Support: https://github.com/nicktstewart/r6replay/issues
+- Copyright: Nick T. Stewart, AGPL-3.0-or-later
+
+## Why the app needs runFullTrust
+
+R6 Replay is a classic desktop app (Win32, Tauri). It reads the replay files that Rainbow Six Siege saves in the game's own folder, watches that folder for new matches in the background, and runs a bundled command-line parser on them. None of this works in the app container.
+
+## Notes for certification
+
+No account or sign-in is needed. The app reads replay files from Rainbow Six Siege (.rec). Without the game or any replays, it opens on an empty Home page that explains where replays come from; this is expected. It does not modify the game, read its memory or run anything inside it.

@@ -62,7 +62,8 @@ cd apps/desktop
 corepack pnpm msix
 ```
 
-Upload `src-tauri/target/msix/R6Replay_<version>_x64.msix` in a new submission. Certification takes up to three
+Upload `src-tauri/target/msix/R6Replay_<version>_x64.msix` in a new submission. The listing text is in
+`packaging/msix/listing.md`; screenshots never show real player names. Certification takes up to three
 business days. Once the app is live, remove `hidden` from the Store button in `apps/web/index.html` (search `STORE_URL`).
 The Store page: https://apps.microsoft.com/detail/9MXQCHQ8KRNG
 
