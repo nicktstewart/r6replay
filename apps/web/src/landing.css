@@ -43,6 +43,7 @@ section.hero { border-top: 0; padding: 88px 0 72px; max-width: 760px; }
 .hero h1 span { color: var(--brand-ice); }
 .lead { font-size: 19px; color: var(--soft); margin: 24px 0 32px; max-width: 640px; }
 .cta { display: flex; gap: 12px; flex-wrap: wrap; }
+.cta.own { align-items: center; margin-top: 24px; color: var(--soft); }
 .fine { color: var(--faint); font-size: 14px; margin-top: 18px; }
 
 .features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
@@ -102,3 +103,11 @@ footer .links a:hover { color: var(--ink); }
 /* until the Store page is live, the GitHub download is the main button */
 #store[hidden] + .btn { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
 [hidden] { display: none !important; }
+
+/* the guide to making your own version */
+.guide ol { color: var(--soft); padding-left: 20px; display: grid; gap: 6px; }
+.guide b { color: var(--ink); }
+.intro { font-size: 18px; }
+.prompt { position: relative; margin: 14px 0; }
+.prompt pre { margin: 0; padding: 56px 18px 18px; background: var(--card); border: 1px solid var(--rule-2); border-radius: var(--r-sm); color: var(--ink); font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompt .btn { position: absolute; top: 12px; right: 12px; }

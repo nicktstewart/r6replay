@@ -20,6 +20,7 @@
     <a class="brand" href="/"><img src="/logo.png" width="34" height="34" alt="" /><span>R6 Replay</span></a>
     <nav>
       <a href="#compare">Desktop or web</a>
+      <a href="/modify">Make it yours</a>
       <a href="#open-source">Open source</a>
       <a href="https://github.com/nicktstewart/r6replay">GitHub</a>
       <a class="btn small" href="/app/">Open the web app</a>
@@ -67,7 +68,7 @@
             <tr><td>Stats, match pages, coaching, gunfights</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
             <tr><td>CSV and Excel exports</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
             <tr><td>2D round viewer</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-            <tr><td>New matches</td><td class="yes">Read by themselves after every match, in the background</td><td>You add your replay folder. Chrome and Edge keep reading it while the tab is open; other browsers need it chosen again each visit.</td></tr>
+            <tr><td>New matches</td><td class="yes">Read by themselves after every match, in the background</td><td>You choose your replay folder, and again to add new matches: browsers don't let a site keep reading a folder under Program Files</td></tr>
             <tr><td>3D view and line of sight</td><td class="yes">Built once from your own Siege install, kept on your PC</td><td class="no">No: the 3D maps are Ubisoft's and are never hosted</td></tr>
             <tr><td>Parsing speed</td><td class="yes">Native parser, many rounds at once</td><td>WebAssembly in your browser, a few seconds a round</td></tr>
           </tbody>
@@ -79,6 +80,7 @@
       <div>
         <h2>Download</h2>
         <p>Windows 10 and 11. Free, no account, no ads.</p>
+        <p><b>First, turn on Match Replay in Siege</b> (Options → General) and play a match. The game only saves replays while it is on.</p>
         <div class="cta">
           <!-- STORE_URL: remove hidden once the app is live in the Store -->
           <a class="btn primary" id="store" href="https://apps.microsoft.com/detail/9MXQCHQ8KRNG" hidden>Get it from Microsoft Store</a>
@@ -107,11 +109,12 @@
           <span class="lic">AGPL-3.0</span>
           <h3>r6replay</h3>
           <p>This app: the desktop app and this website, from the same code. Stats, exports, coaching and the round viewer, all built on r6-dissect's JSON. Fork it and make the app you want.</p>
-          <pre><code>corepack pnpm install
-corepack pnpm desktop</code></pre>
+          <pre><code>npm run setup
+npm run web</code></pre>
           <span class="go">github.com/nicktstewart/r6replay →</span>
         </a>
       </div>
+      <div class="cta own"><a class="btn primary" href="/modify">Make your own version with AI</a><span>No coding needed: paste one prompt into Claude Code or Codex.</span></div>
       <p class="fine">3D levels are built on your own computer from your own game install by <a href="https://github.com/nicktstewart/r6-maps">r6-maps</a> (AGPL-3.0). No game file is ever hosted here.</p>
     </section>
   </main>

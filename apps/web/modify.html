@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Make your own version of R6 Replay, without writing code</title>
+  <meta name="description" content="R6 Replay is open source. Install an AI coding tool such as Claude Code or Codex, paste one prompt, and change the app: your own stats, coaching and look, tested on your own Siege replays." />
+  <link rel="canonical" href="https://r6replay.com/modify" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://r6replay.com/modify" />
+  <meta property="og:title" content="Make your own version of R6 Replay" />
+  <meta property="og:description" content="Paste one prompt into an AI coding tool and change the app. No coding needed." />
+  <meta property="og:image" content="https://r6replay.com/logo.png" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <script type="module" src="/src/landing.ts"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/"><img src="/logo.png" width="34" height="34" alt="" /><span>R6 Replay</span></a>
+    <nav>
+      <a href="https://github.com/nicktstewart/r6replay">GitHub</a>
+      <a class="btn small" href="/app/">Open the web app</a>
+    </nav>
+  </header>
+  <main class="doc guide">
+    <h1>Make it yours</h1>
+    <p class="intro">Want a stat we don't show, different coaching, or another look? Ask an AI coding tool to change the app for you. You don't need to know how to code.</p>
+
+    <h2>What you need</h2>
+    <ul>
+      <li>A Windows PC. Nothing for developers has to be installed already.</li>
+      <li>An AI coding tool. <a href="https://code.claude.com/docs/en/desktop-quickstart">Claude Code</a> comes with the Claude desktop app and needs a paid plan; Pro is enough to start. <a href="https://learn.chatgpt.com/docs/app">Codex</a> comes with the ChatGPT desktop app. Other tools that can run commands on your PC should work too.</li>
+      <li>Some replays of your own. Turn on <b>Match Replay</b> in Siege under Options → General, then play a match.</li>
+    </ul>
+
+    <h2>Set it up</h2>
+    <ol>
+      <li>Install the tool and sign in.</li>
+      <li>Make an empty folder, for example <code>r6replay-mine</code> in Documents, and open it in the tool. In the Claude app, that is the <b>Code</b> tab, then <b>Open folder…</b></li>
+      <li>Paste this and send it:</li>
+    </ol>
+    <div class="prompt">
+      <button class="btn small" type="button" data-copy="prompt">Copy</button>
+      <pre id="prompt">I want to make my own version of R6 Replay, an open-source app that reads Rainbow Six Siege match replays. I don't write code, and this Windows PC may have no developer tools installed.
+
+1. Download https://github.com/nicktstewart/r6replay into this folder.
+2. Read AGENTS.md and docs/MODIFY.md in it, and set up the web version. Tell me what you want to install and why before you install it.
+3. Start it, open it in my browser, and tell me how to load my own replays.
+
+Don't change anything yet. When it works, ask me what I want to be different.</pre>
+    </div>
+    <p>The tool asks before it installs or runs things. Read what it says, and ask it to explain anything that isn't clear.</p>
+
+    <h2>Then ask for changes</h2>
+    <p>One at a time works best. Look at the result with your own replays, and say what is off. Some ideas:</p>
+    <ul>
+      <li>"Add my win rate per map to the Stats screen."</li>
+      <li>"Show who I trade with most often in our five-stack."</li>
+      <li>"Add a column for opening duels won to the Excel export."</li>
+      <li>"Only coach me on defence, and use shorter tips."</li>
+      <li>"Make a page that compares two players from the same match."</li>
+      <li>"Change the colours to my team's: black and gold."</li>
+    </ul>
+
+    <h2>Good to know</h2>
+    <ul>
+      <li><b>You can't break the installed app.</b> Your version keeps its matches apart from it.</li>
+      <li><b>Something went wrong?</b> Say "undo the last change", or paste the error you see.</li>
+      <li><b>The web version comes first</b> because it is quick to set up. It has no 3D and reads new matches only when you choose the folder again. If you need more, ask for the desktop version: it takes several GB of tools.</li>
+      <li><b>Big changes use more of your plan.</b> If you reach its limit, your work stays in the folder. Carry on later.</li>
+      <li><b>Want our updates too?</b> Say "get the newest R6 Replay and keep my changes".</li>
+    </ul>
+
+    <h2>Sharing your version</h2>
+    <p>For yourself, change whatever you like. If you give it to others or put it online, the <a href="https://github.com/nicktstewart/r6replay/blob/main/LICENSE">AGPL-3.0 licence</a> asks you to share its source code under the same licence, keep the credits and say that you changed it. Please give it its own name.</p>
+    <p>Don't publish replay files or exports: they hold other players' names and account IDs.</p>
+    <p>Made something everyone would want? <a href="https://github.com/nicktstewart/r6replay/pulls">Send it to us</a>.</p>
+  </main>
+  <footer>
+    <div class="links">
+      <a href="/">Home</a>
+      <a href="/app/">Web app</a>
+      <a href="https://github.com/nicktstewart/r6replay">R6 Replay on GitHub</a>
+      <a href="/privacy">Privacy</a>
+    </div>
+    <p>Rainbow Six Siege is a trademark of Ubisoft Entertainment. R6 Replay is not affiliated with or endorsed by Ubisoft, Anthropic or OpenAI.</p>
+  </footer>
+</body>
+</html>
