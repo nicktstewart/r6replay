@@ -2,11 +2,12 @@
 //
 // It scans on start, then every IDLE_MS. A round file that is not in the library yet means a match is being
 // played (most matches have more than one round), so it then scans every LIVE_MS until that match is over: a team
-// reached the winning score, or no round came for QUIET_S. Each finished round is parsed as soon as its file is
+// reached the winning score, or no round came for a while (life.ts). Each finished round is parsed as soon as its file is
 // complete, so a match is in My matches by the time it ends; rounds parsed by an older parser are parsed again.
 // Only folder listings and .rec files are read, never the running game.
 import { useSyncExternalStore } from 'react';
-import { matchOver, noOpponents } from './facts';
+import { noOpponents } from './facts';
+import { isOver } from './life';
 import { playedAt } from '../i18n';
 import { replayRoots, scanReplays, type RecFile, type ReplayFolder, type Root } from './io';
 import { PARALLEL, parserVersion } from './parser';
@@ -19,7 +20,6 @@ import { PLAYED, SCAN, UPKEEP, type PlayedState, type ScanState, type UpkeepStat
 export const IDLE_MS = 15 * 60_000;
 export const LIVE_MS = 60_000;
 const SETTLE_S = 20;        // a round file untouched this long (and the same size as at the last scan) is complete
-const QUIET_S = 25 * 60;    // a match with no new round for this long is over
 
 export type WatchState = {
   scan: ScanState;
@@ -122,7 +122,7 @@ async function lookThrough(adding: (done: number, total: number) => void) {
     if (m.over) continue;
     const last = m.rounds[m.rounds.length - 1]?.facts;
     const quietFor = now - Math.max(0, ...m.folders.map((p) => newest.get(norm(p)) ?? 0));
-    if ((last && matchOver(last)) || quietFor > QUIET_S || !m.fromThisPC) {
+    if (isOver(last, quietFor, !!m.fromThisPC)) {
       m.over = true;
       // a match of this computer that was played while the app ran (not an old one found on the first scan)
       if (m.fromThisPC && !noOpponents(m) && playedAt(m.time) > startedAt - 3 * 3600_000) finished.push(m.key);

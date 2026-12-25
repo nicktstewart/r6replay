@@ -14,7 +14,7 @@ export function Unreadable() {
   return <details className="unreadable">
     <summary>{t('Replay files that could not be read: {n}', { n: files.length })}</summary>
     <p>{t('This can happen right after a Siege update. They are tried again by themselves when the app gets a new replay reader.')}</p>
-    <ul>{files.slice(0, 20).map(([path, s]) => <li key={path}><code>{path.split(/[\\/]/).slice(-2).join('\\')}</code> <span className="muted small">{s.error}</span></li>)}</ul>
+    <ul>{files.slice(0, 20).map(({ path, error }) => <li key={path}><code>{path.split(/[\\/]/).slice(-2).join('\\')}</code> <span className="muted small">{error}</span></li>)}</ul>
     <div className="actions">
       <button className="ghost" disabled={busy} onClick={() => void forgetUnreadable('mine').then(() => scanNow())}>{t('Try again')}</button>
       <button className="ghost" onClick={() => void openUrl('https://github.com/nicktstewart/r6replay/issues')}>{t('Report a problem')}</button>

@@ -4,6 +4,7 @@ import type { Row } from './coach';
 import type { PlayerFacts, RoundFacts } from './facts';
 import { matchOver, PLANT_FACTS, noOpponents } from './facts';
 import { rating } from './home';
+import { QUIET_S } from './life';
 import type { MatchEntry } from './library';
 
 export type Line = {
@@ -122,12 +123,11 @@ export function teamOf(m: MatchEntry, account?: string): number {
 }
 
 export type Result = 'win' | 'loss' | 'draw' | 'unfinished' | 'live';
-/** The same quiet time as the watcher's (watcher.ts QUIET_S): a match whose last round file is older is not being
- * played, even when no scan has marked it over yet (the app was closed). */
-const LIVE_QUIET_S = 25 * 60;
+/** A match whose last round file is older than the watcher's quiet time is not being played, even when no scan has
+ * marked it over yet (the app was closed). */
 const recent = (m: MatchEntry) => {
   const newest = Math.max(0, ...m.rounds.map((r) => r.rec?.mtime ?? 0));
-  return newest > 0 && Date.now() / 1000 - newest < LIVE_QUIET_S;
+  return newest > 0 && Date.now() / 1000 - newest < QUIET_S;
 };
 /** The match's result from the side of `account` (else the recorder): live while the watcher still waits for rounds,
  * unfinished when it ended before a team reached the winning score (a leave, a crash, a remake). */

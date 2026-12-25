@@ -27,6 +27,7 @@ import logo from './assets/r6replaystats-logo.png';
 import { WEB } from './platform';
 import { WebAccess } from './WebAccess';
 import { CheckNow } from './CheckNow';
+import { Crash } from './Crash';
 
 export type Screen = 'home' | 'improve' | 'matches' | 'match' | 'coach' | 'replays' | 'settings';
 type MatchRef = { space: 'mine' | 'tier1'; key: string };
@@ -175,7 +176,7 @@ export function App() {
       </div>
     </nav>
     <main className={`main main-${screen === 'replays' ? 'report' : screen}`}>
-      <div className={screen === 'replays' ? 'screen-fill' : ''} key={`${screen}:${place.match?.key ?? ''}`}>
+      <div className={screen === 'replays' ? 'screen-fill' : ''} key={`${screen}:${place.match?.key ?? ''}`}><Crash where={screen}>
         {screen === 'home' && <HomeScreen ctx={ctx} />}
         {screen === 'improve' && <ImproveScreen ctx={ctx} />}
         {screen === 'matches' && <MatchesScreen ctx={ctx} />}
@@ -183,7 +184,7 @@ export function App() {
         {screen === 'coach' && <CoachScreen ctx={ctx} />}
         {screen === 'replays' && <ReplaysScreen ctx={ctx} />}
         {screen === 'settings' && <SettingsScreen />}
-      </div>
+      </Crash></div>
     </main>
     {palette && <Palette ctx={ctx} onClose={() => setPalette(false)} />}
     <Toasts />

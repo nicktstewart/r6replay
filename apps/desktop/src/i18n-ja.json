@@ -1724,5 +1724,12 @@
   "First shot off the body": "初弾が体から外れていた",
   "Replay files that could not be read: {n}": "読み込めなかったリプレイファイルが{n}件あります",
   "This can happen right after a Siege update. They are tried again by themselves when the app gets a new replay reader.": "シージのアップデート直後に起こることがあります。アプリのリプレイ読み取り機能が更新されると、自動でもう一度読み込みます。",
-  "Try again": "もう一度読み込む"
+  "Try again": "もう一度読み込む",
+  "This screen stopped working": "この画面でエラーが発生しました",
+  "Your matches are safe. Reload the app, or open another screen. If it happens again, please report it with the details.": "試合データは失われていません。アプリを再読み込みするか、別の画面を開いてください。繰り返し起こる場合は、詳細を添えて報告してください。",
+  "Reload": "再読み込み",
+  "Copy the details": "詳細をコピー",
+  "Details": "詳細",
+  "{n} maps could not be built": "作成できなかったマップが{n}個あります",
+  "The 3D maps folder could not be read: {error}": "3Dマップのフォルダーを読み込めませんでした：{error}"
 }

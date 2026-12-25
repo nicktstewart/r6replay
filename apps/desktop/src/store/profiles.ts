@@ -7,6 +7,7 @@ import { api } from '../api';
 import { Machine } from '../machine';
 import { STORED, type StoredState } from '../states';
 import type { Index } from './library';
+import { openSafely } from './safeFile';
 import { nameDirectory, shortId } from './names';
 import type { Focus, FocusDone, MeasureValue, Tier } from './focus';
 
@@ -24,10 +25,13 @@ export function loadProfiles(): Promise<Profiles> {
   const now = file.state;
   if (now.kind === 'ready') return Promise.resolve(now.data);
   if (now.kind === 'reading') return now.job;
-  const job = api.readData('profiles.json').then((t) => {
-    let data: Profiles | null;
-    try { data = t ? JSON.parse(t) : null; } catch { data = null; }
-    if (!data || data.v !== 1) data = { v: 1, people: [] };
+  const job = openSafely<string, Profiles>({
+    read: api.readData, write: api.writeData, file: 'profiles.json', backup: 'profiles-backup.json', damaged: (at) => `profiles-unreadable-${at}.json`,
+  }, (text) => {
+    const d = JSON.parse(text) as Profiles | null;
+    if (d?.v !== 1 || !Array.isArray(d.people)) throw new Error(`players of another version (${String(d?.v)})`);
+    return d;
+  }, () => ({ v: 1, people: [] }), (d) => d.people.length > 0).then((data) => {
     file.to({ kind: 'ready', data });
     notify();
     return data;
@@ -39,7 +43,7 @@ async function save() { const data = read(); if (data) await api.writeData('prof
 
 export function useProfiles(): Person[] {
   useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => rev);
-  if (file.state.kind === 'unread') void loadProfiles();
+  if (file.state.kind === 'unread') loadProfiles().catch((e) => console.error('the players could not be read', e));
   return read()?.people ?? NOBODY;
 }
 

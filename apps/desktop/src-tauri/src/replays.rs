@@ -7,7 +7,7 @@
 //! never the `.rec` again. Everything here is read-only towards the game: only the folders' listings and the `.rec`
 //! files, never the running game.
 
-use crate::{err, safe_relative, AppState, CmdResult};
+use crate::{err, replace_file, safe_relative, AppState, CmdResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -27,7 +27,22 @@ fn folders_file(state: &AppState) -> PathBuf {
 }
 
 fn load_folders(state: &AppState) -> Folders {
-    std::fs::read_to_string(folders_file(state)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    read_folders(&folders_file(state)).unwrap_or_default()
+}
+
+/// The user's folders. An error when the file is there but cannot be read, so that a change never replaces it.
+fn read_folders(file: &Path) -> CmdResult<Folders> {
+    match std::fs::read_to_string(file) {
+        Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{}: {e}", file.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Folders::default()),
+        Err(e) => Err(format!("{}: {e}", file.display())),
+    }
+}
+
+fn change_folders(file: &Path, change: impl FnOnce(&mut Vec<String>)) -> CmdResult<()> {
+    let mut f = read_folders(file)?;
+    change(&mut f.folders);
+    replace_file(file, serde_json::to_string_pretty(&f).map_err(err)?.as_bytes())
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
@@ -90,19 +105,17 @@ pub fn replay_add_folder(state: State<AppState>, path: String) -> CmdResult<Valu
     if !p.is_dir() {
         return Err(format!("{path} is not a folder"));
     }
-    let mut f = load_folders(&state);
-    if !f.folders.iter().any(|q| same_path(Path::new(q), &p)) {
-        f.folders.push(path);
-    }
-    std::fs::write(folders_file(&state), serde_json::to_string_pretty(&f).map_err(err)?).map_err(err)?;
+    change_folders(&folders_file(&state), |all| {
+        if !all.iter().any(|q| same_path(Path::new(q), &p)) {
+            all.push(path);
+        }
+    })?;
     Ok(replay_roots(state))
 }
 
 #[tauri::command]
 pub fn replay_remove_folder(state: State<AppState>, path: String) -> CmdResult<Value> {
-    let mut f = load_folders(&state);
-    f.folders.retain(|q| !same_path(Path::new(q), Path::new(&path)));
-    std::fs::write(folders_file(&state), serde_json::to_string_pretty(&f).map_err(err)?).map_err(err)?;
+    change_folders(&folders_file(&state), |all| all.retain(|q| !same_path(Path::new(q), Path::new(&path))))?;
     Ok(replay_roots(state))
 }
 
@@ -225,14 +238,7 @@ pub async fn store_write(state: State<'_, AppState>, request: Request<'_>) -> Cm
     let p = store_path(&state, &rel)?;
     let InvokeBody::Raw(data) = request.body() else { return Err("expected raw bytes".into()) };
     let data = data.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if let Some(dir) = p.parent() {
-            std::fs::create_dir_all(dir).map_err(err)?;
-        }
-        let tmp = p.with_extension("tmp");
-        std::fs::write(&tmp, &data).map_err(err)?;
-        std::fs::rename(&tmp, &p).map_err(err)
-    })
+    tauri::async_runtime::spawn_blocking(move || replace_file(&p, &data))
     .await
     .map_err(err)?
 }
@@ -270,4 +276,21 @@ pub async fn store_info(state: State<'_, AppState>) -> CmdResult<Value> {
     })
     .await
     .map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{change_folders, read_folders};
+
+    #[test]
+    fn a_damaged_folder_list_is_never_replaced() {
+        let dir = std::env::temp_dir().join(format!("r6replay-folders-{}", std::process::id()));
+        let file = dir.join("replay-folders.json");
+        change_folders(&file, |all| all.push("D:\\Replays".into())).unwrap();
+        assert_eq!(read_folders(&file).unwrap().folders, ["D:\\Replays"]);
+        std::fs::write(&file, "{\"folders\": [").unwrap();
+        assert!(change_folders(&file, |all| all.clear()).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"folders\": [");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

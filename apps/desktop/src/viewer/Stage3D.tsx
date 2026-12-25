@@ -5,12 +5,16 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef } from 'react';
 import { t } from '../i18n';
 import { WEB } from '../platform';
+import { onMapsBuilt } from '../store/maps';
+import { clearPlanCache } from './floors';
 import { viewer } from './session';
 import type { Ui3D } from './three/api';
 import type { View3D } from './three/View3D';
 
 /** The 3D view on screen, for the toolbar and the Replays screen (which reloads the level after a rebuild). */
 export const view3d: { current: View3D | null } = { current: null };
+// new 3D maps: the floor plans drawn from them, then the level on show
+onMapsBuilt(() => { clearPlanCache(); void viewer.reloadFloors(); view3d.current?.refreshLevel(); });
 
 // the web app has no 3D view: WEB is a build-time constant, so three.js is left out of its build
 const load3d = WEB ? null : () => import('./three/View3D');

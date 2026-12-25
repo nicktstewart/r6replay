@@ -49,18 +49,35 @@ fn data_file(state: &AppState, name: &str) -> CmdResult<PathBuf> {
     Ok(state.data_dir.join(name))
 }
 
+/// Writes a file so that a crash or a power cut leaves the old one or the new one, never half of it: written beside it,
+/// put on the disk, then renamed over it.
+pub(crate) fn replace_file(p: &Path, bytes: &[u8]) -> CmdResult<()> {
+    use std::io::Write;
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir).map_err(err)?;
+    }
+    let mut tmp = p.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let mut f = std::fs::File::create(&tmp).map_err(err)?;
+    f.write_all(bytes).and_then(|()| f.sync_all()).map_err(err)?;
+    drop(f);
+    std::fs::rename(&tmp, p).map_err(err)
+}
+
 #[tauri::command]
 fn read_data_file(state: State<AppState>, name: String) -> CmdResult<Option<String>> {
-    Ok(std::fs::read_to_string(data_file(&state, &name)?).ok())
+    // no file is one thing, a file that cannot be read another: the app must not take the second for a fresh start
+    match std::fs::read(data_file(&state, &name)?) {
+        Ok(b) => Ok(Some(String::from_utf8_lossy(&b).into_owned())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(err(e)),
+    }
 }
 
 #[tauri::command]
 fn write_data_file(state: State<AppState>, name: String, contents: String) -> CmdResult<()> {
     let p = data_file(&state, &name)?;
-    std::fs::create_dir_all(&state.data_dir).map_err(err)?;
-    let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, contents).map_err(err)?;
-    std::fs::rename(&tmp, &p).map_err(err)
+    replace_file(&p, contents.as_bytes())
 }
 
 // ------------------------------------------------------------------ app

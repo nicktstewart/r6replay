@@ -1,7 +1,7 @@
 // My focus: the focus loop (docs/COACHING.md). Where the player stands in every area against the lobby (one chart),
 // the top areas as recommendations, and once a focus is chosen, how it went match by match against the numbers
 // they had when they chose it, with what to do next and the moments to review.
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Ctx } from '../App';
 import { matchDay, shortDay, t } from '../i18n';
 import { DEFAULT_FILTER, proRows, select, typeGroup, type Row } from '../store/coach';
@@ -10,8 +10,8 @@ import {
   type AreaResult, type Tier, type Change, type Measure, type MeasureResult, type Moment, type Progress,
 } from '../store/focus';
 import { alsoBehind, finalOf, focusOn } from '../store/autofocus';
-import { refreshSight, sightRunning, useIndex, useLibraryRev } from '../store/library';
-import { invoke } from '@tauri-apps/api/core';
+import { refreshSight, useIndex, useLibraryRev, useSight } from '../store/library';
+import { useMaps } from '../store/maps';
 import { DOWNLOAD_URL, WEB } from '../platform';
 import { setFocus, setTier, useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
@@ -315,12 +315,10 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
  * none, else the coverage, with a way to add the rest now instead of 150 at a time between matches.
  */
 function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
-  const [levels, setLevels] = useState<number | null>(null);
-  const [added, setAdded] = useState(0);
+  const { disk } = useMaps(), sight = useSight();
   useLibraryRev();
-  useEffect(() => { invoke<{ levels: unknown[] }>('maps_status').then((x) => setLevels(x.levels.length), () => setLevels(null)); }, []);
-  if (levels === null) return null;
-  if (levels === 0) return <section className="card fsight">
+  if (disk.kind !== 'read') return null;
+  if (!disk.status.levels.length) return <section className="card fsight">
     <Icon name="cube" size={24} className="muted" />
     <p><b>{t('About half of the coaching needs the 3D maps')}</b> {t('Crosshair height, corners, crossfires, trades and most of the death review come from line of sight and walking distances on the maps. Build them once from your own Siege install; they stay on this computer.')}</p>
     {WEB ? <a className="primary btn-link" href={DOWNLOAD_URL} target="_blank" rel="noopener">{t('Get the desktop app')}</a> : <button className="primary" onClick={go}>{t('Build the 3D maps')}</button>}
@@ -328,12 +326,11 @@ function SightNote({ rows, go }: { rows: Row[]; go: () => void }) {
   const done = rows.filter((r) => (r.rf.sv ?? 0) > 0).length;
   const waiting = rows.filter((r) => r.rf.sv === undefined).length;
   if (!waiting) return null;
-  const running = sightRunning();
   return <section className="card fsight">
     <Icon name="cube" size={24} className="muted" />
     <p className="small">{t('Line of sight is in {d} of {n} rounds; {w} still to do. They are added between matches, 150 at a time, or now (about 1.5 s a round).', { d: done, n: rows.length, w: waiting })}</p>
-    <button disabled={running} onClick={() => { setAdded(0); void refreshSight('mine', { onRound: () => setAdded((x) => x + 1) }); }}>
-      {running ? t('Adding… {n} rounds so far', { n: added }) : t('Add the rest now')}</button>
+    <button disabled={sight.kind === 'running'} onClick={() => void refreshSight('mine')}>
+      {sight.kind === 'running' ? t('Adding… {n} rounds so far', { n: sight.done }) : t('Add the rest now')}</button>
   </section>;
 }
 

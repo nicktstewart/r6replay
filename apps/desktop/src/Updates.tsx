@@ -20,7 +20,8 @@ export function Updates({ busy }: { busy: boolean }) {
     getVersion().then(setVersion, () => {});
     let stop = false;
     // offline or no release yet: stay quiet and try again later; the Store build is updated by the Store
-    const look = () => Promise.all([STORE, getIdentifier()]).then(([store, id]) => store || id !== OFFICIAL ? null : check()).then(u => { if (!stop && u && found.state.kind === 'none') found.to({ kind: 'available', update: u }); }, () => {});
+    const look = () => Promise.all([STORE, getIdentifier()]).then(([store, id]) => store || id !== OFFICIAL ? null : check()).then(u => { // a later look can find a newer one than the one on offer
+      if (!stop && u && found.state.kind !== 'installing') found.to({ kind: 'available', update: u }); }, () => {});
     look();
     const t = setInterval(look, RECHECK_MS);
     return () => { stop = true; clearInterval(t); };

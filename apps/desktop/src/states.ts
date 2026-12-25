@@ -29,9 +29,9 @@ export const PLAYED: Moves<PlayedState> = { none: ['live'], live: ['live', 'none
 export type UpkeepState = { kind: 'idle' } | { kind: 'running'; done: number };
 export const UPKEEP: Moves<UpkeepState> = { idle: ['running'], running: ['running', 'idle'] };
 
-/** One pass that adds line of sight to stored rounds. */
-export type SightState = { kind: 'idle' } | { kind: 'running'; job: Promise<number> };
-export const SIGHT: Moves<SightState> = { idle: ['running'], running: ['idle'] };
+/** One pass that adds line of sight to stored rounds; `done` counts the rounds so far. */
+export type SightState = { kind: 'idle' } | { kind: 'running'; job: Promise<number>; done: number };
+export const SIGHT: Moves<SightState> = { idle: ['running'], running: ['running', 'idle'] };
 
 /** Something read from disk once and then kept: a library index, the people. */
 export type StoredState<T> = { kind: 'unread' } | { kind: 'reading'; job: Promise<T> } | { kind: 'ready'; data: T };
@@ -58,12 +58,20 @@ export function focusMove(kind: FocusKind, x: { matches: number; improved: boole
 
 // ---------- jobs the user starts ----------
 
-/** Building the 3D maps. `ours` is false for a build another window (or this one before a reload) started. */
+/** Building the 3D maps. `joined`: a build this window did not start (it was reloaded since), which it can only ask
+ * about, at `timer`. */
 export type MapsBuildState =
   | { kind: 'idle' }
-  | { kind: 'building'; ours: boolean; msg: string; done: number; total: number }
+  | { kind: 'building'; msg: string; done: number; total: number }
+  | { kind: 'joined'; msg: string; done: number; total: number; timer: number }
   | { kind: 'failed'; error: string };
-export const MAPS_BUILD: Moves<MapsBuildState> = { idle: ['building'], building: ['building', 'idle', 'failed'], failed: ['building'] };
+export const MAPS_BUILD: Moves<MapsBuildState> = {
+  idle: ['building', 'joined'], building: ['building', 'idle', 'failed'], joined: ['joined', 'idle'], failed: ['building', 'joined'],
+};
+
+/** What is known of the 3D maps on disk. */
+export type MapsDiskState<S> = { kind: 'reading' } | { kind: 'read'; status: S } | { kind: 'failed'; error: string };
+export const MAPS_DISK: Moves<MapsDiskState<unknown>> = { reading: ['read', 'failed'], read: ['read', 'failed'], failed: ['read', 'failed'] };
 
 /** Adding folders of replays to the library. */
 export type ImportState = { kind: 'idle' } | { kind: 'adding'; done: number; total: number } | { kind: 'failed'; error: string };
@@ -78,7 +86,7 @@ export type UpdateState =
   | { kind: 'installing'; update: Update; got: number; total?: number }
   | { kind: 'failed'; update: Update; error: string };
 export const UPDATE: Moves<UpdateState> = {
-  none: ['available'], available: ['installing'], installing: ['installing', 'failed'], failed: ['installing'],
+  none: ['available'], available: ['available', 'installing'], installing: ['installing', 'failed'], failed: ['available', 'installing'],
 };
 
 /** A switch whose setting lives in Windows. `changing` shows where it is going until Windows agrees. */
@@ -187,7 +195,7 @@ export function rigOf(camera: 'orbit' | 'follow' | 'eyes' | 'drone' | 'top', mod
 export const ALL: Record<string, { first: string; moves: Record<string, readonly string[]>; ends?: string[] }> = {
   scan: { first: 'starting', moves: SCAN }, played: { first: 'none', moves: PLAYED }, upkeep: { first: 'idle', moves: UPKEEP },
   sight: { first: 'idle', moves: SIGHT }, focus: { first: 'none', moves: FOCUS }, stored: { first: 'unread', moves: STORED, ends: ['ready'] }, engine: { first: 'program', moves: ENGINE, ends: ['wasm'] },
-  mapsBuild: { first: 'idle', moves: MAPS_BUILD }, import: { first: 'idle', moves: IMPORT }, export: { first: 'ready', moves: EXPORT },
+  mapsBuild: { first: 'idle', moves: MAPS_BUILD }, mapsDisk: { first: 'reading', moves: MAPS_DISK }, import: { first: 'idle', moves: IMPORT }, export: { first: 'ready', moves: EXPORT },
   update: { first: 'none', moves: UPDATE }, switch: { first: 'reading', moves: SWITCH }, handover: { first: 'none', moves: HANDOVER },
   load: { first: 'queued', moves: LOAD, ends: ['done', 'failed'] }, stage: { first: 'empty', moves: STAGE }, play: { first: 'paused', moves: PLAY },
   framing: { first: 'fit', moves: FRAMING }, pointer: { first: 'up', moves: POINTER }, recording: { first: 'none', moves: RECORDING },

@@ -530,6 +530,7 @@ li.fresh .mrow { background: var(--row-on); }
 .unreadable { padding: 10px 14px; border-radius: var(--r-sm); background: var(--card); color: var(--soft); text-align: left; }
 .unreadable > summary { cursor: pointer; font-weight: 600; }
 .unreadable li { overflow-wrap: anywhere; }
+.crash pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .numbers > summary { cursor: pointer; color: var(--brand); font-weight: 600; padding: 6px 0; }
 .numbers > .glegend { margin: 8px 0; }
 @media (max-width: 1000px) { .lesson-body { grid-template-columns: minmax(0, 1fr); } }

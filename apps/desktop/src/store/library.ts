@@ -7,15 +7,18 @@
 import { Machine } from '../machine';
 import { SIGHT, STORED, type IndexState, type SightState } from '../states';
 import { useSyncExternalStore } from 'react';
-import { FACTS_VERSION, isRound, matchOver, roundFacts, withSight, type RoundFacts } from './facts';
+import { FACTS_VERSION, isRound, roundFacts, withSight, type RoundFacts } from './facts';
 import { gunzip, gzip, readRec, sightRound, sightVersion, storeRead, storeRemove, storeWrite, writeJsonGz, type RecFile } from './io';
-import { indexPath, openIndex, REMOVED, stillSkipped, unreadable, type Skipped } from './indexFile';
+import { indexPath, needs, openIndex, stillSkipped, unreadable, type Skipped } from './indexFile';
+import { isOver } from './life';
 import { parseRec, parserVersion } from './parser';
 
 export type Space = 'mine' | 'tier1';
 export const SPACES: Space[] = ['mine', 'tier1'];
 export type RecRef = { path: string; name: string; size: number; mtime: number };
-export type RoundEntry = { n: number; file: string | null; rec: RecRef | null; parser: string; facts: RoundFacts };
+export type RoundEntry = { n: number; file: string | null; rec: RecRef | null; parser: string; facts: RoundFacts;
+  /** the parser that could not read the replay again: the round keeps what `parser` read (indexFile.ts, needs) */
+  missed?: string };
 export type MatchEntry = {
   key: string; matchID: string; time: string; map: string; type: string; mode: string;
   rec: string; recName: string;          // the recording account
@@ -99,12 +102,12 @@ export const isSkipped = (ix: Index, rec: RecFile, parser: string) => stillSkipp
 /** Forgets that these files could not be read, so the next scan tries them again. */
 export async function forgetUnreadable(space: Space) {
   const ix = await loadIndex(space);
-  for (const [path] of unreadable(ix)) delete ix.skipped[path];
+  for (const { path } of unreadable(ix)) delete ix.skipped[path];
   await save(space);
 }
 /** Drops the unreadable files that are gone (the game deletes old replays): nothing can be done about them. */
 export function pruneUnreadable(ix: Index, there: Set<string>) {
-  for (const [path] of unreadable(ix)) if (!there.has(path)) delete ix.skipped[path];
+  for (const { path } of unreadable(ix)) if (!there.has(path)) delete ix.skipped[path];
 }
 
 function folderOf(path: string) { return path.replace(/[\\/][^\\/]*$/, ''); }
@@ -134,14 +137,16 @@ export type AddResult = { status: 'added' | 'skipped' | 'error'; match?: MatchEn
 export async function addRec(space: Space, rec: RecFile, opts: { fromThisPC?: boolean; save?: boolean } = {}): Promise<AddResult> {
   const ix = await loadIndex(space);
   const parser = await parserVersion();
-  let json: string, f: RoundFacts;
+  let bytes: Uint8Array, json: string, f: RoundFacts;
+  // a file that cannot be opened now (the game or a virus scanner holds it) says nothing about the replay in it
+  try { bytes = await readRec(rec.path); } catch (e) { return { status: 'error', error: String((e as Error).message ?? e) }; }
   try {
-    json = await parseRec(await readRec(rec.path));
+    json = await parseRec(bytes);
     const r = JSON.parse(json);
     if (!isRound(r) || !(r.players ?? []).length) throw new Error('not a round of a match');
     f = roundFacts(r);
   } catch (e) {
-    ix.skipped[recKey(rec.path)] = { size: rec.size, error: String((e as Error).message ?? e), parser };
+    ix.skipped[recKey(rec.path)] = { why: 'unreadable', size: rec.size, error: String((e as Error).message ?? e), parser };
     if (opts.save !== false) await save(space);
     return { status: 'error', error: String((e as Error).message ?? e) };
   }
@@ -150,8 +155,8 @@ export async function addRec(space: Space, rec: RecFile, opts: { fromThisPC?: bo
   const file = `${space}/${key}/R${pad(f.n)}.json.gz`;
   await storeWrite(file, await gzip(json));
   const m = upsert(ix, key, f, { n: f.n, file, rec: { path: rec.path, name: rec.name, size: rec.size, mtime: rec.mtime }, parser, facts: f }, folderOf(rec.path), !!opts.fromThisPC);
-  // over: a team reached the winning score, or the round is long past (a backfill of old matches)
-  if (!m.over && (matchOver(m.rounds[m.rounds.length - 1].facts) || Date.now() / 1000 - rec.mtime > 25 * 60)) m.over = true;
+  // the quiet time ends old matches at once when a folder is read for the first time
+  if (isOver(m.rounds[m.rounds.length - 1].facts, Date.now() / 1000 - rec.mtime, true)) m.over = true;
   if (opts.save !== false) await save(space);
   return { status: 'added', match: m };
 }
@@ -181,10 +186,11 @@ export async function removeMatch(space: Space, key: string) {
   const ix = await loadIndex(space);
   const m = ix.matches.find((x) => x.key === key);
   if (!m) return;
-  for (const r of m.rounds) if (r.rec) ix.skipped[recKey(r.rec.path)] = { size: r.rec.size, error: REMOVED };
+  for (const r of m.rounds) if (r.rec) ix.skipped[recKey(r.rec.path)] = { why: 'removed', size: r.rec.size };
   ix.matches = ix.matches.filter((x) => x !== m);
-  await storeRemove(`${space}/${key}`);
+  // the index first: stopped in between, files nothing points at are left over, not a match without its files
   await save(space);
+  await storeRemove(`${space}/${key}`);
 }
 
 // ------------------------------------------------------------------ opening
@@ -209,34 +215,46 @@ export async function openMatch(space: Space, key: string, onProgress?: (done: n
     }
     if (!json && r.rec) {
       try {
-        json = await parseRec(await readRec(r.rec.path));
-        const file = r.file ?? `${space}/${key}/R${pad(r.n)}.json.gz`;
-        await storeWrite(file, await gzip(json));
-        Object.assign(r, { file, parser, facts: roundFacts(JSON.parse(json)) });
+        json = await parseAgain(space, key, r, parser);
         changed = true;
       } catch (e) { console.warn('could not parse', r.rec.path, e); json = null; }
-    } else if (json && parser && r.parser !== parser && r.rec) stale.push(r);
+    } else if (json && needs(r, parser, FACTS_VERSION) === 'parse') stale.push(r);
     onProgress?.(++done, m.rounds.length);
     return json ? { name: `${key}-R${pad(r.n)}.json`, json } : null;
   }));
   if (changed) await save(space);
   const out = got.filter((x): x is OpenedRound => !!x);
   if (!out.length) throw new Error(space === 'tier1' ? 'this pro match has its numbers in the pack, but not its rounds: its replays are not on this computer' : 'none of its rounds could be read');
-  if (stale.length) void refreshRounds(space, stale, parser);
+  if (stale.length) void refreshRounds(space, key, stale, parser);
   return out;
 }
 
 /** Parses rounds again with the current parser, one after another, after their match has opened. */
-async function refreshRounds(space: Space, rounds: RoundEntry[], parser: string) {
+async function refreshRounds(space: Space, key: string, rounds: RoundEntry[], parser: string) {
   for (const r of rounds) {
-    if (!r.rec || !r.file || r.parser === parser) continue;
-    try {
-      const json = await parseRec(await readRec(r.rec.path));
-      await storeWrite(r.file, await gzip(json));
-      Object.assign(r, { parser, facts: roundFacts(JSON.parse(json)) });
-    } catch (e) { console.warn('refresh failed', r.rec.path, e); }
+    if (needs(r, parser, FACTS_VERSION) !== 'parse') continue;
+    try { await parseAgain(space, key, r, parser); } catch (e) { console.warn('refresh failed', key, r.n, e); }
   }
   await save(space);
+}
+
+/** Reads a stored round's replay again with the current parser and stores the result. When it fails the round stays as
+ * it was: without its replay when that is gone (a scan that finds it again adds it), else marked as missed by this parser. */
+async function parseAgain(space: Space, key: string, r: RoundEntry, parser: string): Promise<string> {
+  let bytes: Uint8Array;
+  try { bytes = await readRec(r.rec!.path); } catch (e) { r.rec = null; throw e; }
+  let json: string, facts: RoundFacts;
+  try {
+    json = await parseRec(bytes);
+    const round = JSON.parse(json);
+    if (!isRound(round) || !round.players.length) throw new Error('not a round of a match');
+    facts = roundFacts(round);
+  } catch (e) { r.missed = parser; throw e; }
+  const file = r.file ?? `${space}/${key}/R${pad(r.n)}.json.gz`;
+  await storeWrite(file, await gzip(json));
+  Object.assign(r, { file, parser, facts });
+  delete r.missed;
+  return json;
 }
 
 // ------------------------------------------------------------------ keeping stored rounds current
@@ -247,8 +265,8 @@ export async function staleRounds(space: Space): Promise<{ parse: number; facts:
   const parser = await parserVersion();
   let parse = 0, facts = 0;
   for (const m of ix.matches) for (const r of m.rounds) {
-    if (parser && r.parser !== parser && r.rec) parse++;
-    else if (r.facts.v !== FACTS_VERSION && r.file) facts++;
+    const x = needs(r, parser, FACTS_VERSION);
+    if (x === 'parse') parse++; else if (x === 'facts') facts++;
   }
   return { parse, facts };
 }
@@ -260,26 +278,23 @@ const newestFirst = (ix: Index) => [...ix.matches].sort((a, b) => b.time.localeC
 export async function refreshStale(space: Space, opts: { max?: number; shouldStop?: () => boolean; onRound?: () => void } = {}): Promise<number> {
   const ix = await loadIndex(space);
   const parser = await parserVersion();
-  let n = 0;
+  let n = 0, failed = false;
   for (const m of newestFirst(ix)) for (const r of m.rounds) {
     if ((opts.max && n >= opts.max) || opts.shouldStop?.()) { if (n) await save(space); return n; }
+    const todo = needs(r, parser, FACTS_VERSION);
     try {
-      if (parser && r.parser !== parser && r.rec) {
-        const json = await parseRec(await readRec(r.rec.path));
-        const file = r.file ?? `${space}/${m.key}/R${pad(r.n)}.json.gz`;
-        await storeWrite(file, await gzip(json));
-        Object.assign(r, { file, parser, facts: roundFacts(JSON.parse(json)) });
-      } else if (r.facts.v !== FACTS_VERSION && r.file) {
-        const b = await storeRead(r.file);
+      if (todo === 'parse') await parseAgain(space, m.key, r, parser);
+      else if (todo === 'facts') {
+        const b = await storeRead(r.file!);
         if (!b) continue;
         r.facts = roundFacts(JSON.parse(await gunzip(b)));
       } else continue;
       n++;
       opts.onRound?.();
       if (n % 10 === 0) await save(space);
-    } catch (e) { console.warn('refresh failed', m.key, r.n, e); if (r.rec) r.rec = null; }
+    } catch (e) { console.warn('refresh failed', m.key, r.n, e); failed = true; }
   }
-  if (n) await save(space);
+  if (n || failed) await save(space);
   return n;
 }
 
@@ -288,14 +303,15 @@ export async function refreshStale(space: Space, opts: { max?: number; shouldSto
  * time. Rounds on maps without a built level are left as they are and tried again once one is built.
  */
 const sight = new Machine<SightState>('line of sight', SIGHT, { kind: 'idle' });
-/** True while a sight pass runs (the watcher's or one the player started). */
-export const sightRunning = () => sight.state.kind === 'running';
+/** The sight pass that runs, whoever started it (the watcher or the player). */
+export const useSight = () => useSyncExternalStore(sight.subscribe, () => sight.state);
 
 export async function refreshSight(space: Space, opts: { max?: number; shouldStop?: () => boolean; onRound?: () => void } = {}): Promise<number> {
   // one pass at a time: a second caller waits for the running one instead of doing the same rounds twice
   if (sight.state.kind === 'running') return sight.state.job;
-  const job = sightPass(space, opts).finally(() => { sight.to({ kind: 'idle' }); notify(); });
-  sight.to({ kind: 'running', job });
+  const counted = () => { if (sight.state.kind === 'running') sight.to({ ...sight.state, done: sight.state.done + 1 }); opts.onRound?.(); };
+  const job = sightPass(space, { ...opts, onRound: counted }).finally(() => { sight.to({ kind: 'idle' }); notify(); });
+  sight.to({ kind: 'running', job, done: 0 });
   notify();
   return job;
 }
