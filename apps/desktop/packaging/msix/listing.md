@@ -63,4 +63,4 @@ R6 Replay is a classic desktop app (Win32, Tauri). It reads the replay files tha
 
 ## Notes for certification
 
-No account or sign-in is needed. The app reads replay files from Rainbow Six Siege (.rec). Without the game or any replays, it opens on an empty Home page that explains where replays come from; this is expected. It does not modify the game, read its memory or run anything inside it.
+No account or sign-in is needed. The app reads replay files from Rainbow Six Siege (.rec). Without the game or any replays, it opens on a short setup and then shows no matches; this is expected. It does not modify the game, read its memory or run anything inside it.
