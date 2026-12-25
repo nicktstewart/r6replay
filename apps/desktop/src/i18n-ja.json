@@ -1731,5 +1731,22 @@
   "Copy the details": "詳細をコピー",
   "Details": "詳細",
   "{n} maps could not be built": "作成できなかったマップが{n}個あります",
-  "The 3D maps folder could not be read: {error}": "3Dマップのフォルダーを読み込めませんでした：{error}"
+  "The 3D maps folder could not be read: {error}": "3Dマップのフォルダーを読み込めませんでした：{error}",
+  "Your numbers as a text for ChatGPT, Claude or Gemini": "ChatGPT、Claude、Geminiに渡せる、あなたの数値をまとめたテキスト",
+  "Ask your AI": "AIに相談",
+  "Talk about your habits with an AI": "プレイの癖をAIに相談する",
+  "This is one text with your habits, how you die, and your maps and operators, against your lobbies. It explains every number, so any AI chat can coach you from it. It is short enough for the free version of ChatGPT.": "プレイの癖、デスの原因、マップとオペレーターの成績を、同じ試合のプレイヤーと比べて1つのテキストにまとめました。数値の読み方も書いてあるので、どのAIチャットでもコーチとして相談できます。無料版のChatGPTにも収まる長さです。",
+  "Copy the text": "テキストをコピー",
+  "Open a chat:": "チャットを開く：",
+  "Paste it, send it, and ask away. For example: “What should I practise this week?”": "貼り付けて送信し、自由に質問してください。例：「今週は何を練習すればいい？」",
+  "Copying was not allowed. Use “Save as a file” and drop the file into the chat.": "コピーが許可されませんでした。「ファイルに保存」を使い、そのファイルをチャットに追加してください。",
+  "See the text": "テキストを見る",
+  "No player names or account IDs are in it. The app sends nothing: what you paste goes to the company behind that chat.": "プレイヤー名やアカウントIDは含まれません。アプリからは何も送信しません。貼り付けた内容は、そのチャットの運営会社に送られます。",
+  "Saved": "保存しました",
+  "Save as a file": "ファイルに保存",
+  "Text file": "テキストファイル",
+  "Look around in a sample match: {title}": "サンプル試合を見る：{title}",
+  "A sample match: this is what you get after each match you play. You see it as {name}, so “you” means them. It is not part of your numbers.": "サンプル試合です。試合をするたびに、このような結果が表示されます。{name}の視点なので、「あなた」はこの選手を指します。あなたの成績には含まれません。",
+  "Rounds with some data missing: {n}": "一部のデータが欠けているラウンド：{n}",
+  "The replay reader could not find everything in these rounds, so some of their numbers are too low. Kills and results still count.": "これらのラウンドでは一部のデータを読み取れなかったため、実際より低い数値があります。キルと勝敗は集計されています。"
 }

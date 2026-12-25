@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { getVersion } from '@tauri-apps/api/app';
 import { t } from './i18n';
 import { WEB } from './platform';
-import type { ExportFile, ExportFormat } from './store/export';
+import type { ExportFormat } from './store/export';
 import type { MatchEntry, Space } from './store/library';
 import { useProfiles } from './store/profiles';
 import { EXPORT, type ExportState } from './states';
@@ -24,12 +24,12 @@ type Picker = (o: { suggestedName: string; types: { description: string; accept:
 /** Saves a file built after the user picked where it goes. Desktop: the save dialog (File System Access, in WebView2),
  * so the user chooses the folder; web, or where there is no such dialog: a normal download. Returns false when the
  * user cancelled. */
-async function saveFile(name: string, format: ExportFormat, build: () => Promise<ExportFile>): Promise<ExportFile | null> {
+export async function saveFile<F extends { name: string; blob: Blob }>(name: string, type: { type: string; ext: string; label: string }, build: () => Promise<F>): Promise<F | null> {
   const picker = (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker;
   if (!WEB && picker) {
     let handle: SaveHandle | null = null;
     try {
-      handle = await picker({ suggestedName: name, types: [{ description: t(MIME[format].label), accept: { [MIME[format].type]: [MIME[format].ext] } }] });
+      handle = await picker({ suggestedName: name, types: [{ description: t(type.label), accept: { [type.type]: [type.ext] } }] });
     } catch (e) {
       if ((e as Error).name === 'AbortError') return null;
       handle = null; // no dialog here: download instead
@@ -88,7 +88,7 @@ function ExportDialog({ space, matches, what, onClose }: { space: Space; matches
       // the writers load on first use, so they cost the app's start nothing
       const { buildExport, exportName } = await import('./store/export');
       const base = exportName(what, '').replace(/\.$/u, '');
-      const saved = await saveFile(`${base}${MIME[format].ext}`, format, () => buildExport([{ space, matches }], {
+      const saved = await saveFile(`${base}${MIME[format].ext}`, MIME[format], () => buildExport([{ space, matches }], {
         own: space === 'mine' ? own : new Set(), rounds, format, version, name: base,
         what: `${matches.length === 1 ? t('1 match') : t('{n} matches', { n: matches.length })} · ${what}`,
       }));

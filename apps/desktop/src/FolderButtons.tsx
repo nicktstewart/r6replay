@@ -1,6 +1,7 @@
 // Choosing the replay folder. Desktop: a button per launcher opens the folder dialog at the game's default
 // MatchReplay folder. Web: browsers cannot open a dialog at a path, so the default paths are shown to copy, and one
 // button opens the folder dialog.
+import { copyText } from './clipboard';
 import { useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { t } from './i18n';
@@ -22,7 +23,7 @@ const LAUNCHERS = [['Ubisoft Connect', DEFAULT_REPLAY_FOLDERS.ubisoft], ['Steam'
 
 function CopyPath({ path }: { path: string }) {
   const [done, setDone] = useState(false);
-  const copy = () => void navigator.clipboard.writeText(path).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); });
+  const copy = () => void copyText(path).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); });
   return <button className="ghost small" onClick={copy} title={path}><Icon name={done ? 'check' : 'copy'} size={14} />{t(done ? 'Copied' : 'Copy')}</button>;
 }
 

@@ -3,6 +3,7 @@
 import { Component, type ReactNode } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { copyText } from './clipboard';
 import { t } from './i18n';
 import { WEB } from './platform';
 
@@ -18,7 +19,7 @@ export class Crash extends Component<{ where: string; children: ReactNode }, Sta
     if (this.state.kind !== 'broken') return;
     const { details } = this.state;
     const version = await getVersion().catch(() => '?');
-    await navigator.clipboard.writeText(`R6 Replay ${version}${WEB ? ' (web)' : ''}, ${this.props.where}\n${navigator.userAgent}\n\n${details}`);
+    await copyText(`R6 Replay ${version}${WEB ? ' (web)' : ''}, ${this.props.where}\n${navigator.userAgent}\n\n${details}`);
     this.setState({ kind: 'broken', details, copied: true });
   };
   render() {

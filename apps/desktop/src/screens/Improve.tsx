@@ -12,6 +12,7 @@ import {
 import { alsoBehind, finalOf, focusOn } from '../store/autofocus';
 import { refreshSight, useIndex, useLibraryRev, useSight } from '../store/library';
 import { useMaps } from '../store/maps';
+import { AskAiButton } from '../AskAi';
 import { DOWNLOAD_URL, WEB } from '../platform';
 import { setFocus, setTier, useProfiles, type Person } from '../store/profiles';
 import { openInViewer } from '../store/viewer';
@@ -303,6 +304,7 @@ export function ImproveScreen({ ctx }: { ctx: Ctx }) {
           title={t('Orders the areas for your rank. Replays do not say it, and the numbers stay the same.')}>
           <option value="">{t('Your rank…')}</option>{TIERS.map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}</select>}
         <span className="muted small">{sel ? t('{m} matches, {r} rounds', { m: sel.matches.length, r: s.length }) : ''}</span>
+        {person && sel && s.length > 0 && <AskAiButton input={() => ({ sel, areas, pros, tier: person.tier, focus, progress: prog, history: person.focusHistory, what: kind === 'ranked' && hasRanked ? 'ranked matches' : 'matches' })} />}
       </div>
     </header>
     <ImproveBody person={person} s={s} areas={areas} prog={prog} onChoose={choose} onStop={stop} onOpen={openRound} />
