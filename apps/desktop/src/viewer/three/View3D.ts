@@ -247,6 +247,13 @@ export class View3D {
   }
 
   setFlySpeed(v: number) { this.flySpeed = v; keep(FLY_KEY, String(v)); this.dirty = true; }
+  /** The free camera where a picture was taken (picture().place). */
+  goTo(eye: [number, number, number], yaw: number, pitch: number) {
+    this.setCamera('orbit');
+    this.camera.position.set(...eye);
+    this.look = { yaw: THREE.MathUtils.degToRad(yaw), pitch: THREE.MathUtils.degToRad(pitch) };
+    this.aimFree();
+  }
   /** What is on show now, and where it is seen from (metres, degrees); `at`: the level in the middle of the picture. */
   picture() {
     this.lookPass.render(this.renderer, this.scene, this.camera, performance.now()); // the canvas holds a picture only until the browser has shown it

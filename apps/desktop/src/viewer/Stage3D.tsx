@@ -53,6 +53,7 @@ export function Stage3D({ onUi, onReady }: { onUi: (u: Ui3D) => void; onReady: (
         return;
       }
       view3d.current = v;
+      if (import.meta.env.DEV) Object.assign(window, { view3d: v, viewer }); // to look at a place from the console
       onReady(v);
       off = viewer.subscribe(() => v!.frame());
       v.frame();
