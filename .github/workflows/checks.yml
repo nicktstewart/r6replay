@@ -1,0 +1,47 @@
+# Every push and pull request: types, tests and the website, set up the way docs/MODIFY.md tells newcomers to; and the
+# desktop app's Rust code.
+name: checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - run: npm run setup
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm --prefix apps/web run build
+  desktop:
+    runs-on: windows-latest
+    env:
+      R6_DISSECT_DIR: ${{ github.workspace }}/.r6-dissect
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: nicktstewart/r6-dissect
+          ref: main
+          path: .r6-dissect
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      # the app's Rust code compiles only with its sidecar and a built frontend folder there
+      - run: node apps/desktop/scripts/build-parser.mjs
+      - run: mkdir apps/desktop/dist
+      - run: cargo check --locked
+        working-directory: apps/desktop/src-tauri
