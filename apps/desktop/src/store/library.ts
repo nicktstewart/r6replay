@@ -8,7 +8,8 @@ import { Machine } from '../machine';
 import { SIGHT, STORED, type IndexState, type SightState } from '../states';
 import { useSyncExternalStore } from 'react';
 import { FACTS_VERSION, isRound, matchOver, roundFacts, withSight, type RoundFacts } from './facts';
-import { gunzip, gzip, readJsonGz, readRec, sightRound, sightVersion, storeRead, storeRemove, storeWrite, writeJsonGz, type RecFile } from './io';
+import { gunzip, gzip, readRec, sightRound, sightVersion, storeRead, storeRemove, storeWrite, writeJsonGz, type RecFile } from './io';
+import { indexPath, openIndex, REMOVED, stillSkipped, unreadable, type Skipped } from './indexFile';
 import { parseRec, parserVersion } from './parser';
 
 export type Space = 'mine' | 'tier1';
@@ -26,11 +27,9 @@ export type MatchEntry = {
   event?: string; title?: string;        // Tier 1: the event and "Team A vs Team B"
   fromThisPC?: boolean;                  // found in the game's own replay folder on this computer
 };
-/** skipped: .rec files that are not rounds of a match (or failed to parse), by path, so a scan does not retry them. */
-export type Index = { v: 1; matches: MatchEntry[]; skipped: Record<string, { size: number; error: string }> };
-
-const indexPath = (s: Space) => `${s}/index.json.gz`;
-const empty = (): Index => ({ v: 1, matches: [], skipped: {} });
+/** skipped: .rec files that could not be read or that the user removed, by path; stillSkipped says when a scan tries
+ * one again. */
+export type Index = { v: 1; matches: MatchEntry[]; skipped: Record<string, Skipped> };
 
 // ------------------------------------------------------------------ the indexes, shared by every screen
 
@@ -46,8 +45,8 @@ export function loadIndex(space: Space): Promise<Index> {
   const m = indexes[space], now = m.state;
   if (now.kind === 'ready') return Promise.resolve(now.data);
   if (now.kind === 'reading') return now.job;
-  const job = readJsonGz<Index>(indexPath(space)).then((ix) => (ix && ix.v === 1 ? { ...empty(), ...ix } : empty()), (e) => { console.error(e); return empty(); })
-    .then((data) => { m.to({ kind: 'ready', data }); notify(); return data; });
+  const job = openIndex({ read: storeRead, write: storeWrite, unpack: gunzip }, space)
+    .then((data) => { m.to({ kind: 'ready', data }); notify(); return data; }, (e) => { m.to({ kind: 'unread' }); throw e; });
   m.to({ kind: 'reading', job });
   return job;
 }
@@ -71,7 +70,7 @@ function save(space: Space): Promise<void> {
 /** The current index of a space (loading it if needed); rerenders when any index changes. */
 export function useIndex(space: Space): Index | null {
   useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => rev);
-  if (indexes[space].state.kind === 'unread') void loadIndex(space);
+  if (indexes[space].state.kind === 'unread') loadIndex(space).catch(() => { /* logged; the next render tries again */ });
   return indexOf(space);
 }
 /** Bumped whenever any index changes: caches of computed results key on it. */
@@ -87,7 +86,7 @@ export function matchKey(matchID: string, folder: string): string {
   return (matchID || folder).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || 'match';
 }
 const pad = (n: number) => String(n).padStart(2, '0');
-const recKey = (path: string) => path.toLowerCase().replace(/\//g, '\\');
+export const recKey = (path: string) => path.toLowerCase().replace(/\//g, '\\');
 
 /** Every .rec of a space by path, so a scan knows which ones it has. */
 export function knownRecs(ix: Index): Map<string, RecRef> {
@@ -95,9 +94,17 @@ export function knownRecs(ix: Index): Map<string, RecRef> {
   for (const m of ix.matches) for (const r of m.rounds) if (r.rec) out.set(recKey(r.rec.path), r.rec);
   return out;
 }
-export function isSkipped(ix: Index, rec: RecFile): boolean {
-  const s = ix.skipped[recKey(rec.path)];
-  return !!s && s.size === rec.size;
+export const isSkipped = (ix: Index, rec: RecFile, parser: string) => stillSkipped(ix.skipped[recKey(rec.path)], rec.size, parser);
+
+/** Forgets that these files could not be read, so the next scan tries them again. */
+export async function forgetUnreadable(space: Space) {
+  const ix = await loadIndex(space);
+  for (const [path] of unreadable(ix)) delete ix.skipped[path];
+  await save(space);
+}
+/** Drops the unreadable files that are gone (the game deletes old replays): nothing can be done about them. */
+export function pruneUnreadable(ix: Index, there: Set<string>) {
+  for (const [path] of unreadable(ix)) if (!there.has(path)) delete ix.skipped[path];
 }
 
 function folderOf(path: string) { return path.replace(/[\\/][^\\/]*$/, ''); }
@@ -134,7 +141,7 @@ export async function addRec(space: Space, rec: RecFile, opts: { fromThisPC?: bo
     if (!isRound(r) || !(r.players ?? []).length) throw new Error('not a round of a match');
     f = roundFacts(r);
   } catch (e) {
-    ix.skipped[recKey(rec.path)] = { size: rec.size, error: String((e as Error).message ?? e) };
+    ix.skipped[recKey(rec.path)] = { size: rec.size, error: String((e as Error).message ?? e), parser };
     if (opts.save !== false) await save(space);
     return { status: 'error', error: String((e as Error).message ?? e) };
   }
@@ -174,7 +181,7 @@ export async function removeMatch(space: Space, key: string) {
   const ix = await loadIndex(space);
   const m = ix.matches.find((x) => x.key === key);
   if (!m) return;
-  for (const r of m.rounds) if (r.rec) ix.skipped[recKey(r.rec.path)] = { size: r.rec.size, error: 'removed from the library' };
+  for (const r of m.rounds) if (r.rec) ix.skipped[recKey(r.rec.path)] = { size: r.rec.size, error: REMOVED };
   ix.matches = ix.matches.filter((x) => x !== m);
   await storeRemove(`${space}/${key}`);
   await save(space);

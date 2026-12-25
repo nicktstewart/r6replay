@@ -1721,5 +1721,8 @@
   "First shot on the body": "初弾が体を捉えた割合",
   "Fights whose first shot was in line with the enemy’s body (within 25 cm of its middle), counting only first shots fired with the enemy in sight. From the line of the bullet, so what stood in between is not counted. Needs the map’s 3D level. Pre-fires and shots without sight are counted on their own.": "最初の一発の弾道が敵の体（中心から25cm以内）に向いていた撃ち合いの割合。敵が見えている状態で撃った初弾だけを数えます。弾道で判定するため、間にある遮蔽物は考慮しません。マップの3Dデータが必要です。プリファイアと、見えていない敵への射撃は別に数えます。",
   "How often your crosshair was on the enemy’s body when you fired your first shot at them. Pre-fires do not count.": "最初の一発を撃ったとき、クロスヘアが敵の体に合っていた割合。プリファイアは数えません。",
-  "First shot off the body": "初弾が体から外れていた"
+  "First shot off the body": "初弾が体から外れていた",
+  "Replay files that could not be read: {n}": "読み込めなかったリプレイファイルが{n}件あります",
+  "This can happen right after a Siege update. They are tried again by themselves when the app gets a new replay reader.": "シージのアップデート直後に起こることがあります。アプリのリプレイ読み取り機能が更新されると、自動でもう一度読み込みます。",
+  "Try again": "もう一度読み込む"
 }

@@ -20,6 +20,7 @@ import { RoundPips } from '../RoundTape';
 import { CheckNow } from '../CheckNow';
 import { band, Empty, Icon, Seg } from '../ui';
 import { ExportButton } from '../ExportStats';
+import { Unreadable } from '../Unreadable';
 import { mapName } from '../mapNames';
 
 const SOURCE: Record<string, string> = { ubisoft: 'Ubisoft Connect', steam: 'Steam', added: 'added by you' };
@@ -169,6 +170,7 @@ export function MatchesScreen({ ctx }: { ctx: Ctx }) {
 
     {stale && (stale.parse > 0 || stale.facts > 0) && <p className="note">{t('{n} rounds are being brought up to date with the new version of the app, in the background between matches.', { n: stale.parse + stale.facts })}</p>}
     {job.kind === 'failed' && <p className="error">{job.error}</p>}
+    {space === 'mine' && <Unreadable />}
 
     <div className="filters sticky">
       <label className="search"><Icon name="search" size={16} /><input placeholder={t(space === 'mine' ? 'Find a player…' : 'Find a team, event or player…')} value={q} onChange={(e) => setQ(e.target.value)} /></label>

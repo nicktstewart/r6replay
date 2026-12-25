@@ -3,12 +3,13 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { Ctx } from '../App';
 import { t } from '../i18n';
-import { useIndex } from '../store/library';
+import { useIndex, useLibraryRev } from '../store/library';
 import { mergePeople, savePerson, useProfiles } from '../store/profiles';
 import { checking, useWatch } from '../store/watcher';
 import { BackgroundOptions, WebNote } from './Settings';
 import { WEB } from '../platform';
 import { FolderButtons } from '../FolderButtons';
+import { Unreadable } from '../Unreadable';
 
 const KEY = 'r6replay.setup';
 const subs = new Set<() => void>();
@@ -26,14 +27,14 @@ export function useSetupDone(): [boolean] {
 
 export function Setup({ ctx }: { ctx: Ctx }) {
   const w = useWatch();
-  const mine = useIndex('mine');
+  const mine = useIndex('mine'), rev = useLibraryRev(); // the index is changed in place: rev says when
   const people = useProfiles();
   const [picked, setPicked] = useState<string[] | null>(null);
   const counts = useMemo(() => {
     const c = new Map<string, number>();
     for (const m of mine?.matches ?? []) if (m.fromThisPC) c.set(m.rec, (c.get(m.rec) ?? 0) + 1);
     return c;
-  }, [mine]);
+  }, [mine, rev]);
   // only accounts that recorded matches on this computer (friends added by hand are not candidates)
   const found = people.map((p) => ({ p, n: p.accounts.reduce((s, a) => s + (counts.get(a) ?? 0), 0) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
   const chosen = picked ?? found.filter((x) => x.p.me).map((x) => x.p.id);
@@ -64,6 +65,7 @@ export function Setup({ ctx }: { ctx: Ctx }) {
           : !WEB && <p>{t('No Siege install found.')}</p>}
         <p className="muted small">{scanning ? (w.scan.kind === 'adding' ? t('Reading your matches: {done}/{total} rounds', { done: w.scan.done, total: w.scan.total }) : t('Looking for replays…'))
           : t('{n} matches found.', { n: mine?.matches.length ?? 0 })} {t('Turn on “Match Replay” in Siege’s settings (Options → General) if it is off.')}</p>
+        <Unreadable />
         <FolderButtons quiet={folders.length > 0} />
       </li>
 

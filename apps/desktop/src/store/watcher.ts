@@ -9,8 +9,9 @@ import { useSyncExternalStore } from 'react';
 import { matchOver, noOpponents } from './facts';
 import { playedAt } from '../i18n';
 import { replayRoots, scanReplays, type RecFile, type ReplayFolder, type Root } from './io';
-import { PARALLEL } from './parser';
-import { addRec, isSkipped, knownRecs, loadIndex, refreshSight, refreshStale, saveIndex } from './library';
+import { PARALLEL, parserVersion } from './parser';
+import { WEB } from '../platform';
+import { addRec, isSkipped, knownRecs, loadIndex, pruneUnreadable, recKey, refreshSight, refreshStale, saveIndex } from './library';
 import { watching } from './watching';
 import { Machine } from '../machine';
 import { PLAYED, SCAN, UPKEEP, type PlayedState, type ScanState, type UpkeepState } from '../states';
@@ -72,19 +73,27 @@ export function scanNow(): Promise<void> {
 
 const norm = (p: string) => p.toLowerCase().replace(/\//g, '\\');
 
+/** The game's own replay folder, not one the user added or picked for an import. */
+const isOwn = (f: ReplayFolder) => f.source !== 'added' && f.source !== 'chosen';
+
 async function lookThrough(adding: (done: number, total: number) => void) {
   const roots = await replayRoots();
   set({ roots });
   const folders = await scanReplays();
   const ix = await loadIndex('mine');
-  const known = knownRecs(ix);
+  const known = knownRecs(ix), parser = await parserVersion();
+  // in the browser a folder is there only once it is chosen again
+  if (!WEB && folders.length) pruneUnreadable(ix, new Set(folders.flatMap((f) => f.recs.map((r) => recKey(r.path)))));
+  // matches first added from elsewhere (or by an older web app) that are in the game's own folder too
+  const own = new Set(folders.filter(isOwn).map((f) => norm(f.path)));
+  for (const m of ix.matches) if (!m.fromThisPC && m.folders.some((p) => own.has(norm(p)))) m.fromThisPC = true;
   const now = Date.now() / 1000;
   const todo: { rec: RecFile; folder: ReplayFolder }[] = [];
   let writing = false; // a round file that is still being written: a match is on
   for (const f of folders) {
     for (const rec of f.recs) {
       const k = known.get(norm(rec.path));
-      if ((k && k.size === rec.size) || isSkipped(ix, rec)) continue;
+      if ((k && k.size === rec.size) || isSkipped(ix, rec, parser)) continue;
       const before = lastSize.get(rec.path);
       lastSize.set(rec.path, rec.size);
       const settled = now - rec.mtime > SETTLE_S && (before === rec.size || now - rec.mtime > 300);
@@ -95,7 +104,7 @@ async function lookThrough(adding: (done: number, total: number) => void) {
 
   let done = 0;
   await pool(todo, async ({ rec, folder }) => {
-    const r = await addRec('mine', rec, { fromThisPC: folder.source !== 'added' && folder.source !== 'chosen', save: false });
+    const r = await addRec('mine', rec, { fromThisPC: isOwn(folder), save: false });
     done++;
     adding(done, todo.length);
     if (r.match) {

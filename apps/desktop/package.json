@@ -7,7 +7,7 @@
     "dev": "node scripts/copy-parser.mjs && vite",
     "build": "node scripts/copy-parser.mjs && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test scripts/states.test.mjs",
+    "test": "node --test scripts/*.test.mjs",
     "tauri": "tauri",
     "tier1-pack": "node scripts/build-tier1-pack.mjs",
     "msix": "node scripts/build-msix.mjs"

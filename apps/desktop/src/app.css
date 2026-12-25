@@ -527,6 +527,9 @@ li.fresh .mrow { background: var(--row-on); }
 .lsteps li > span:first-of-type { max-width: 72ch; }
 .lstep-num { display: grid; font-variant-numeric: tabular-nums; }
 .fdo.flat { border-top: 0; padding-top: 0; margin-top: 0; }
+.unreadable { padding: 10px 14px; border-radius: var(--r-sm); background: var(--card); color: var(--soft); text-align: left; }
+.unreadable > summary { cursor: pointer; font-weight: 600; }
+.unreadable li { overflow-wrap: anywhere; }
 .numbers > summary { cursor: pointer; color: var(--brand); font-weight: 600; padding: 6px 0; }
 .numbers > .glegend { margin: 8px 0; }
 @media (max-width: 1000px) { .lesson-body { grid-template-columns: minmax(0, 1fr); } }

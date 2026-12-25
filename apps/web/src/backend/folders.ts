@@ -105,6 +105,8 @@ export async function allowAll(): Promise<number> {
 }
 
 const isRec = (n: string) => /\.rec$/i.test(n);
+/** The game's own folder is called MatchReplay: its matches are the player's, so their accounts are offered in Setup. */
+const sourceOf = (root: string) => (/^MatchReplay( \(\d+\))?$/i.test(root) ? 'game' : 'added');
 
 /** Every folder holding .rec files under a root, down to 3 levels (like the desktop app's replay_scan). */
 async function walkHandle(root: string, h: DirHandle, rel: string, depth: number, out: ReplayFolder[]) {
@@ -118,7 +120,7 @@ async function walkHandle(root: string, h: DirHandle, rel: string, depth: number
   }
   if (recs.length) {
     recs.sort((a, b) => a.name.localeCompare(b.name));
-    out.push({ root, source: 'added', path: [root, rel].filter(Boolean).join('/'), name: rel.split('/').pop() || h.name, newest: Math.max(...recs.map((r) => r.mtime)), recs });
+    out.push({ root, source: sourceOf(root), path: [root, rel].filter(Boolean).join('/'), name: rel.split('/').pop() || h.name, newest: Math.max(...recs.map((r) => r.mtime)), recs });
   }
   dirs.sort((a, b) => a[0].localeCompare(b[0]));
   for (const [n, d] of dirs) await walkHandle(root, d, rel ? `${rel}/${n}` : n, depth - 1, out);
@@ -134,7 +136,7 @@ function walkSession(s: Session): ReplayFolder[] {
   }
   return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([dir, recs]) => {
     recs.sort((a, b) => a.name.localeCompare(b.name));
-    return { root: s.name, source: 'added', path: dir ? `${s.name}/${dir}` : s.name, name: dir.split('/').pop() || s.name, newest: Math.max(...recs.map((r) => r.mtime)), recs };
+    return { root: s.name, source: sourceOf(s.name), path: dir ? `${s.name}/${dir}` : s.name, name: dir.split('/').pop() || s.name, newest: Math.max(...recs.map((r) => r.mtime)), recs };
   });
 }
 

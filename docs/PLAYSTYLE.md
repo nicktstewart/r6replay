@@ -25,6 +25,11 @@ replay folders while it is open, and it turns the user's own replays into indivi
 - Parsing runs in the app window, with r6-dissect's WebAssembly build in two workers (`store/parser.ts`). A
   10-player round takes about 1 s natively, a few seconds in WebAssembly.
 
+- A replay that cannot be read is listed with its error on Home, in Setup and in My matches (`Unreadable.tsx`). It is tried
+  again when the file or the parser changes, or with **Try again**.
+- Each start copies a good index to `index-backup.json.gz`. An index that cannot be read, or that another version of the
+  app wrote, is kept as `index-unreadable-<time>.json.gz` and the backup is used (`store/indexFile.ts`).
+
 ## The round line
 
 A round is drawn as who had the numbers: the man advantage over time, from every player's time of death in the facts
@@ -123,7 +128,7 @@ compared by weapon class and pros by gun, in the player's own weapon mix.
 
 ## The Tier 1 pack
 
-- **Build it:** `corepack pnpm --dir apps/desktop tier1-pack -- --esports <folder of pro match replays>` parses them
+- **Build it:** `npm --prefix apps/desktop run tier1-pack -- --esports <folder of pro match replays>` parses them
   with r6-dissect, using 3 workers at below-normal priority.
 - **Speed:** about 2.8 rounds/s natively, so the whole pool takes about half an hour.
 - **What goes in by default:** facts only, about 3 MB for 5,400 rounds. That is small enough to ship with the app.

@@ -25,6 +25,7 @@ import { mapName, when } from './Matches';
 import { MatchView, typeLabel } from './Match';
 import { Setup, useSetupDone } from './Setup';
 import { CheckNow } from '../CheckNow';
+import { Unreadable } from '../Unreadable';
 
 export function HomeScreen({ ctx }: { ctx: Ctx }) {
   const mine = useIndex('mine'), tier1 = useIndex('tier1');
@@ -53,6 +54,7 @@ export function HomeScreen({ ctx }: { ctx: Ctx }) {
     <Empty icon="bolt" title={t('Waiting for your first match')}>
       <p className="muted">{t('Play a match: it shows up here a few minutes after it ends, with what went well and what to work on.')}</p>
       <WatchLine w={w} />
+      <Unreadable />
     </Empty>
   </div>;
 
