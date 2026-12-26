@@ -75,26 +75,35 @@ export function gridFloor(players: Player[]): Floor {
   };
 }
 
+/** A map's floors with their pictures, and where they came from; no floors when it has no plan. */
+export async function planFloors(map: string): Promise<{ floors: Floor[] | null; source: RoundState['planSource'] }> {
+  const cal = await loadCalibration();
+  const mapCal = cal?.maps[map];
+  const pick = planPick();
+  const plans = !WEB && pick !== 'published' ? await desktopPlans(map, mapCal ? mapCal.floors.map((f) => ({ name: f.name, z: f.z })) : null) : null;
+  const clean = plans && pick === 'clean' && plans.clean && plans.clean.length ? plans.clean : null;
+  const from = clean || (plans ? plans.floors : mapCal ? mapCal.floors : null);
+  const source = clean ? 'clean' : plans ? 'drawn' : mapCal ? 'published' : 'grid';
+  if (!from) return { floors: null, source };
+  const floors: Floor[] = from.map((f) => ({ ...f, img: null, paths: undefined }));
+  const base = cal?._about.imageBase ?? '';
+  await Promise.all(floors.map(async (f) => {
+    if (f.grid || f.vector) return;
+    if (source === 'published' || !f.file) f.img = f.file ? await loadImage(base + f.file, async () => base + f.file) : null;
+    else f.img = await planImage(f.file);
+  }));
+  return { floors, source };
+}
+
 /**
  * Loads the floors for a round into S.floors and files every placed item under its floor. `prev` is the round shown
  * before: a map without a floor plan keeps its grid across a match's rounds.
  */
 export async function loadFloors(S: RoundState, prev: RoundState | null): Promise<void> {
-  const cal = await loadCalibration();
-  const mapCal = cal?.maps[S.mapName];
-  const pick = planPick();
-  const plans = !WEB && pick !== 'published' ? await desktopPlans(S.mapName, mapCal ? mapCal.floors.map((f) => ({ name: f.name, z: f.z })) : null) : null;
-  const clean = plans && pick === 'clean' && plans.clean && plans.clean.length ? plans.clean : null;
-  const source = clean || (plans ? plans.floors : mapCal ? mapCal.floors : null);
-  S.planSource = clean ? 'clean' : plans ? 'drawn' : mapCal ? 'published' : 'grid';
-  const keepGrid = !source && prev && prev.mapName === S.mapName && prev.floors.length === 1 && prev.floors[0].grid;
-  S.floors = source ? source.map((f) => ({ ...f, img: null, paths: undefined })) : keepGrid ? prev!.floors : [gridFloor(S.players)];
-  const base = cal?._about.imageBase ?? '';
-  await Promise.all(S.floors.map(async (f) => {
-    if (f.grid || f.vector) return;
-    if (S.planSource === 'published' || !f.file) f.img = f.file ? await loadImage(base + f.file, async () => base + f.file) : null;
-    else f.img = await planImage(f.file);
-  }));
+  const { floors, source } = await planFloors(S.mapName);
+  S.planSource = source;
+  const keepGrid = !floors && prev && prev.mapName === S.mapName && prev.floors.length === 1 && prev.floors[0].grid;
+  S.floors = floors ?? (keepGrid ? prev!.floors : [gridFloor(S.players)]);
   // floor of every static item, once
   for (const d of S.decals) d.floor = floorOf(S, d.pos.z);
   for (const p of S.pings) p.floor = floorOf(S, p.pos.z);
@@ -105,8 +114,9 @@ export async function loadFloors(S: RoundState, prev: RoundState | null): Promis
   for (const q of S.sounds) q.floor = floorOf(S, q.pos.z);
 }
 
-export function floorOf(S: RoundState, z: number): number {
-  const i = S.floors.findIndex((f) => (f.z[0] === null || z >= f.z[0]) && (f.z[1] === null || z < f.z[1]));
+export const floorOf = (S: RoundState, z: number): number => floorAt(S.floors, z);
+export function floorAt(floors: Floor[], z: number): number {
+  const i = floors.findIndex((f) => (f.z[0] === null || z >= f.z[0]) && (f.z[1] === null || z < f.z[1]));
   return i < 0 ? 0 : i;
 }
 

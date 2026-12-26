@@ -571,3 +571,25 @@ li.fresh .mrow { background: var(--row-on); }
   .death-when { display: flex; gap: 8px; }
   .causes li { grid-template-columns: minmax(0, 1fr) 44px 76px; } .causes .cause-bar { grid-column: 1 / -1; grid-row: 2; } .causes .link { display: none; }
 }
+
+/* Stats, Spawn peeks (SpawnPeeks.tsx) */
+.peek-filters { margin: 0 0 14px; padding: 0; }
+.peeks { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 1100px) { .peeks { grid-template-columns: minmax(0, 1fr); } }
+.peek-map { display: grid; gap: 10px; justify-items: start; min-height: 320px; }
+.peek-map svg { width: 100%; max-height: 640px; border-radius: var(--r-sm); background: #101820; }
+.peek-map image { opacity: .62; }
+.peek-spot { cursor: pointer; opacity: .55; } .peek-spot.on, .peek-spot:hover { opacity: 1; }
+.peek-spot line { stroke: #7299ff; } .peek-spot .peek-d line { stroke: #f0843f; } .peek-spot .peek-o line { stroke: #a3b5c5; }
+.peek-spot circle { fill: #101820; stroke: #f0843f; } .peek-spot circle.me { fill: #ff4f3d; stroke: #fff; }
+.peek-spot .peek-dot { fill: #2c5cd6; stroke: #fff; stroke-width: 0; } .peek-spot.on .peek-dot { fill: #fff; }
+.peek-spot text { fill: #fff; font-family: var(--display); font-weight: 700; } .peek-spot.on text { fill: #0d1824; }
+.peek-key { display: flex; align-items: center; gap: 6px; margin: 0; } .peek-key i { width: 10px; height: 10px; border-radius: 50%; } .peek-key i:not(:first-child) { margin-left: 10px; }
+.peek-key .d { background: #2c5cd6; } .peek-key .a { border: 2px solid #f0843f; } .peek-key .me { background: #ff4f3d; }
+.peek-list, .peek-hits { list-style: none; margin: 0; padding: 0; }
+.peek-list > li { border-radius: var(--r-sm); } .peek-list > li.on { background: color-mix(in srgb, var(--plate) 55%, transparent); }
+.peek-head { width: 100%; justify-content: flex-start; gap: 12px; padding: 8px 10px; background: transparent; text-align: left; font-weight: 400; white-space: normal; }
+.peek-head > i { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--def); color: #fff; font: 700 12px var(--display); }
+.peek-head > span:nth-child(2) { flex: 1; } .peek-head small, .peek-hits small { display: block; }
+.peek-hits { padding: 0 10px 8px 46px; }
+.peek-hits li { display: flex; align-items: center; gap: 12px; padding: 5px 0; } .peek-hits li > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }

@@ -273,6 +273,21 @@ shot, shooting and hitting first, caught looking away, aiming down sights, one f
 Numbers are pooled over duels, not averaged per round. The lobby is compared by weapon class and pros by gun, both
 weighted by the player's own weapon mix, so an SMG player is not measured against rifles.
 
+## Spawn peeks
+
+Stats → **Spawn peeks** (`store/peeks.ts`, `src/SpawnPeeks.tsx`): on one map, where defenders fight attackers who have just
+left the spawn, in the player's own matches and in the pro pack together.
+
+- **A peek (`pk`, facts 16):** a fight between a defender and an attacker in the first 15 s of the action phase (`PEEK_S`),
+  with both places. Hardly any attacker is inside by then. Every player of the round counts, not only the user.
+- **What counts as a try:** a kill either way, a hit, or a shot at an attacker the 3D map says the defender saw. The rest is
+  left out: more than half of the early shots without a hit were at a wall with an attacker far behind it (2026-12-26: 30
+  of 47 in own matches, 53 of 56 in pro rounds), a defender opening a rotation. Rounds without line of sight count only kills and
+  hits, so they have fewer tries for the same kills: compare kills with deaths, not kills with tries, across sources.
+- **A spot:** defenders within 3 m and on the same floor. Most kills first. One defender in one round is one try.
+- **Not known:** whether the defender ran outside or shot from a window.
+- **Watch** opens rounds that are stored; pro rounds are not in the pack, only their numbers.
+
 ## Line of sight and space (desktop only)
 
 Computed by `r6-sight` from the 3D level that [r6-maps](https://github.com/nicktstewart/r6-maps) builds from the

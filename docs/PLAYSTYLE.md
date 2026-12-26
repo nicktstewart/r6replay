@@ -123,6 +123,9 @@ Sources:
   - a solo queue guide ([EqYshvv11Ag](https://www.youtube.com/watch?v=EqYshvv11Ag))
   - entry and support explainers ([RvOiLXUvlgo](https://www.youtube.com/watch?v=RvOiLXUvlgo), [R06Dlzc394s](https://www.youtube.com/watch?v=R06Dlzc394s))
 
+**Spawn peeks** (`store/peeks.ts`; [COACHING.md](COACHING.md)): where defenders peek the spawns on a map, from the
+player's matches and the pros, and which spots catch the player.
+
 **Gunfights** (`store/gunfights.ts`; [COACHING.md](COACHING.md)): duel numbers from the
 export's `duels`, shown once the rounds have them. Accuracy, first shot, head hits, crosshair before the first
 shot, shooting and hitting first, caught looking away, ADS, one fight at a time, fights taken hurt; the lobby

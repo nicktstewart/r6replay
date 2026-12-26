@@ -14,6 +14,7 @@ import { buildExport } from '../src/store/export.ts';
 import { aiText, LIMIT } from '../src/store/aiExport.ts';
 import { evaluate } from '../src/store/focus.ts';
 import { readRound } from '../src/store/roundCheck.ts';
+import { peekHits, peekRates, spots } from '../src/store/peeks.ts';
 import { exported, round } from './round.fixture.mjs';
 
 const f = roundFacts(round()), who = Object.fromEntries(f.players.map((p) => [p.u, p]));
@@ -130,4 +131,24 @@ test('the text for an AI chat is short, says whose numbers it has, and names no 
   assert.match(text, /Answer in Japanese/);
   assert.match(text, /\| Kills per round \| 1\.00 \| 0\.67 \|/);
   assert.doesNotMatch(text, /Ann|Bob|Cat|Dan|id-|undefined|NaN|\{\w+\}/);
+});
+
+test('spawn peeks: kills both ways, and fights in which the defender fired', () => {
+  const at = (s) => 1000 + s * 100;
+  const move = (username, x) => ({ username, samples: [{ tick: at(0), time: 0, x, y: 0, z: 0 }, { tick: at(40), time: 40, x, y: 0, z: 0 }] });
+  const duel = (s, defender, shots, attacker, hits = 0) => ({ start: { tick: at(s), time: s }, end: { tick: at(s), time: s }, distance: 1, sides: [{ username: defender, shots, weapon: 'UMP45' }, { username: attacker, shots: 1, hits }] });
+  const g = roundFacts(round({
+    movement: [move('Ann', 0), move('Bob', 10), move('Cat', 30), move('Dan', 50)],
+    // Cat shoots at a wall; Dan trades shots with Bob; Cat only gets shot at; at 16 s it is no spawn peek any more
+    duels: [duel(2, 'Cat', 1, 'Bob'), duel(4, 'Dan', 3, 'Bob', 1), duel(5, 'Cat', 0, 'Bob'), duel(16, 'Cat', 5, 'Bob')],
+  }));
+  const u = (i) => g.players[i].u;
+  assert.deepEqual(g.pk.map((p) => [p.t, u(p.d), u(p.a), p.r, p.m, p.w]), [[2, 'Cat', 'Bob', 'o', 20, 'UMP45'], [4, 'Dan', 'Bob', 'o', 40, 'UMP45'], [10, 'Cat', 'Ann', 'd', 30, ''], [13, 'Dan', 'Ann', 'k', 50, '']]);
+  const m = [{ m: match(g), space: 'mine' }], me = new Set(['id-Ann']);
+  const list = spots(peekHits(m, 'Bank', me));
+  // Dan's two fights are one try at one spot; Cat's shot hit nobody and no 3D map says Cat saw Bob, so it is none
+  assert.deepEqual(list.map((s) => [s.at[0], s.tries, s.kills, s.deaths, s.caught, s.mine, s.pros]), [[50, 1, 1, 0, 1, 1, 0], [30, 1, 0, 1, 0, 1, 0]]);
+  const rates = peekRates([match(g)], 'Bank', me);
+  assert.deepEqual([rates.me, rates.others, rates.own], [{ n: 1, died: 1 }, { n: 1, died: 0 }, { tries: 0, kills: 0, deaths: 0 }]);
+  assert.equal(roundFacts(round({ matchType: { name: 'TeamDeathmatch' } })).pk, undefined);
 });

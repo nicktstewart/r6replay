@@ -14,6 +14,7 @@ import { causes, reviewable } from '../store/deaths';
 import { losses, LOSS_MIN } from '../store/losses';
 import { Losses } from '../Losses';
 import { Sites } from '../Sites';
+import { SpawnPeeks } from '../SpawnPeeks';
 import { evaluate, fmtMeasure, toWorkOn } from '../store/focus';
 import { Causes } from '../DeathReview';
 import { openInViewer } from '../store/viewer';
@@ -24,9 +25,9 @@ import { Empty, Icon, Popover, Seg, Tabs } from '../ui';
 type Subject = { name: string; accounts: string[]; person?: Person };
 const FILTER_KEY = 'r6replay.playstyle.filter';
 export const loadFilter = (): Filter => { try { return { ...DEFAULT_FILTER, ...JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}') }; } catch { return DEFAULT_FILTER; } };
-type Tab = 'overview' | 'gunfights' | 'where';
+type Tab = 'overview' | 'gunfights' | 'where' | 'peeks';
 const TAB_KEY = 'r6replay.stats.tab';
-const loadTab = (): Tab => { try { const x = sessionStorage.getItem(TAB_KEY); return x === 'gunfights' || x === 'where' ? x : 'overview'; } catch { return 'overview'; } };
+const loadTab = (): Tab => { try { const x = sessionStorage.getItem(TAB_KEY); return x === 'gunfights' || x === 'where' || x === 'peeks' ? x : 'overview'; } catch { return 'overview'; } };
 const PARTY_LABEL = { all: 'Any party', solo: 'Solo queue', duo: 'Duo', stack: 'Stack (3–5)', pro: 'Pro' } as const;
 const mmss = (s: number | null) => {
   if (s === null) return '';
@@ -36,8 +37,8 @@ const mmss = (s: number | null) => {
 };
 const day = matchDay;
 
-/** Stats: one player's numbers from their replays, compared with the players they met and with pros, in three tabs
- * (overview and advice, gunfights, operators and maps). The player is a person (one or more accounts) or any account found by name. */
+/** Stats: one player's numbers from their replays, compared with the players they met and with pros, in four tabs
+ * (overview and advice, gunfights, operators and maps, spawn peeks). The player is a person (one or more accounts) or any account found by name. */
 export function CoachScreen({ ctx }: { ctx: Ctx }) {
   const mine = useIndex('mine'), tier1 = useIndex('tier1');
   const people = useProfiles();
@@ -146,7 +147,7 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
         : subject ? <button className="ghost" onClick={() => void addPerson(subject.name, subject.accounts).then((p) => setSubject({ ...subject, person: p }))}>{t('Save as a player')}</button> : null}
     </header>
 
-    <Tabs value={tab} onChange={setTab} label={t('Stats')} options={[['overview', t('Overview')], ['gunfights', t('Gunfights')], ['where', t('Operators and maps')]]} />
+    <Tabs value={tab} onChange={setTab} label={t('Stats')} options={[['overview', t('Overview')], ['gunfights', t('Gunfights')], ['where', t('Operators and maps')], ['peeks', t('Spawn peeks')]]} />
 
     <div className="filters sticky">
       {onlyMatch ? <><b>{oneMatch ? `${mapName(oneMatch.map)}, ${when(oneMatch.time)}` : t('One match')}</b><button className="link" onClick={() => setOnlyMatch(null)}>{t('Show all matches')}</button></> : <>
@@ -175,6 +176,7 @@ export function CoachScreen({ ctx }: { ctx: Ctx }) {
     {!subject ? <Empty icon="chart" title={t('Choose a player')}><p className="muted">{t('Pick a player, or find one by name.')}</p></Empty>
       : !s.length ? <Empty icon="chart" title={t('No rounds fit these filters')}><p className="muted">{t('No rounds of {name} fit these filters.', { name: subject.name })}</p></Empty>
       : tab === 'gunfights' ? <Gunfights subject={s} lobby={sel!.lobby} pros={pros} name={subject.name} />
+      : tab === 'peeks' ? <SpawnPeeks matches={sel!.matches} mine={mine} tier1={tier1} accounts={accounts} map={onlyMatch ? undefined : filter.maps[0]} go={() => ctx.go('replays')} />
       : tab === 'where' ? <><Sites rows={s} onWatch={openRound} /><div className="two">
         <Breakdowns title={t('By operator')} rows={breakdown(s, (r) => r.pf.op || '?')} />
         <Breakdowns title={t('By map')} rows={breakdown(s, (r) => mapName(r.rf.map))} />

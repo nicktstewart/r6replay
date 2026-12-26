@@ -5,7 +5,7 @@
 // (scripts/build-tier1-pack.mjs) imports this file directly with Node's type stripping.
 
 /** Bump when a fact's definition changes: stored rounds then get their facts again from their stored export. */
-export const FACTS_VERSION = 15;
+export const FACTS_VERSION = 16;
 /** From this version rounds say what players could hear (footsteps, docs/COACHING.md "Hearing"). */
 export const HEAR_FACTS = 10;
 /** From this version the plant's time is right (before it, every plant read as the start of prep, and with it late
@@ -261,6 +261,7 @@ export type RoundFacts = {
   plant: number | null; // time of the plant
   plantLeft: number | null; // seconds left on the clock when the first plant began
   players: PlayerFacts[];
+  pk?: Peek[];          // fights between a defender and an attacker in the first PEEK_S (spawn peeks); absent before facts 16
   lg?: number[][];      // each hit by the recorder: ms since each of their shots in the 0.36 s before (ownview.ts)
   sv?: number;          // the r6-sight version whose facts were added (withSight); 0: its map has no 3D map; absent: not tried
   ctl?: number[];       // attackers' share of the building every 10 s of the action phase (r6-sight)
@@ -270,6 +271,26 @@ export type RoundFacts = {
  * Home, the averages and the coaching unless custom games are chosen. */
 export const noOpponents = (m: { rounds: { facts: RoundFacts }[] }) => m.rounds.length > 0 && m.rounds.every((r) => new Set(r.facts.players.map((p) => p.t)).size < 2);
 
+/**
+ * One defender against one attacker in the first PEEK_S of the action phase, when attackers are still outside: a spawn
+ * peek. A fight without a kill is here when the defender fired; without a hit it may be a shot at a wall with an attacker
+ * somewhere behind it (peeks.ts, isPeek). Places are where the two were at the kill, or at the start of the fight.
+ */
+export type Peek = {
+  t: number;            // seconds into the action phase
+  d: number;            // the defender, as an index into players
+  a: number;            // the attacker
+  r: 'k' | 'd' | 'o';   // the defender got the kill, the defender died, neither
+  w: string;            // the weapon of the kill; without one, the defender's
+  m: number;            // metres between them
+  hs?: true;            // a headshot
+  h?: true;             // no kill, but one of them was hit
+  dp: [number, number, number];
+  ap: [number, number, number];
+};
+
+/** The first seconds in which a fight is a spawn peek: hardly any attacker is in the building before (COACHING.md). */
+export const PEEK_S = 15;
 export const TRADE_S = 5;
 export const EARLY_S = 25;
 export const LATE_S = 45;
@@ -567,6 +588,7 @@ export function roundFacts(r: Any): RoundFacts {
       ...(Array.isArray(r.duels) ? { du: duelFacts(r, n, timeOf, { team, deathTick, side: p.role === 'Attack' ? 'A' : 'D', plantTick, sprint: sprinting(r, n), used: throwTimes(r, n), hear, aim }) } : {}),
     };
   });
+  const pk = peeks(r, players, { tracks, timeOf, enemy });
   const lg = hitLags(r, clean(present.find((p: Any) => String(p.profileID) === String(r.recordingProfileID))?.username), tps);
 
   return {
@@ -588,8 +610,36 @@ export function roundFacts(r: Any): RoundFacts {
     plant: plant === null ? null : Math.round(plant * 10) / 10,
     plantLeft: plantStart && plantStart.phase === 'action' && typeof plantStart.clock === 'number' ? Math.round(plantStart.clock) : null,
     players,
+    ...(/deathmatch/i.test(r.matchType?.name ?? '') || /deathmatch/i.test(r.gamemode?.name ?? '') ? {} : { pk }),
     ...(lg.length ? { lg } : {}),
   };
+}
+
+/** The spawn peeks of a round: every kill between the sides in the first PEEK_S, and the fights in which a defender fired
+ * and nobody of the two died in that time. */
+function peeks(r: Any, players: PlayerFacts[], c: { tracks: Map<string, Sample[]>; timeOf: (tick: number) => number; enemy: ScoredKill[] }): Peek[] {
+  const idx = new Map(players.map((p, i) => [p.u, i])), out: Peek[] = [], seen = new Set<string>();
+  const r1 = (v: number) => Math.round(v * 10) / 10, early = (t: number) => t >= 0 && t <= PEEK_S;
+  const add = (x: string, y: string, tick: number, res: (xDefends: boolean) => Peek['r'], w: (defender: string) => string, more: Pick<Peek, 'hs' | 'h'>, key2 = '') => {
+    const i = idx.get(x), j = idx.get(y);
+    if (i === undefined || j === undefined || players[i].side === players[j].side) return;
+    const xd = players[i].side === 'D', d = xd ? i : j, a = xd ? j : i, key = `${d}-${a}`, id = key + key2;
+    const dp = at(c.tracks.get(players[d].u) ?? [], tick), ap = at(c.tracks.get(players[a].u) ?? [], tick);
+    if (!dp || !ap || seen.has(key) || seen.has(id)) return;
+    seen.add(id);
+    out.push({ t: r1(c.timeOf(tick)), d, a, r: res(xd), w: w(players[d].u), m: r1(Math.hypot(dp.x - ap.x, dp.y - ap.y, dp.z - ap.z)), ...more,
+      dp: [r1(dp.x), r1(dp.y), r1(dp.z)], ap: [r1(ap.x), r1(ap.y), r1(ap.z)] });
+  };
+  for (const k of c.enemy) if (early(c.timeOf(k.tick))) add(k.k, k.v, k.tick, (kd) => (kd ? 'k' : 'd'), () => k.w, k.hs && !k.downed ? { hs: true } : {});
+  // the first fight with a hit stands for the pair; without one, each fight is kept, as some are only shots at a wall
+  const hit = (q: Any) => ((q.sides ?? []) as Any[]).some((s) => (s.hits ?? 0) > 0);
+  for (const q of [...((r.duels ?? []) as Any[])].sort((a, b) => +hit(b) - +hit(a))) {
+    const [x, y] = ((q.sides ?? []) as Any[]), tick = q.start?.tick;
+    if (!x || !y || typeof tick !== 'number' || !early(c.timeOf(tick))) continue;
+    const def = [x, y].find((s) => players[idx.get(clean(s.username)) ?? -1]?.side === 'D');
+    if (def && (def.shots ?? 0) > 0) add(clean(x.username), clean(y.username), tick, () => 'o', () => def.weapon ?? '', hit(q) ? { h: true } : {}, hit(q) ? '' : `@${tick}`);
+  }
+  return out.sort((a, b) => a.t - b.t);
 }
 
 /** Whether a match is over after this round: a team reached the score that wins (overtime included), or the mode
